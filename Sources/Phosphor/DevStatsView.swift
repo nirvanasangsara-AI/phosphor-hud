@@ -70,14 +70,12 @@ struct DevStatsView: View {
             }
             if let hit = rankHit(c) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(theme.name(T.t("dev.rank",
-                                       PRRankTable.percentText(hit.topPercentLow),
-                                       PRRankTable.percentText(hit.topPercentHigh))))
+                    Text(theme.name(rankTitle(hit)))
                         .font(theme.font(15, .semibold))
                         .foregroundStyle(theme.fg)
                         .lineLimit(1)
-                    if let next = hit.next {
-                        Text(theme.name(T.t("dev.rankNext", "\(next.topPercent)", "\(next.perWeekLow)", "\(next.perWeekHigh)")))
+                    if let percent = hit.nextPercent, let perWeek = hit.nextPerWeek, let more = hit.more {
+                        Text(theme.name(T.t("dev.rankNext", "\(percent)", "\(perWeek)", "\(more)")))
                             .font(theme.font(9))
                             .foregroundStyle(theme.dim)
                             .lineLimit(1)
@@ -112,9 +110,17 @@ struct DevStatsView: View {
     }
 
     /// Rank of public pull requests only. Nil hides the line.
-    private func rankHit(_ counts: DevCounts) -> PRRankTable.Hit? {
+    private func rankHit(_ counts: DevCounts) -> PRRankTable.Line? {
         guard let table = dev.rankTable, let opened = counts.publicOpened7 else { return nil }
-        return table.lookup(publicCount: opened)
+        return table.line(publicCount: opened)
+    }
+
+    private func rankTitle(_ line: PRRankTable.Line) -> String {
+        switch line.label {
+        case .percent(let text): return T.t("dev.rank", text)
+        case .aroundOne: return T.t("dev.rankAround")
+        case .withinOne: return T.t("dev.rankWithin")
+        }
     }
 }
 
