@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import PhosphorCore
 
@@ -40,7 +41,7 @@ import Testing
             .deletingLastPathComponent()
             .appendingPathComponent("workers/pr-rank/snapshot/rank.json")
         let data = try Data(contentsOf: url)
-        let file = try #require(PRRankTable.decode(data))
+        let file = #require(PRRankTable.decode(data))
         #expect(file == .bundled)
     }
 }

@@ -180,7 +180,7 @@ The PR strip is two lines. The bright line is today against the 30-day daily ave
 
 The rank line uses public pull requests opened in the last 7 days. The shipped table is the six fitted curves from the 2026-11-28 GH Archive sample (bots excluded, three 1% thinning calibrations). Eleven public pull requests is a top share of 9.3–21.7%, shown as **개인 상위 9–22%**. Twenty is about 5.3–12.4%, shown as **5–12%**. Twenty-five is **4–10%**. The dim next-tier line is where those fits first reach a top share of 5%: **다음 5% · 22–47/주**. Zero public pull requests hides the line. Counts above 1,000 stay on the 1,000 row. A configured rank URL that fails also hides the line. An empty URL shows this snapshot. There is no week-over-week arrow.
 
-The worker in [`workers/pr-rank`](workers/pr-rank) is the live source and replaces the snapshot after it publishes. CI does not deploy it. Regenerate the snapshot with `node workers/pr-rank/src/snapshot.mjs`.
+The worker in [`workers/pr-rank`](workers/pr-rank) is the live source and replaces the snapshot after it publishes. CI does not deploy it. `node workers/pr-rank/src/snapshot.mjs` rewrites the shipped table as one `topShare` per count. It does not bring back the old low/high band.
 
 The Elite chip is a thin outline. The outline still shimmers on the same period as before. The help text marks it **팀 기준**: LinearB's team rate, not a personal rank. A per-person fleet comparison is omitted. Public notes on Grok Bot give how many people landed a PR, not a headcount.
 
