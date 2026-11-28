@@ -41,7 +41,7 @@ import Testing
             .deletingLastPathComponent()
             .appendingPathComponent("workers/pr-rank/snapshot/rank.json")
         let data = try Data(contentsOf: url)
-        let file = #require(PRRankTable.decode(data))
+        let file = try #require(try PRRankTable.decode(data))
         #expect(file == .bundled)
     }
 }
