@@ -10,6 +10,7 @@ DMG="${2:-dist/Phosphor.dmg}"
 VOLNAME="Phosphor"
 
 [[ -d "$APP" ]] || { echo "error: missing $APP (build the app first)" >&2; exit 1; }
+./scripts/resource-bundles.sh check "$APP"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/phosphor-dmg.XXXXXX")"
 MOUNT=""
@@ -62,6 +63,7 @@ hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MOUNT"
 NAME="$(diskutil info "$MOUNT" | sed -n 's/^ *Volume Name: *//p' | head -1 | sed 's/[[:space:]]*$//')"
 [[ "$NAME" == "$VOLNAME" ]] || { echo "error: volume name is '$NAME', expected $VOLNAME" >&2; exit 1; }
 [[ -d "$MOUNT/Phosphor.app" ]] || { echo "error: Phosphor.app is missing from the image" >&2; exit 1; }
+./scripts/resource-bundles.sh check "$MOUNT/Phosphor.app"
 [[ -L "$MOUNT/Applications" ]] || { echo "error: Applications symlink is missing from the image" >&2; exit 1; }
 TARGET="$(readlink "$MOUNT/Applications")"
 [[ "$TARGET" == "/Applications" ]] || { echo "error: Applications points at '$TARGET'" >&2; exit 1; }

@@ -59,6 +59,8 @@ jobs:
           echo "CFBundleVersion=$BUILD"
           test "$SHORT" = "$(tr -d '[:space:]' < VERSION)"
           [[ "$BUILD" =~ ^[0-9]+$ ]]
+          # Tag builds use this same step. Bundle.module looks in Contents/Resources.
+          ./scripts/resource-bundles.sh check dist/Phosphor.app
 
       - name: Ad-hoc sign
         run: |
