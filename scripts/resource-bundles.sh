@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 # Copies SwiftPM resource bundles into a Mac app and refuses to ship without them.
 #
-# Two accessors are in the wild, and each looks in a different place:
-#   Xcode / "unable to find bundle named …" checks Bundle.main.resourceURL first:
-#     Phosphor.app/Contents/Resources/<Package>_<Target>.bundle
-#   Native swift build (SwiftPM 6) checks Bundle.main.bundleURL only:
-#     Phosphor.app/<Package>_<Target>.bundle
-#     then the absolute path inside .build, which is gone after you ship the app.
-# The same bundle is installed in both places so either accessor finds it.
+# Xcode's Bundle.module ("unable to find bundle named …") checks
+# Bundle.main.resourceURL first:
+#   Phosphor.app/Contents/Resources/<Package>_<Target>.bundle
+# Native swift build checks only Bundle.main.bundleURL, which is the app root.
+# codesign rejects a bundle there ("unsealed contents present in the bundle root"),
+# so the app reads the snapshot from Contents/Resources itself and does not call
+# that accessor when the file is already in the app.
 #
 # Native swift build writes no Info.plist unless the package sets
-# defaultLocalization. Bundle(path:) then returns nil. A missing plist is filled
-# in on the copy; the guard still passes a bundle that is only the JSON.
+# defaultLocalization. The guard does not require one. It requires the resource
+# file, which is what the app opens.
 #
 # A universal build's --show-bin-path directory holds the lipo'd executable and
 # often omits the bundle. The same bundle is in each arch's release directory.
@@ -72,46 +72,14 @@ copy_tree() {
   fi
 }
 
-# Where each accessor looks. Both copies have to be present.
-bundle_destinations() {
-  local app="$1" name="$2"
-  printf '%s\n' "$app/Contents/Resources/$name.bundle" "$app/$name.bundle"
-}
-
-# Native swift build omits Info.plist. Bundle(path:) needs one or it returns nil
-# and the accessor falls through to the .build path, which is not in the app.
-ensure_info_plist() {
-  local bundle="$1" name="$2" plist
-  if [[ -f "$bundle/Info.plist" || -f "$bundle/Contents/Info.plist" ]]; then
-    return 0
-  fi
-  if [[ -d "$bundle/Contents" ]]; then
-    plist="$bundle/Contents/Info.plist"
-  else
-    plist="$bundle/Info.plist"
-  fi
-  cat > "$plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleIdentifier</key><string>${BUNDLE_ID:-io.github.nirvanasangsara.phosphor}.$name</string>
-  <key>CFBundleName</key><string>$name</string>
-  <key>CFBundlePackageType</key><string>BNDL</string>
-</dict>
-</plist>
-PLIST
-}
-
 # A resource file other than Info.plist. A plist-only directory is not a bundle
-# the app can read the snapshot from.
+# the app can read the snapshot from. Native swift build may omit Info.plist.
 has_resource_file() {
   local bundle="$1"
   [[ -n "$(find "$bundle" -type f ! -name Info.plist -print -quit)" ]]
 }
 
-# Fail unless every expected bundle is installed for both accessors and holds a resource file.
+# Fail unless every expected bundle is in Contents/Resources and holds a resource file.
 check_resource_bundles() {
   local app="$1" name dest missing=0
   if [[ ! -d "$app" ]]; then
@@ -120,17 +88,16 @@ check_resource_bundles() {
   fi
   while IFS= read -r name; do
     [[ -z "$name" ]] && continue
-    while IFS= read -r dest; do
-      if [[ ! -d "$dest" ]]; then
-        echo "error: $dest is missing. Bundle.module looks in Contents/Resources and at the app root." >&2
-        missing=1
-        continue
-      fi
-      if ! has_resource_file "$dest"; then
-        echo "error: $dest has no resource files" >&2
-        missing=1
-      fi
-    done < <(bundle_destinations "$app" "$name")
+    dest="$app/Contents/Resources/$name.bundle"
+    if [[ ! -d "$dest" ]]; then
+      echo "error: $dest is missing. The app and Xcode's Bundle.module look in Contents/Resources." >&2
+      missing=1
+      continue
+    fi
+    if ! has_resource_file "$dest"; then
+      echo "error: $dest has no resource files" >&2
+      missing=1
+    fi
   done < <(expected_bundle_names)
   if ! expected_bundle_names | grep -q .; then
     echo "error: Package.swift declares no resource bundles to install" >&2
@@ -148,11 +115,9 @@ install_resource_bundles() {
       echo "error: swift build did not produce $name.bundle (looked in $bin_dir and .build release dirs)" >&2
       return 1
     fi
-    while IFS= read -r dest; do
-      copy_tree "$src" "$dest"
-      ensure_info_plist "$dest" "$name"
-      echo "• resource bundle ${dest#"$app"/}"
-    done < <(bundle_destinations "$app" "$name")
+    dest="$app/Contents/Resources/$name.bundle"
+    copy_tree "$src" "$dest"
+    echo "• resource bundle Contents/Resources/$name.bundle"
   done < <(expected_bundle_names)
   check_resource_bundles "$app"
 }

@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.3.6
 
-The Mac build copies each Swift package resource bundle into both `Phosphor.app/Contents/Resources` and the app root. The Xcode accessor looks in Resources. A native `swift build` looks at the app root, and it ships no Info.plist unless the package sets a default localization, so the copy adds one when the build left it out. `Phosphor_PhosphorCore.bundle` holds the PR rank snapshot. A native build, a universal build, the DMG script, and the release workflow all stop if that bundle is missing from either place.
+The Mac build copies each Swift package resource bundle into `Phosphor.app/Contents/Resources`. Xcode's `Bundle.module` looks there. A native `swift build` looks only at the app root, and codesign will not seal a bundle in that spot, so the app opens `PRRankSnapshot.json` from Resources directly. The package sets `defaultLocalization` so a native build still writes an Info.plist when it can. A native build, a universal build, the DMG script, and the release workflow all stop if that bundle is missing from the app.
 
 ## 0.3.5
 
