@@ -9,6 +9,7 @@ let testFlags: [SwiftSetting] = FileManager.default.fileExists(atPath: cltTestin
 
 let package = Package(
     name: "Phosphor",
+    defaultLocalization: "en",
     platforms: [.macOS(.v14)],
     targets: [
         // Foundation-only logic (catalog, log scanning, pricing, alerts, status, export): unit-tested.

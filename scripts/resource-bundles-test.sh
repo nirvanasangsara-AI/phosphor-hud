@@ -18,13 +18,6 @@ REPO="$root"
 mkdir -p "$root"
 cp Package.swift "$root/Package.swift"
 
-seed_bundle() {
-  local dir="$1"
-  mkdir -p "$dir"
-  printf 'plist' > "$dir/Info.plist"
-  printf '{"window":"7d"}\n' > "$dir/PRRankSnapshot.json"
-}
-
 # Xcode's universal backend nests the plist and the resource.
 seed_mac_bundle() {
   local dir="$1"
@@ -33,14 +26,22 @@ seed_mac_bundle() {
   printf '{"window":"7d"}\n' > "$dir/Contents/Resources/PRRankSnapshot.json"
 }
 
-# Single-arch: the bundle sits next to the binary.
+# Native swift build: a flat bundle with the JSON and no Info.plist.
+# It must land in Contents/Resources and at the app root, with a plist added
+# so Bundle(path:) can open it after the app leaves the build machine.
 single="$root/single"
-seed_bundle "$single/Phosphor_PhosphorCore.bundle"
+mkdir -p "$single/Phosphor_PhosphorCore.bundle"
+printf '{"window":"7d"}\n' > "$single/Phosphor_PhosphorCore.bundle/PRRankSnapshot.json"
 app="$root/App.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 install_resource_bundles "$single" "$app"
-[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/PRRankSnapshot.json" ]] \
-  || fail "single-arch bundle was not copied into Contents/Resources"
+for dest in \
+  "$app/Contents/Resources/Phosphor_PhosphorCore.bundle" \
+  "$app/Phosphor_PhosphorCore.bundle"
+do
+  [[ -f "$dest/PRRankSnapshot.json" ]] || fail "native bundle missing snapshot at $dest"
+  [[ -f "$dest/Info.plist" ]] || fail "native bundle was not given an Info.plist at $dest"
+done
 check_resource_bundles "$app"
 
 # Universal: product dir has no bundle; each arch release dir does.
@@ -53,15 +54,25 @@ printf 'macho' > "$root/.build/apple/Products/Release/Phosphor"
 seed_mac_bundle "$root/.build/arm64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
 seed_mac_bundle "$root/.build/x86_64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
 install_resource_bundles "$root/.build/apple/Products/Release" "$app"
-[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/Contents/Resources/PRRankSnapshot.json" ]] \
-  || fail "universal build did not keep the Mac bundle layout"
-[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/Contents/Info.plist" ]] \
-  || fail "universal build dropped Contents/Info.plist"
+for dest in \
+  "$app/Contents/Resources/Phosphor_PhosphorCore.bundle" \
+  "$app/Phosphor_PhosphorCore.bundle"
+do
+  [[ -f "$dest/Contents/Resources/PRRankSnapshot.json" ]] \
+    || fail "universal build did not keep the Mac bundle layout at $dest"
+  [[ -f "$dest/Contents/Info.plist" ]] \
+    || fail "universal build dropped Contents/Info.plist at $dest"
+done
 
-# Missing from the app: the guard fails.
+# Missing from either lookup path: the guard fails.
 rm -rf "$app/Contents/Resources/Phosphor_PhosphorCore.bundle"
 if check_resource_bundles "$app"; then
-  fail "check passed with the bundle removed"
+  fail "check passed with the Resources bundle removed"
+fi
+install_resource_bundles "$root/.build/apple/Products/Release" "$app"
+rm -rf "$app/Phosphor_PhosphorCore.bundle"
+if check_resource_bundles "$app"; then
+  fail "check passed with the app-root bundle removed"
 fi
 
 # Missing from the build products: install fails.
@@ -70,4 +81,4 @@ if install_resource_bundles "$root/.build/apple/Products/Release" "$app"; then
   fail "install passed with no built bundle"
 fi
 
-echo "✓ resource bundle install (Contents/Resources, single-arch and universal)"
+echo "✓ resource bundle install (Resources and app root, native and universal)"
