@@ -15,6 +15,10 @@ final class UsageLogs: ObservableObject {
     }
 
     @Published private(set) var daily: [UsageLedger.DayTotal] = []
+    /// True when the chart is adding every Mac's ledger, not only this one.
+    @Published private(set) var allMacs = false
+    /// One line per Mac for the chart window. Empty unless more than this Mac is included.
+    @Published private(set) var hostShares: [HostShare] = []
     @Published private(set) var snapshot = Snapshot()
     @Published private(set) var scanning = false
     @Published private(set) var pricesAt: Date?
@@ -28,6 +32,12 @@ final class UsageLogs: ObservableObject {
     @Published private(set) var bundledPriceDate: String?
     var pricesReady: Bool { priced > 0 }
     private var ledger = UsageLedger()
+    /// What the HUD is showing: this Mac, or this Mac plus peers.
+    private var shown = UsageLedger()
+    private var peers: [HostLedger] = []
+    /// Persistent per-installation id. The hostname is only the label inside the ledger.
+    private var localHost = ""
+    private var localName = ""
     private var prices = PriceTable()
     private var lastScan: Date?
     private var priceBusy = false
@@ -41,9 +51,30 @@ final class UsageLogs: ObservableObject {
     init(load: Bool, loader: any PriceURLLoading = URLSessionPriceLoader()) {
         self.loader = loader
         guard load else { return }
+        localHost = HostLedgers.installationID(in: Paths.support)
+        localName = HostLedgers.displayName(ProcessInfo.processInfo.hostName)
         if let d = try? Data(contentsOf: Self.ledgerFile), let l = try? JSONDecoder().decode(UsageLedger.self, from: d) { ledger = l }
+        peers = HostLedgers.load(directory: ledgerDirectory())
         loadPrices()
         recompute()
+    }
+
+    /// Switches the chart between this Mac and every Mac, and remembers the choice.
+    func toggleMacScope() {
+        Prefs.shared.usageScope = allMacs ? "this" : "all"
+        recompute()
+    }
+
+    private func ledgerDirectory() -> URL {
+        let cloud = HostLedgers.cloudRoot(home: Paths.home)
+        return HostLedgers.directory(home: Paths.home, support: Paths.support,
+                                     cloudExists: FileManager.default.fileExists(atPath: cloud.path))
+    }
+
+    private func publishLedger() {
+        let snap = HostLedgers.snapshot(ledger, id: localHost, name: localName, now: Date())
+        try? HostLedgers.save(snap, directory: ledgerDirectory())
+        peers = HostLedgers.load(directory: ledgerDirectory())
     }
 
     /// Scans at most every 10 minutes (incremental: only bytes added since the last scan).
@@ -66,6 +97,7 @@ final class UsageLogs: ObservableObject {
             }.value
             _ = await priceUpdate
             ledger = scanned
+            publishLedger()
             recompute()
             scanning = false
         }
@@ -91,12 +123,29 @@ final class UsageLogs: ObservableObject {
     }
 
     private func recompute() {
-        daily = ledger.dailyTotals(prices: prices)
+        let combined = demoDaily == nil && HostLedgers.wantsAllMacs(pref: Prefs.shared.usageScope, peers: peers,
+                                                                     localHost: localHost, now: Date())
+        allMacs = combined
+        var view = UsageLedger()
+        view.scannedAt = ledger.scannedAt
+        view.since = ledger.since
+        view.days = combined
+            ? HostLedgers.combine(localDays: ledger.days, localHost: localHost, peers: peers, now: Date())
+            : ledger.days
+        shown = view
+        if demoDaily == nil {
+            daily = view.dailyTotals(prices: prices)
+            let keys = Set(UsageChartModel.slots(now: Date(), tz: .current))
+            let shares = combined
+                ? HostLedgers.shares(local: ledger, localHost: localHost, peers: peers, dayKeys: keys, prices: prices, now: Date())
+                : []
+            hostShares = shares.count > 1 ? shares : []
+        }
         var s = Snapshot(scannedAt: ledger.scannedAt, pricesReady: pricesReady)
         for src in Self.sources {
-            s.today[src] = ledger.summary(lastDays: 1, source: src, prices: prices)
-            s.week[src] = ledger.summary(lastDays: 7, source: src, prices: prices)
-            s.month[src] = ledger.summary(lastDays: 30, source: src, prices: prices)
+            s.today[src] = view.summary(lastDays: 1, source: src, prices: prices)
+            s.week[src] = view.summary(lastDays: 7, source: src, prices: prices)
+            s.month[src] = view.summary(lastDays: 30, source: src, prices: prices)
         }
         snapshot = s
     }
@@ -111,7 +160,7 @@ final class UsageLogs: ObservableObject {
             for d in demo where keep.contains(d.day) { s.tokens += d.tokens; s.cost += d.cost }
             return s
         }
-        return ledger.summary(lastDays: days, prices: prices)
+        return shown.summary(lastDays: days, prices: prices)
     }
 
     // MARK: Demo (`--demo`): made-up daily totals for screenshots

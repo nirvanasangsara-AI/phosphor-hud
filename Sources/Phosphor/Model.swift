@@ -355,6 +355,8 @@ final class Prefs: ObservableObject {
     /// Off until the user turns it on. Shares a usage snapshot with the Android app on this Wi-Fi.
     @Published var phoneSync: Bool { didSet { d.set(phoneSync, forKey: "phoneSync") } }
     @Published var chartCost: Bool { didSet { d.set(chartCost, forKey: "chartCost") } }
+    /// "auto", "this", or "all". Auto shows every Mac once another Mac's ledger is present.
+    @Published var usageScope: String { didSet { d.set(usageScope, forKey: "usageScope") } }
     /// Row order dragged by hand (row ids and "group:<family>" keys); empty = default order.
     @Published var rowOrder: [String] { didSet { d.set(rowOrder, forKey: "rowOrder") } }
     /// Family groups folded to one line.
@@ -400,6 +402,7 @@ final class Prefs: ObservableObject {
         showDevStats = d.bool(forKey: "showDevStats")
         phoneSync = d.bool(forKey: "phoneSync")
         chartCost = d.object(forKey: "chartCost") as? Bool ?? true
+        usageScope = d.string(forKey: "usageScope") ?? "auto"
         rowOrder = d.stringArray(forKey: "rowOrder") ?? []
         collapsedGroups = Set(d.stringArray(forKey: "collapsedGroups") ?? [])
         hudUserSized = d.bool(forKey: "hudUserSized")
