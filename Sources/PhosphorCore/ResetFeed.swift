@@ -115,6 +115,23 @@ public enum ResetFeed {
         }
     }
 
+    /// Status RSS is incident history, not usage-limit news. Only reset, rate-limit, and quota titles belong on the ticker.
+    public static func isResetNews(_ text: String) -> Bool {
+        let folded = text.lowercased()
+        let needles = [
+            "reset", "rate limit", "rate-limit", "ratelimit",
+            "usage limit", "usage-limit", "usagelimit",
+            "quota", "out of credits", "limit reached",
+            "weekly limit", "5-hour limit", "5 hour limit",
+        ]
+        return needles.contains { folded.contains($0) }
+    }
+
+    /// RSS titles that are not about a limit or a reset. Worker items are already chosen and are not passed here.
+    public static func onlyResetNews(_ items: [Item]) -> [Item] {
+        items.filter { isResetNews($0.text) }
+    }
+
     public static func mergeStatus(_ batches: [[Item]], now: Date = Date()) -> [Item] {
         var byID: [String: Item] = [:]
         for item in batches.flatMap({ $0 }) {
