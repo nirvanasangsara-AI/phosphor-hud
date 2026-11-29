@@ -58,6 +58,9 @@ if [[ ! -s "$PRICES" ]]; then
   exit 1
 fi
 cp "$PRICES" "$OUT/Contents/Resources/litellm-prices.json"
+# Bundle.module reads Contents/Resources/<Package>_<Target>.bundle. Fail here
+# for both native and UNIVERSAL=1 builds if that bundle never made it in.
+./scripts/resource-bundles.sh copy "$BIN_DIR" "$OUT"
 
 cat > "$OUT/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>

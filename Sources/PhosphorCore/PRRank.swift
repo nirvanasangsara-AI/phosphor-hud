@@ -69,12 +69,30 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     }
 
     /// Measured 7-day table, window 2026-11-21..27 UTC, built 2026-11-28.
+    /// The app copy lives in Contents/Resources. That is where Xcode's Bundle.module
+    /// looks, and it is a path codesign will seal. A native `swift build` accessor
+    /// only checks the app root, which codesign rejects, so this looks the file up
+    /// directly and uses Bundle.module for tests and `swift run`.
     public static var bundled: PRRankTable {
-        guard let url = Bundle.module.url(forResource: "PRRankSnapshot", withExtension: "json"),
+        guard let url = bundledSnapshotURL(),
               let data = try? Data(contentsOf: url),
               let table = decode(data) else {
             preconditionFailure("PR rank snapshot is missing from the PhosphorCore bundle")
         }
         return table
+    }
+
+    static func bundledSnapshotURL() -> URL? {
+        let bundleName = "Phosphor_PhosphorCore.bundle"
+        let relative = ["PRRankSnapshot.json", "Contents/Resources/PRRankSnapshot.json"]
+        let roots = [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap { $0 }
+        for root in roots {
+            let bundle = root.appendingPathComponent(bundleName)
+            for path in relative {
+                let file = bundle.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: file.path) { return file }
+            }
+        }
+        return Bundle.module.url(forResource: "PRRankSnapshot", withExtension: "json")
     }
 }
