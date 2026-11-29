@@ -35,7 +35,9 @@ final class UsageLogs: ObservableObject {
     /// What the HUD is showing: this Mac, or this Mac plus peers.
     private var shown = UsageLedger()
     private var peers: [HostLedger] = []
-    private let localHost = ProcessInfo.processInfo.hostName
+    /// Persistent per-installation id. The hostname is only the label inside the ledger.
+    private var localHost = ""
+    private var localName = ""
     private var prices = PriceTable()
     private var lastScan: Date?
     private var priceBusy = false
@@ -49,6 +51,8 @@ final class UsageLogs: ObservableObject {
     init(load: Bool, loader: any PriceURLLoading = URLSessionPriceLoader()) {
         self.loader = loader
         guard load else { return }
+        localHost = HostLedgers.installationID(in: Paths.support)
+        localName = HostLedgers.displayName(ProcessInfo.processInfo.hostName)
         if let d = try? Data(contentsOf: Self.ledgerFile), let l = try? JSONDecoder().decode(UsageLedger.self, from: d) { ledger = l }
         peers = HostLedgers.load(directory: ledgerDirectory())
         loadPrices()
@@ -68,7 +72,7 @@ final class UsageLogs: ObservableObject {
     }
 
     private func publishLedger() {
-        let snap = HostLedgers.snapshot(ledger, host: localHost, now: Date())
+        let snap = HostLedgers.snapshot(ledger, id: localHost, name: localName, now: Date())
         try? HostLedgers.save(snap, directory: ledgerDirectory())
         peers = HostLedgers.load(directory: ledgerDirectory())
     }

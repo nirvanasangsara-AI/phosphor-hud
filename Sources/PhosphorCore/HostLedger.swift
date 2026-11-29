@@ -66,9 +66,21 @@ public enum HostLedgers {
         home.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
     }
 
-    public static func snapshot(_ ledger: UsageLedger, host rawHost: String, now: Date) -> HostLedger {
-        let id = hostID(rawHost)
-        return HostLedger(host: id, name: displayName(rawHost), updatedAt: now, days: ledger.days)
+    /// Stable id for this installation. A rename changes the display name, not this id, so the old file is overwritten instead of counted as a second Mac.
+    public static func installationID(in support: URL, fileManager: FileManager = .default) -> String {
+        let file = support.appendingPathComponent("machine-id")
+        if let existing = try? String(contentsOf: file, encoding: .utf8) {
+            let trimmed = existing.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        let id = UUID().uuidString.lowercased()
+        try? fileManager.createDirectory(at: support, withIntermediateDirectories: true)
+        try? id.write(to: file, atomically: true, encoding: .utf8)
+        return id
+    }
+
+    public static func snapshot(_ ledger: UsageLedger, id: String, name: String, now: Date) -> HostLedger {
+        HostLedger(host: id, name: name, updatedAt: now, days: ledger.days)
     }
 
     public static func save(_ ledger: HostLedger, directory: URL, fileManager: FileManager = .default) throws {

@@ -50,11 +50,11 @@ import Testing
         #expect(shares.map(\.tokens).reduce(0, +) == 30)
 
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-ledgers-\(UUID().uuidString)")
-        let snap = HostLedgers.snapshot(local, host: "MacBook.local", now: now)
+        let snap = HostLedgers.snapshot(local, id: "mac-1", name: "MacBook", now: now)
         try HostLedgers.save(snap, directory: dir)
         let loaded = HostLedgers.load(directory: dir)
         #expect(loaded.count == 1)
-        #expect(loaded[0].host == "macbook")
+        #expect(loaded[0].host == "mac-1")
         #expect(loaded[0].name == "MacBook")
         #expect(loaded[0].days["2026-11-29"]?["claude|opus"]?.input == 3)
         try? FileManager.default.removeItem(at: dir)
@@ -64,5 +64,31 @@ import Testing
         #expect(HostLedgers.directory(home: home, support: support, cloudExists: false) == support.appendingPathComponent("ledgers"))
         let cloud = HostLedgers.directory(home: home, support: support, cloudExists: true)
         #expect(cloud.path.hasSuffix("Library/Mobile Documents/com~apple~CloudDocs/Phosphor/ledgers"))
+    }
+
+    @Test func aRenameKeepsTheInstallationIDAndDoesNotDoubleCount() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let older = now.addingTimeInterval(-86_400)
+        let support = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-id-\(UUID().uuidString)")
+        let first = HostLedgers.installationID(in: support)
+        let second = HostLedgers.installationID(in: support)
+        #expect(first == second)
+        #expect(!first.isEmpty)
+
+        var ledger = UsageLedger()
+        ledger.days = days(100)
+        let before = HostLedgers.snapshot(ledger, id: first, name: "Mac mini", now: older)
+        ledger.days = days(110)
+        let after = HostLedgers.snapshot(ledger, id: first, name: "Mac Studio", now: now)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-rename-\(UUID().uuidString)")
+        try HostLedgers.save(before, directory: dir)
+        try HostLedgers.save(after, directory: dir)
+        let loaded = HostLedgers.load(directory: dir)
+        #expect(loaded.count == 1)
+        #expect(loaded[0].name == "Mac Studio")
+        let merged = HostLedgers.combine(localDays: days(110), localHost: first, peers: [before, after], now: now)
+        #expect(merged["2026-11-29"]?["claude|opus"]?.input == 110)
+        try? FileManager.default.removeItem(at: support)
+        try? FileManager.default.removeItem(at: dir)
     }
 }
