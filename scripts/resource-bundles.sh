@@ -70,6 +70,9 @@ copy_tree() {
 }
 
 # Fail unless every expected bundle is a non-empty Contents/Resources bundle.
+# `swift build` on one arch writes a flat bundle (Info.plist at the top).
+# `swift build --arch arm64 --arch x86_64` uses the Xcode backend and writes a
+# Mac bundle (Contents/Info.plist and Contents/Resources/<file>).
 check_resource_bundles() {
   local app="$1" name bundle extra missing=0
   if [[ ! -d "$app" ]]; then
@@ -84,7 +87,7 @@ check_resource_bundles() {
       missing=1
       continue
     fi
-    if [[ ! -f "$bundle/Info.plist" ]]; then
+    if [[ ! -f "$bundle/Info.plist" && ! -f "$bundle/Contents/Info.plist" ]]; then
       echo "error: $bundle has no Info.plist" >&2
       missing=1
     fi

@@ -25,6 +25,14 @@ seed_bundle() {
   printf '{"window":"7d"}\n' > "$dir/PRRankSnapshot.json"
 }
 
+# Xcode's universal backend nests the plist and the resource.
+seed_mac_bundle() {
+  local dir="$1"
+  mkdir -p "$dir/Contents/Resources"
+  printf 'plist' > "$dir/Contents/Info.plist"
+  printf '{"window":"7d"}\n' > "$dir/Contents/Resources/PRRankSnapshot.json"
+}
+
 # Single-arch: the bundle sits next to the binary.
 single="$root/single"
 seed_bundle "$single/Phosphor_PhosphorCore.bundle"
@@ -42,11 +50,13 @@ mkdir -p "$app/Contents/Resources" \
   "$root/.build/arm64-apple-macosx/release" \
   "$root/.build/x86_64-apple-macosx/release"
 printf 'macho' > "$root/.build/apple/Products/Release/Phosphor"
-seed_bundle "$root/.build/arm64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
-seed_bundle "$root/.build/x86_64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
+seed_mac_bundle "$root/.build/arm64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
+seed_mac_bundle "$root/.build/x86_64-apple-macosx/release/Phosphor_PhosphorCore.bundle"
 install_resource_bundles "$root/.build/apple/Products/Release" "$app"
-[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/PRRankSnapshot.json" ]] \
-  || fail "universal build did not pick up the arch bundle"
+[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/Contents/Resources/PRRankSnapshot.json" ]] \
+  || fail "universal build did not keep the Mac bundle layout"
+[[ -f "$app/Contents/Resources/Phosphor_PhosphorCore.bundle/Contents/Info.plist" ]] \
+  || fail "universal build dropped Contents/Info.plist"
 
 # Missing from the app: the guard fails.
 rm -rf "$app/Contents/Resources/Phosphor_PhosphorCore.bundle"
