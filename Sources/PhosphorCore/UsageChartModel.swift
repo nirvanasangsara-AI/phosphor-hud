@@ -43,11 +43,36 @@ public enum UsageChartModel {
         return "\(month)/\(day)"
     }
 
-    /// Every third day, and today even when it is not on that stride.
-    public static func axisKeys(_ slots: [String]) -> [String] {
-        slots.enumerated().compactMap { i, key in
-            (i % 3 == 0 || i == slots.count - 1) ? key : nil
+    public struct AxisLabel: Equatable, Sendable, Identifiable {
+        public var id: String { key }
+        public var key: String
+        public var text: String
+        public var isToday: Bool
+    }
+
+    /// First day, today, and at most one day between them.
+    /// Neighbors are omitted: "11/28" centered on the bar beside "11/30" draws as "11/2811…".
+    /// The ends are drawn by the view at the leading and trailing edges, not centered on the first and last bars.
+    public static func axisLabels(_ slots: [String], minGap: Int = 4) -> [AxisLabel] {
+        guard let first = slots.first, let last = slots.last else { return [] }
+        var indexes = [0]
+        if slots.count > 1 {
+            let mid = slots.count / 2
+            let lastIndex = slots.count - 1
+            if mid >= minGap && lastIndex - mid >= minGap {
+                indexes.append(mid)
+            }
+            indexes.append(lastIndex)
         }
+        return indexes.map { i in
+            let key = slots[i]
+            return AxisLabel(key: key, text: shortLabel(key), isToday: key == last)
+        }
+    }
+
+    /// Day keys the axis names. First and last are always included, and no two are closer than `minGap` slots.
+    public static func axisKeys(_ slots: [String]) -> [String] {
+        axisLabels(slots).map(\.key)
     }
 
     /// One bar per source per day, plus a zero bar for a day with nothing.

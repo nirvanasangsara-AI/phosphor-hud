@@ -17,8 +17,12 @@ import Testing
         #expect(slots.count == 14)
         #expect(slots.last == "2026-11-29")
         #expect(slots.first == "2026-11-16")
-        #expect(UsageChartModel.axisKeys(slots).contains("2026-11-29"))
-        #expect(UsageChartModel.shortLabel("2026-11-29") == "11/29")
+        let labels = UsageChartModel.axisLabels(slots)
+        #expect(labels.first?.key == slots.first)
+        #expect(labels.last?.key == "2026-11-29")
+        #expect(labels.last?.isToday == true)
+        #expect(labels.last?.text == "11/29")
+        #expect(labelGaps(slots, labels).allSatisfy { $0 >= 4 })
 
         let totals = [UsageLedger.DayTotal(day: "2026-11-29", source: "claude", tokens: 10, cost: 1, unpricedTokens: 0)]
         let bars = UsageChartModel.bars(slots: slots, totals: totals, cost: false)
@@ -52,5 +56,25 @@ import Testing
         let yesterdayBar = bars.first { $0.day == yesterday }!
         #expect(yesterdayBar.plotted == 99)
         #expect(UsageChartModel.axisKeys(slots).last == today)
+    }
+
+    /// 08:56 KST on 30 Nov. The last two calendar days must not both be labeled.
+    @Test func november30LabelsKeepTheEndsApart() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = seoul
+        let morning = cal.date(from: DateComponents(timeZone: seoul, year: 2026, month: 11, day: 30, hour: 8, minute: 56))!
+        let slots = UsageChartModel.slots(now: morning, tz: seoul)
+        #expect(slots.count == 14)
+        #expect(slots.first == "2026-11-17")
+        #expect(slots.last == "2026-11-30")
+        let labels = UsageChartModel.axisLabels(slots)
+        #expect(labels.map(\.text) == ["11/17", "11/24", "11/30"])
+        #expect(labelGaps(slots, labels) == [7, 6])
+        #expect(!labels.contains { $0.text == "11/28" || $0.text == "11/29" })
+    }
+
+    private func labelGaps(_ slots: [String], _ labels: [UsageChartModel.AxisLabel]) -> [Int] {
+        let indexes = labels.compactMap { slots.firstIndex(of: $0.key) }
+        return zip(indexes, indexes.dropFirst()).map { $1 - $0 }
     }
 }

@@ -45,7 +45,7 @@ final class ResetFeedService: ObservableObject {
             }
         }
         guard !Task.isCancelled, !batches.isEmpty else { return }
-        items = ResetFeed.mergeStatus(batches)
+        items = ResetFeed.onlyResetNews(ResetFeed.mergeStatus(batches))
     }
 
     private func fetch(_ url: URL) async throws -> Data {
@@ -81,7 +81,14 @@ struct ResetTickerBar: View {
     var body: some View {
         let items = feed.visible(includeRumors: prefs.includeRumors)
         if items.isEmpty {
-            EmptyView()
+            Text(theme.name(T.t("ticker.empty")))
+                .font(theme.font(10, .medium))
+                .foregroundStyle(theme.dim)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 3)
+                .padding(.horizontal, 2)
+                .help(T.t("ticker.help"))
         } else {
             let item = items[index % items.count]
             Button {

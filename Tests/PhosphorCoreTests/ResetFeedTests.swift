@@ -78,5 +78,45 @@ import Testing
         #expect(items[0].postedAt == posted)
         let merged = ResetFeed.mergeStatus([items, items], now: posted ?? Date())
         #expect(merged.count == 1)
+        #expect(ResetFeed.onlyResetNews(merged).isEmpty)
+    }
+
+    @Test func statusIncidentsAreNotResetNewsAndExpiredNewsLeavesTheTickerEmpty() {
+        #expect(!ResetFeed.isResetNews("Claude for Microsoft 365 add-in missing for Word"))
+        #expect(!ResetFeed.isResetNews("Elevated errors with Codex"))
+        #expect(ResetFeed.isResetNews("Claude Code weekly limit reset"))
+        #expect(ResetFeed.isResetNews("Codex rate limits"))
+
+        let xml = """
+        <?xml version="1.0" encoding="utf-8"?>
+        <rss><channel>
+          <item>
+            <title>Claude for Microsoft 365 add-in missing for Word</title>
+            <link>https://status.claude.com/incidents/m365</link>
+            <guid>m365</guid>
+            <pubDate>Fri, 27 Nov 2026 19:48:00 GMT</pubDate>
+          </item>
+          <item>
+            <title>Claude Code rate limit reset</title>
+            <link>https://status.claude.com/incidents/reset</link>
+            <guid>reset</guid>
+            <pubDate>Fri, 27 Nov 2026 19:48:00 GMT</pubDate>
+          </item>
+        </channel></rss>
+        """.data(using: .utf8)!
+        let source = URL(string: "https://status.claude.com/history.rss")!
+        let parsed = ResetFeed.parseRSS(xml, source: source)
+        let posted = ResetFeed.parseDate("Fri, 27 Nov 2026 19:48:00 GMT")!
+        let fresh = ResetFeed.onlyResetNews(ResetFeed.mergeStatus([parsed], now: posted))
+        #expect(fresh.map(\.text) == ["Claude Code rate limit reset"])
+        #expect(fresh.count == 1)
+
+        var cal = Calendar(identifier: .gregorian)
+        let seoul = TimeZone(identifier: "Asia/Seoul")!
+        cal.timeZone = seoul
+        let morning = cal.date(from: DateComponents(timeZone: seoul, year: 2026, month: 11, day: 30, hour: 8, minute: 56))!
+        #expect(posted.addingTimeInterval(48 * 3600) < morning)
+        let shown = ResetFeed.display(fresh, includeRumors: true, now: morning)
+        #expect(shown.isEmpty)
     }
 }

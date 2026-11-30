@@ -11,7 +11,6 @@ struct UsageChartView: View {
 
     private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
     private var bars: [ChartBar] { UsageChartModel.bars(slots: slots, totals: logs.daily, cost: showCost) }
-    private var axisKeys: [String] { UsageChartModel.axisKeys(slots) }
     private var showCost: Bool { prefs.chartCost && logs.pricesReady }
     private var sourcesShown: [String] {
         UsageLogs.sources.filter { id in bars.contains { $0.source == id && $0.actual > 0 } }
@@ -65,24 +64,30 @@ struct UsageChartView: View {
     }
 
     private var plot: some View {
-        Chart(bars) { bar in
-            BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
-                .foregroundStyle(color(for: bar))
+        VStack(spacing: 2) {
+            Chart(bars) { bar in
+                BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
+                    .foregroundStyle(color(for: bar))
+            }
+            .chartXAxis(.hidden)
+            .chartYAxis { valueAxis }
+            .chartLegend(position: .bottom, spacing: 4) { legend }
+            .frame(height: logs.hostShares.count > 1 ? 124 : 110)
+            dayLabels
         }
-        .chartXAxis { dayAxis }
-        .chartYAxis { valueAxis }
-        .chartLegend(position: .bottom, spacing: 4) { legend }
-        .frame(height: logs.hostShares.count > 1 ? 124 : 110)
     }
 
-    private var dayAxis: some AxisContent {
-        AxisMarks { value in
-            if let key = value.as(String.self), axisKeys.contains(key) {
-                AxisValueLabel(centered: true) {
-                    Text(UsageChartModel.shortLabel(key))
-                        .font(theme.font(8, key == slots.last ? .bold : .regular))
-                        .foregroundStyle(key == slots.last ? theme.fg : theme.dim)
-                }
+    /// Leading first day, trailing today. Swift Charts centers a label on each bar, which clips the ends and overlaps the last two.
+    private var dayLabels: some View {
+        let labels = UsageChartModel.axisLabels(slots)
+        return HStack(spacing: 0) {
+            ForEach(Array(labels.enumerated()), id: \.element.id) { index, label in
+                if index > 0 { Spacer(minLength: 12) }
+                Text(label.text)
+                    .font(theme.font(8, label.isToday ? .bold : .regular))
+                    .foregroundStyle(label.isToday ? theme.fg : theme.dim)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
             }
         }
     }
