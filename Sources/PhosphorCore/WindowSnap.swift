@@ -134,24 +134,6 @@ public enum EdgeDock {
         }
     }
 
-/// Every panel frame change uses this. With an edge, the panel is pinned to that edge.
-/// Without one, a frame that already fits is left where it is, and a frame past the right
-/// or bottom is slid back inside `screen`.
-public enum PanelFrame {
-    public static func inside(_ proposed: SnapRect, screen: SnapRect, edge: DockEdge? = nil) -> SnapRect {
-        if let edge { return EdgeDock.fitted(proposed, edge: edge, screen: screen) }
-        let width = min(max(proposed.width, 1), max(screen.width, 1))
-        let height = min(max(proposed.height, 1), max(screen.height, 1))
-        var x = proposed.x
-        var y = proposed.y
-        if x + width > screen.maxX { x = screen.maxX - width }
-        if x < screen.minX { x = screen.minX }
-        if y + height > screen.maxY { y = screen.maxY - height }
-        if y < screen.minY { y = screen.minY }
-        return SnapRect(x: x, y: y, width: width, height: height)
-    }
-}
-
     /// Place `proposed` fully inside `screen`, flush with `edge`. The size is kept when it fits
     /// and shrunk when it does not. The origin is moved so no edge of the panel stays past the
     /// screen. This is the only expand placement. Callers pass the screen's visibleFrame.
@@ -240,5 +222,23 @@ public enum PanelFrame {
     public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
         guard let since else { return false }
         return now.timeIntervalSince(since) >= dwell
+    }
+}
+
+/// Every panel frame change uses this. With an edge, the panel is pinned to that edge.
+/// Without one, a frame that already fits is left where it is, and a frame past the right
+/// or bottom is slid back inside `screen`.
+public enum PanelFrame {
+    public static func inside(_ proposed: SnapRect, screen: SnapRect, edge: DockEdge? = nil) -> SnapRect {
+        if let edge { return EdgeDock.fitted(proposed, edge: edge, screen: screen) }
+        let width = min(max(proposed.width, 1), max(screen.width, 1))
+        let height = min(max(proposed.height, 1), max(screen.height, 1))
+        var x = proposed.x
+        var y = proposed.y
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if x < screen.minX { x = screen.minX }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        if y < screen.minY { y = screen.minY }
+        return SnapRect(x: x, y: y, width: width, height: height)
     }
 }
