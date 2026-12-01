@@ -31,7 +31,7 @@ jobs:
           set -euo pipefail
           notes="Measured public-PR table. The date inside the file is when it was measured. This job does not invent shares."
           if ! gh release view rank-data >/dev/null 2>&1; then
-            gh release create rank-data --title "PR rank table" --notes "$notes" workers/pr-rank/snapshot/rank.json
+            gh release create rank-data --prerelease --title "PR rank table" --notes "$notes" workers/pr-rank/snapshot/rank.json
           else
             gh release upload rank-data workers/pr-rank/snapshot/rank.json --clobber
           fi
