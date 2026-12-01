@@ -8,10 +8,13 @@ struct UsageChartView: View {
     @ObservedObject var logs: UsageLogs
     @ObservedObject var prefs = Prefs.shared
     let theme: Theme
+    @State private var hoverDay: String?
+    @State private var pinnedDay: String?
 
     private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
     private var bars: [ChartBar] { UsageChartModel.bars(slots: slots, totals: logs.daily, cost: showCost) }
     private var showCost: Bool { prefs.chartCost && logs.pricesReady }
+    private var selectedDay: String? { pinnedDay ?? hoverDay }
     private var sourcesShown: [String] {
         UsageLogs.sources.filter { id in bars.contains { $0.source == id && $0.actual > 0 } }
     }
@@ -64,17 +67,85 @@ struct UsageChartView: View {
     }
 
     private var plot: some View {
-        VStack(spacing: 2) {
-            Chart(bars) { bar in
-                BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
-                    .foregroundStyle(color(for: bar))
+        VStack(alignment: .leading, spacing: 2) {
+            ZStack(alignment: .topLeading) {
+                Chart(bars) { bar in
+                    BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
+                        .foregroundStyle(color(for: bar))
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis { valueAxis }
+                .chartLegend(.hidden)
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        Rectangle().fill(Color.clear).contentShape(Rectangle())
+                            .gesture(DragGesture(minimumDistance: 0).onEnded { value in
+                                if let day = day(at: value.location, proxy: proxy, geo: geo) {
+                                    pinnedDay = pinnedDay == day ? nil : day
+                                    hoverDay = day
+                                }
+                            })
+                            .onContinuousHover { phase in
+                                switch phase {
+                                case .active(let location):
+                                    hoverDay = day(at: location, proxy: proxy, geo: geo)
+                                case .ended:
+                                    hoverDay = nil
+                                }
+                            }
+                    }
+                }
+                .frame(height: 96)
+                if let day = selectedDay {
+                    dayCard(UsageChartModel.detail(day: day, totals: logs.daily, tz: .current))
+                }
             }
-            .chartXAxis(.hidden)
-            .chartYAxis { valueAxis }
-            .chartLegend(position: .bottom, spacing: 4) { legend }
-            .frame(height: logs.hostShares.count > 1 ? 124 : 110)
+            weekdayRow
             dayLabels
+            legend
         }
+    }
+
+    private func day(at location: CGPoint, proxy: ChartProxy, geo: GeometryProxy) -> String? {
+        guard let anchor = proxy.plotFrame else { return nil }
+        let frame = geo[anchor]
+        let x = location.x - frame.origin.x
+        guard x >= 0, x <= frame.width else { return nil }
+        return proxy.value(atX: x, as: String.self)
+    }
+
+    private func dayCard(_ detail: UsageChartModel.DayDetail) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(theme.name("\(detail.weekday) \(detail.dateText)"))
+                .font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
+            ForEach(detail.lines, id: \.source) { line in
+                Text(theme.name("\(ProviderInfo.lookup(line.source).name) \(Fmt.compact(Double(line.tokens))) · \(Fmt.amount(line.cost, "usd"))"))
+                    .font(theme.font(9)).foregroundStyle(theme.tint(ProviderInfo.lookup(line.source)))
+                    .lineLimit(1)
+            }
+            if detail.lines.isEmpty {
+                Text(theme.name("No usage")).font(theme.font(9)).foregroundStyle(theme.dim)
+            }
+            Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
+                .font(theme.font(9, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
+        }
+        .padding(6)
+        .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.dim.opacity(0.35), lineWidth: 1))
+        .padding(4)
+    }
+
+    private var weekdayRow: some View {
+        HStack(spacing: 0) {
+            ForEach(slots, id: \.self) { key in
+                Text(UsageChartModel.weekdayLetter(key, tz: .current))
+                    .font(theme.font(8))
+                    .foregroundStyle(key == slots.last ? theme.fg : theme.dim)
+                    .frame(maxWidth: .infinity)
+                    .lineLimit(1)
+            }
+        }
+        .padding(.trailing, 28)
     }
 
     /// Leading first day, trailing today. Swift Charts centers a label on each bar, which clips the ends and overlaps the last two.

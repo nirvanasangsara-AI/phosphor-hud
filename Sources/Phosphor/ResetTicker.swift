@@ -81,14 +81,7 @@ struct ResetTickerBar: View {
     var body: some View {
         let items = feed.visible(includeRumors: prefs.includeRumors)
         if items.isEmpty {
-            Text(theme.name(T.t("ticker.empty")))
-                .font(theme.font(10, .medium))
-                .foregroundStyle(theme.dim)
-                .lineLimit(1)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 3)
-                .padding(.horizontal, 2)
-                .help(T.t("ticker.help"))
+            EmptyView()
         } else {
             let item = items[index % items.count]
             Button {

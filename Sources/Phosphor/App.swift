@@ -108,6 +108,15 @@ struct PhosphorMain {
     }
 }
 
+/// Session-only edge dock. The panel tucks into a screen edge and peeks when the pointer approaches.
+@MainActor
+final class DockModel: ObservableObject {
+    static let shared = DockModel()
+    @Published var edge: DockEdge?
+    @Published var open = false
+    var tucked: Bool { edge != nil && !open }
+}
+
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
@@ -123,6 +132,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var stage: NSWindow?
     private var optionPoll: Timer?
     private var hoverPoll: Timer?
+    private var dockPoll: Timer?
+    private var dockHome: SnapRect?
     private var hoverInside = false
     private var armedTask: Task<Void, Never>?
     /// Expanded frame, remembered before a fold so the top-left corner can grow back.
@@ -149,6 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.prefs.hudHeight = size.height
             self.rememberExpanded(size)
         }
+        panel.onDragEnd = { [weak self] in self?.refreshDock() }
         CollapseInput.send = { [weak self] event in
             self?.sendCollapse(event)
         }
@@ -270,6 +282,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A user-sized panel still folds: the expanded frame is restored from the top edge.
     private func resize(to size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
+        if DockModel.shared.tucked { return }
         let animate = animateNextResize
         animateNextResize = false
         if prefs.collapse.expanded {
@@ -383,6 +396,77 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         updateHoverPoll()
+        startDockPoll()
+    }
+
+    private func startDockPoll() {
+        guard dockPoll == nil else { return }
+        dockPoll = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.pollDock() }
+        }
+    }
+
+    /// After a drag, tuck the panel into the screen edge it landed on. Dragging it off that edge undocks it.
+    private func refreshDock() {
+        guard let panel, let vis = panel.screen?.visibleFrame else { return }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let attached = EdgeDock.edge(of: frame, on: screen, tolerance: DockModel.shared.tucked ? 40 : 18)
+        guard let attached else {
+            undock(restoreAt: panel.frame.origin)
+            return
+        }
+        if frame.width > EdgeDock.thickness + 20 && frame.height > EdgeDock.thickness + 20 {
+            dockHome = frame
+        } else if var home = dockHome {
+            switch attached {
+            case .left, .right: home.y = frame.y
+            case .top, .bottom: home.x = frame.x
+            }
+            dockHome = home
+        } else {
+            return
+        }
+        DockModel.shared.edge = attached
+        DockModel.shared.open = false
+        applyDock(open: false, animate: true)
+    }
+
+    private func pollDock() {
+        guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let mouse = NSEvent.mouseLocation
+        let peek = EdgeDock.shouldPeek(x: mouse.x, y: mouse.y, edge: edge, screen: screen, expanded: home)
+        guard peek != DockModel.shared.open else { return }
+        DockModel.shared.open = peek
+        applyDock(open: peek, animate: true)
+    }
+
+    private func applyDock(open: Bool, animate: Bool) {
+        guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let target = open ? EdgeDock.expanded(home, edge: edge, screen: screen) : EdgeDock.strip(home, edge: edge, screen: screen)
+        if open {
+            panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
+            panel.maxSize = NSSize(width: 10000, height: 10000)
+        } else {
+            panel.minSize = NSSize(width: 8, height: 8)
+            panel.maxSize = NSSize(width: 10000, height: 10000)
+        }
+        panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                       display: true, animate: animate)
+        panel.invalidateShadow()
+    }
+
+    private func undock(restoreAt origin: NSPoint) {
+        let home = dockHome
+        dockHome = nil
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        guard let home, let panel else { return }
+        panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
+        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),
+                       display: true, animate: true)
     }
 
     /// Auto-collapse watches the pointer against the window, including while another app is key.

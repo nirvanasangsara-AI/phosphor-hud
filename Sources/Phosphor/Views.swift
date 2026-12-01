@@ -8,12 +8,18 @@ struct RootView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var prefs = Prefs.shared
     @ObservedObject var registry = ThemeRegistry.shared
+    @ObservedObject private var dock = DockModel.shared
     var onResize: (CGSize) -> Void
 
     var body: some View {
         let theme = registry.theme(prefs.theme)
         TimelineView(.periodic(from: .now, by: 20)) { ctx in
-            if !prefs.collapse.expanded {
+            if dock.tucked {
+                RoundedRectangle(cornerRadius: 3, style: .continuous)
+                    .fill(theme.fg.opacity(0.72))
+                    .padding(3)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if !prefs.collapse.expanded {
                 collapsedStrip(theme, now: ctx.date)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
@@ -397,10 +403,15 @@ struct ProviderRow: View {
                 Text(theme.name("off")).font(theme.font(10)).foregroundStyle(theme.dim)
             }
             ForEach(snap.windows.prefix(2)) { w in
+                if w.forecast?.warnsBeforeReset == true {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(theme.warn)
+                }
                 Text(w.gauged ? "\(Int(w.usedPercent.rounded()))%" : (w.amountText ?? ""))
                     .font(theme.font(11, .bold))
                     .monospacedDigit()
-                    .foregroundStyle(w.forecast?.warnsBeforeReset == true ? theme.warn : color(for: w))
+                    .foregroundStyle(theme.tint(snap.info))
             }
         }
     }
@@ -432,7 +443,8 @@ struct ProviderRow: View {
                 Text("…").font(theme.font(10)).foregroundStyle(theme.dim)
             case .ok(let windows, _):
                 ForEach(windows) { w in
-                    WindowLine(w: w, theme: theme, tint: color(for: w), now: now, labelWidth: labelWidth)
+                    WindowLine(w: w, theme: theme, tint: theme.tint(snap.info),
+                               warning: warning(for: w), now: now, labelWidth: labelWidth)
                         .opacity(snap.staleNote != nil && w.gauged ? 0.6 : 1)
                 }
                 if let cached = snap.staleNote {
@@ -477,15 +489,16 @@ struct ProviderRow: View {
         return max(34, CGFloat(longest) * 7.2 + 4)
     }
 
-    private func color(for w: UsageWindow) -> Color {
-        guard w.gauged else { return theme.tint(snap.info) }
+    /// Yellow or red pace is a warning mark, not a new color for the bar.
+    private func warning(for w: UsageWindow) -> IconColor.Band? {
+        guard w.gauged else { return nil }
         let mode = IconColor.Mode(rawValue: prefs.iconColorMode) ?? .pace
         let band = IconColor.band(mode: mode, usedPercent: w.usedPercent,
                                   elapsedFraction: w.pacePercent.map { $0 / 100 }, forecast: w.forecast)
-        guard band != .neutral else {
-            return w.usedPercent >= 90 ? theme.danger : theme.tint(snap.info)
+        switch band {
+        case .yellow, .red: return band
+        case .green, .neutral: return nil
         }
-        return Color(nsColor: CRTIcon.swatch(band))
     }
 }
 
@@ -493,6 +506,7 @@ struct WindowLine: View {
     let w: UsageWindow
     let theme: Theme
     let tint: Color
+    var warning: IconColor.Band? = nil
     let now: Date
     var labelWidth: CGFloat = 34
     @ObservedObject private var prefs = Prefs.shared
@@ -502,12 +516,18 @@ struct WindowLine: View {
             HStack(spacing: 8) {
                 Text(theme.name(w.label))
                     .font(theme.font(10, .medium))
-                    .foregroundStyle(theme.dim)
+                    .foregroundStyle(tint)
                     .lineLimit(1)
                     .frame(width: labelWidth, alignment: .leading)
                 if w.gauged {
                     UsageBar(percent: w.usedPercent, pace: w.pacePercent, style: theme.bar, theme: theme, tint: tint)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if let warning {
+                        Image(systemName: warning == .red ? "exclamationmark.triangle.fill" : "exclamationmark.circle")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(warning == .red ? theme.danger : theme.warn)
+                            .help(warning == .red ? T.t("row.limitHot") : T.t("row.limitWarm"))
+                    }
                     Text("\(Int(w.usedPercent.rounded()))%")
                         .font(theme.font(12, .bold))
                         .monospacedDigit()
@@ -529,7 +549,7 @@ struct WindowLine: View {
                 Text(T.countdown(to: w.resetsAt, now: now))
                     .font(theme.font(10))
                     .monospacedDigit()
-                    .foregroundStyle(theme.dim)
+                    .foregroundStyle(tint.opacity(0.85))
                     .frame(width: 46, alignment: .trailing)
             }
             if w.gauged, let amount = w.amountText {   // balance with a known total
@@ -545,7 +565,7 @@ struct WindowLine: View {
                     .padding(.leading, labelWidth + 8)
             }
             if let f = w.forecast {
-                ForecastLine(f: f, theme: theme, now: now).padding(.leading, labelWidth + 8)
+                ForecastLine(f: f, theme: theme, tint: tint, now: now).padding(.leading, labelWidth + 8)
             }
         }
     }
@@ -556,17 +576,23 @@ struct WindowLine: View {
 struct ForecastLine: View {
     let f: Forecast
     let theme: Theme
+    let tint: Color
     let now: Date
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
         HStack(spacing: 4) {
+            if emphasis {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(theme.warn)
+            }
             Text(theme.name(caption))
-                .foregroundStyle(emphasis ? theme.warn : theme.dim)
+                .foregroundStyle(tint)
             Spacer(minLength: 0)
             if let rate {
                 Text(theme.name(rate))
-                    .foregroundStyle(emphasis ? theme.warn : theme.dim)
+                    .foregroundStyle(tint)
             }
         }
         .font(theme.font(10, emphasis ? .semibold : .regular))

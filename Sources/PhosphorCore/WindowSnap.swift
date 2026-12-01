@@ -15,6 +15,8 @@ public struct SnapRect: Equatable, Sendable {
     public var minY: Double { y }
     public var maxX: Double { x + width }
     public var maxY: Double { y + height }
+    public var midX: Double { x + width / 2 }
+    public var midY: Double { y + height / 2 }
 
     public func offset(dx: Double, dy: Double) -> SnapRect {
         SnapRect(x: x + dx, y: y + dy, width: width, height: height)
@@ -66,5 +68,74 @@ public enum WindowSnap {
         }
 
         return frame.offset(dx: dx ?? 0, dy: dy ?? 0)
+    }
+}
+
+/// A HUD that has been snapped to a screen edge tucks into a thin strip on that edge
+/// and slides back out when the pointer comes near, even if the pointer is not yet inside the panel.
+public enum DockEdge: String, Equatable, Sendable {
+    case left, right, top, bottom
+}
+
+public enum EdgeDock {
+    public static let thickness: Double = 14
+    /// How close the pointer must be to the screen edge, outside the strip, before the panel slides out.
+    public static let approach: Double = 36
+
+    /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
+    public static func edge(of frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> DockEdge? {
+        let pairs: [(DockEdge, Double)] = [
+            (.left, abs(frame.minX - screen.minX)),
+            (.right, abs(frame.maxX - screen.maxX)),
+            (.bottom, abs(frame.minY - screen.minY)),
+            (.top, abs(frame.maxY - screen.maxY)),
+        ]
+        guard let best = pairs.min(by: { $0.1 < $1.1 }), best.1 <= tolerance else { return nil }
+        return best.0
+    }
+
+    /// Thin strip flush with `edge`, keeping the panel's span along that edge.
+    public static func strip(_ home: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
+        switch edge {
+        case .left:
+            return SnapRect(x: screen.minX, y: home.y, width: thickness, height: home.height)
+        case .right:
+            return SnapRect(x: screen.maxX - thickness, y: home.y, width: thickness, height: home.height)
+        case .bottom:
+            return SnapRect(x: home.x, y: screen.minY, width: home.width, height: thickness)
+        case .top:
+            return SnapRect(x: home.x, y: screen.maxY - thickness, width: home.width, height: thickness)
+        }
+    }
+
+    /// Full panel, pinned to the same edge it tucked into.
+    public static func expanded(_ home: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
+        switch edge {
+        case .left:
+            return SnapRect(x: screen.minX, y: home.y, width: home.width, height: home.height)
+        case .right:
+            return SnapRect(x: screen.maxX - home.width, y: home.y, width: home.width, height: home.height)
+        case .bottom:
+            return SnapRect(x: home.x, y: screen.minY, width: home.width, height: home.height)
+        case .top:
+            return SnapRect(x: home.x, y: screen.maxY - home.height, width: home.width, height: home.height)
+        }
+    }
+
+    /// True when the pointer is inside the open panel, or within `approach` of the docked screen edge
+    /// along the panel's span. The pointer does not have to be inside the thin strip.
+    public static func shouldPeek(x: Double, y: Double, edge: DockEdge, screen: SnapRect, expanded home: SnapRect) -> Bool {
+        if x >= home.minX && x <= home.maxX && y >= home.minY && y <= home.maxY { return true }
+        let pad = 24.0
+        switch edge {
+        case .left:
+            return x <= screen.minX + approach && y >= home.minY - pad && y <= home.maxY + pad
+        case .right:
+            return x >= screen.maxX - approach && y >= home.minY - pad && y <= home.maxY + pad
+        case .bottom:
+            return y <= screen.minY + approach && x >= home.minX - pad && x <= home.maxX + pad
+        case .top:
+            return y >= screen.maxY - approach && x >= home.minX - pad && x <= home.maxX + pad
+        }
     }
 }

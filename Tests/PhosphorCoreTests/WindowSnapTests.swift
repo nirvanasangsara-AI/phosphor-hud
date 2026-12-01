@@ -42,6 +42,27 @@ import Testing
     }
 }
 
+@Suite struct EdgeDockTests {
+    let screen = SnapRect(x: 0, y: 25, width: 1440, height: 875)
+
+    @Test func aPanelOnTheRightEdgeTucksAndPeeksFromOutside() {
+        let home = SnapRect(x: screen.maxX - 4 - 330, y: 400, width: 330, height: 512)
+        #expect(EdgeDock.edge(of: home, on: screen) == .right)
+        let strip = EdgeDock.strip(home, edge: .right, screen: screen)
+        #expect(abs(strip.maxX - screen.maxX) < 0.01)
+        #expect(strip.width == EdgeDock.thickness)
+        #expect(strip.height == home.height)
+        let open = EdgeDock.expanded(home, edge: .right, screen: screen)
+        #expect(abs(open.maxX - screen.maxX) < 0.01)
+        #expect(open.width == 330)
+        let outside = EdgeDock.shouldPeek(x: screen.maxX - 10, y: home.midY, edge: .right, screen: screen, expanded: home)
+        #expect(outside)
+        let far = EdgeDock.shouldPeek(x: screen.minX + 40, y: home.midY, edge: .right, screen: screen, expanded: home)
+        #expect(!far)
+        #expect(EdgeDock.edge(of: SnapRect(x: 200, y: 200, width: 330, height: 400), on: screen) == nil)
+    }
+}
+
 @Suite struct ProviderVisibilityTests {
     let google = ["antigravity", "gemini", "gemini-app", "google-ai-credits", "gemini-api", "vertex"]
 

@@ -48,6 +48,7 @@ final class HUDPanel: NSPanel {
     static let minWidth: CGFloat = 240
     static let minHeight: CGFloat = 140
     var onUserResize: ((CGSize) -> Void)?
+    var onDragEnd: (() -> Void)?
     var lastRightClick: NSPoint?
 
     init() {
@@ -139,6 +140,7 @@ final class HUDPanel: NSPanel {
             setFrameOrigin(NSPoint(x: next.x, y: next.y))
             invalidateShadow()
         }
+        onDragEnd?()
     }
 
     // MARK: Edge / corner resize
