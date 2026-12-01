@@ -26,6 +26,8 @@ data class PhoneRow(
     val plan: String?,
     val status: String,
     val windows: List<PhoneWindow>,
+    val todayText: String? = null,
+    val balanceText: String? = null,
 )
 
 data class PhoneSnapshot(
@@ -62,6 +64,8 @@ object SnapshotJson {
                 plan = row.str("plan").ifEmpty { null },
                 status = row.str("status").ifEmpty { "ok" },
                 windows = windows,
+                todayText = row.str("todayText").ifEmpty { null },
+                balanceText = row.str("balanceText").ifEmpty { null },
             )
         }
         return PhoneSnapshot(

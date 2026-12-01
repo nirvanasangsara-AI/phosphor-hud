@@ -46,6 +46,28 @@ import Testing
         #expect(koClock.contains(":") )
     }
 
+    @Test func koreaPendingFollowsTheLanguageMode() {
+        let ko = L10n.text("dev.rankKoreaPending", language: .korean, "29", "4000", "58154", "7")
+        let en = L10n.text("dev.rankKoreaPending", language: .english, "29", "4000", "58154", "7")
+        let system = L10n.text("dev.rankKoreaPending", language: .system, preferredLanguages: ["ko-KR"], "29", "4000", "58154", "7")
+        #expect(ko.contains("한국 순위 준비 중"))
+        #expect(ko.contains("7%"))
+        #expect(!ko.contains("Korea rank"))
+        #expect(en.contains("Korea rank is not ready yet"))
+        #expect(en.contains("7%"))
+        #expect(!en.contains("한국"))
+        #expect(system == ko)
+        #expect(L10n.text("dev.rankKoreaPendingEmpty", language: .korean) == "한국 순위 준비 중. 이번 주 파일에 한국 표본이 없습니다.")
+        #expect(L10n.text("hud.loading", language: .korean) == "불러오는 중…")
+        #expect(L10n.text("hud.loading", language: .english) == "Loading…")
+        #expect(L10n.text("dev.rankCollecting", language: .korean) == "주간 자료 수집 중")
+        #expect(L10n.text("dev.rankCollecting", language: .english) == "Collecting this week's data")
+        #expect(!L10n.text("dev.rankCollecting", language: .english).contains("주간"))
+        #expect(!L10n.text("dev.rankWithheld", language: .korean).contains("withheld"))
+        #expect(L10n.text("dev.rankWithheld", language: .english).contains("withheld"))
+        #expect(L10n.text("dev.rankKoreaPendingEmpty", language: .english).contains("no Korea sample"))
+    }
+
     @Test func englishAndKoreanTablesHaveTheSameKeys() {
         #expect(L10n.tablesMatch)
         #expect(L10n.text("logs.priceMissing", language: .english) == "price table not loaded · retrying")

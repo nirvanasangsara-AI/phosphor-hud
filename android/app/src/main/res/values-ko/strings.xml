@@ -27,4 +27,14 @@
     <string name="stale">마지막 갱신 %1$s</string>
     <string name="error_pair">연결하지 못했습니다. 코드, 주소, 같은 Wi-Fi인지 확인하세요.</string>
     <string name="unavailable">사용할 수 없음</string>
+    <string name="today_unknown">오늘 확인 불가</string>
+    <string name="balance_unknown">잔액 확인 불가</string>
+    <string name="chart_unavailable">14일 차트는 이 휴대폰에서 확인 불가. 사용 기록은 컴퓨터에 있습니다.</string>
+    <string name="rank_unavailable">개인 수치는 이 휴대폰에서 확인 불가.</string>
+    <string name="rank_world">전 세계</string>
+    <string name="rank_korea">한국</string>
+    <string name="update_checking">업데이트 확인 중…</string>
+    <string name="update_current">최신 버전입니다</string>
+    <string name="update_available">%1$s 사용 가능</string>
+    <string name="update_failed">업데이트 확인 불가</string>
 </resources>

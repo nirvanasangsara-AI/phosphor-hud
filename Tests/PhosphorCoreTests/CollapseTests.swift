@@ -138,4 +138,21 @@ import Testing
         #expect(Collapse.reduce(folded, .pointerExited) == folded)
         #expect(Collapse.reduce(folded, .delayElapsed) == folded)
     }
+
+    @Test func autoCollapseDocksAPanelOnTheEdgeAndFoldsOneInTheMiddle() {
+        let screen = SnapRect(x: 0, y: 0, width: 1920, height: 1080)
+        let flush = SnapRect(x: 1920 - 440, y: 200, width: 440, height: 600)
+        #expect(Collapse.dockEdge(of: flush, on: screen) == .right)
+        let near = SnapRect(x: 1920 - 440 - 6, y: 200, width: 440, height: 600)
+        #expect(Collapse.dockEdge(of: near, on: screen) == .right)
+        let away = SnapRect(x: 400, y: 200, width: 440, height: 600)
+        #expect(Collapse.dockEdge(of: away, on: screen) == nil)
+        #expect(Collapse.edgeBand == 8)
+        let mini = SnapRect(x: 0, y: 0, width: 3200, height: 1800)
+        let miniPanel = SnapRect(x: 2870, y: 80, width: 330, height: 600)
+        let distances = EdgeDock.edgeDistances(miniPanel, on: mini)
+        #expect(miniPanel.maxX == 3200)
+        #expect(distances.right == 0)
+        #expect(Collapse.dockEdge(of: miniPanel, on: mini) == .right)
+    }
 }

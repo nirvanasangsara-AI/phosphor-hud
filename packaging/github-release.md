@@ -1,8 +1,22 @@
-Phosphor 0.4.2
+Phosphor 0.4.10
+
+Pinned day-card notes register again after every redraw, so the date, total, and Claude rows show a tooltip. A tucked strip opens when the pointer is on it, or when it is clicked. Moving or resizing that strip off the screen edge drops the dock on that notification and keeps the new width. Quit returns without waiting on a ledger read.
+
+Ledger files are read after the window is on screen. An iCloud file that is not downloaded yet is started and skipped, then added when it arrives. Auto mode tucks a restored window that sits on a screen edge. Dragging or resizing the panel off that edge clears the dock. Main-panel hover hits are written to hover.log.
+
+A pinned day card shows a note on the date, on each service, and on the total. The date note names the weekday, the Macs in the ledger, and when the ledger was read. The total note splits tokens by service and by input, output, and cache, and compares the day with the 14-day average.
+
+Auto-collapse measures distance to the display edge, not the Dock-inset visible frame. Within 8 points it tucks into that edge. Farther away it folds to one line where it stands. Hover hits are written to hover.log. A user-sized panel uses its saved width.
+
+Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
+
+The personal percent is shown when rank.json records at least 160 of 168 hourly GH Archive files. Below that, Korean mode says 주간 자료 수집 중. The percent is the empirical share in those files, with each opened pull request counted once.
 
 0.4.1 is the first build with Update. If you are still on 0.4.0, install this release from Phosphor.dmg or Phosphor.zip once. After that, Update in the menu replaces the app.
 
 Choosing 한국 before a Korea sample exists shows the sample sentence and the measurement date, not a blank line. A Korea percent appears only after cached profiles cover 80% of that week's authors.
+
+A tucked panel opens only when the pointer stays on the screen edge itself for a moment. Hover cards for a service and for GitHub stats stay open after a click, and close on a second click or a click outside. While a card is pinned, each line has a tooltip with the extra detail Phosphor actually has.
 
 0.4.0 does not have an Update item. Install this release once: open Phosphor.dmg and drag Phosphor to Applications, or use Phosphor.zip if a disk image does not open. From 0.4.1 on, Update in the menu bar menu and on the panel checks the latest GitHub release, downloads Phosphor.zip, replaces the app, clears quarantine, and opens it again. If GitHub cannot be reached or the app folder cannot be written, Phosphor says so and opens the release page.
 

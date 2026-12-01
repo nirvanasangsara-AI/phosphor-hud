@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { isKoreaLocation, sharesFromCounts, koreaSlice, lookupCap } from "./build-rank.mjs"
+import { isKoreaLocation, sharesFromCounts, koreaSlice, lookupCap, hourStamp, addOpened, finishCounts, percentAllowed, weekDates, prKey } from "./build-rank.mjs"
 
 test("korea locations match the profile text and skip the north", () => {
   assert.equal(isKoreaLocation("Seoul, South Korea"), true)
@@ -47,6 +47,51 @@ test("eighty percent coverage with enough matches publishes korea shares", () =>
   assert.equal(slice.ready, true)
   assert.equal(slice.shares.length, 100)
   assert.equal(slice.shares[0].topShare, 1)
+})
+
+test("hours before 10 are not zero-padded", () => {
+  assert.equal(hourStamp(new Date("2026-11-30T09:00:00Z")), "2026-11-30-9")
+  assert.equal(hourStamp(new Date("2026-11-30T00:00:00Z")), "2026-11-30-0")
+  assert.equal(hourStamp(new Date("2026-11-30T10:00:00Z")), "2026-11-30-10")
+})
+
+test("an opened pull request counts once per author", () => {
+  const seen = new Map()
+  const opened = (login, id) => ({
+    type: "PullRequestEvent",
+    actor: { login },
+    payload: { action: "opened", pull_request: { id } },
+  })
+  addOpened(opened("ada", 10), seen)
+  addOpened(opened("ada", 10), seen)
+  addOpened(opened("ada", 11), seen)
+  addOpened(opened("bea", 11), seen)
+  addOpened({
+    type: "PullRequestEvent",
+    actor: { login: "dependabot[bot]" },
+    payload: { action: "opened", pull_request: { id: 12 } },
+  }, seen)
+  addOpened({
+    type: "PullRequestEvent",
+    actor: { login: "ada" },
+    repo: { name: "ada/repo" },
+    payload: { action: "opened", pull_request: { number: 4 } },
+  }, seen)
+  const counts = finishCounts(seen)
+  assert.equal(counts.get("ada"), 3)
+  assert.equal(counts.get("bea"), 1)
+  assert.equal(counts.has("dependabot[bot]"), false)
+  assert.equal(prKey(opened("ada", 10)), "10")
+})
+
+test("the percent waits for 160 of 168 hours", () => {
+  assert.equal(percentAllowed(159), false)
+  assert.equal(percentAllowed(160), true)
+  assert.equal(percentAllowed(168), true)
+  const dates = weekDates(new Date("2026-12-01T12:30:00Z"), 168)
+  assert.equal(dates.length, 168)
+  assert.equal(hourStamp(dates[0]), "2026-12-01-11")
+  assert.equal(hourStamp(dates[167]), "2026-11-24-12")
 })
 
 test("the default lookup cap stays under the actions token limit", () => {

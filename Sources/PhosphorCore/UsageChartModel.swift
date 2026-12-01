@@ -185,4 +185,104 @@ public enum UsageChartModel {
         }
         return bars
     }
+
+    /// Model lines for a pinned day-card note. A missing cost is left out. Session count and
+    /// time of day are not in the ledger, so they are not listed.
+    public static func serviceLines(name: String, summary: String, models: [(name: String, detail: String, cost: String?)]) -> [String] {
+        var lines = ["\(name)  \(summary)"]
+        for model in models {
+            if let cost = model.cost, !cost.isEmpty {
+                lines.append("\(model.name) · \(model.detail) · \(cost)")
+            } else {
+                lines.append("\(model.name) · \(model.detail)")
+            }
+        }
+        return lines
+    }
+}
+
+/// Tooltip text for a pinned day card. Every row has a note, and the note is not a copy of the row label.
+public enum DayCardNotes {
+    public struct Row: Equatable, Sendable {
+        public var id: String
+        public var label: String
+        public var tip: String
+        public init(id: String, label: String, tip: String) {
+            self.id = id
+            self.label = label
+            self.tip = tip
+        }
+    }
+
+    public struct Service: Sendable {
+        public var id: String
+        public var label: String
+        public var name: String
+        public var summary: String
+        public var models: [(name: String, detail: String, cost: String?)]
+        public init(id: String, label: String, name: String, summary: String, models: [(name: String, detail: String, cost: String?)]) {
+            self.id = id
+            self.label = label
+            self.name = name
+            self.summary = summary
+            self.models = models
+        }
+    }
+
+    public struct TotalLine: Equatable, Sendable {
+        public var name: String
+        public var tokens: String
+        public var parts: String
+        public init(name: String, tokens: String, parts: String) {
+            self.name = name
+            self.tokens = tokens
+            self.parts = parts
+        }
+    }
+
+    /// Whole percent of this day's tokens against the mean day in the 14-day window. Nil when the mean is zero.
+    public static func sharePercent(dayTokens: Int, fourteenDayAverage: Double) -> Int? {
+        guard fourteenDayAverage > 0 else { return nil }
+        return Int((Double(dayTokens) / fourteenDayAverage * 100).rounded(.toNearestOrAwayFromZero))
+    }
+
+    public static func tokenParts(input: Int, output: Int, cache: Int, text: (Int) -> String) -> String {
+        var bits: [String] = []
+        if input > 0 { bits.append("in \(text(input))") }
+        if output > 0 { bits.append("out \(text(output))") }
+        if cache > 0 { bits.append("cache \(text(cache))") }
+        return bits.joined(separator: " · ")
+    }
+
+    public static func make(titleLabel: String, weekday: String, date: String, macs: [String], ledger: String?,
+                            services: [Service], totalLabel: String, totals: [TotalLine], share: String?) -> [Row] {
+        var titleLines = ["\(weekday) \(date)"]
+        if !macs.isEmpty { titleLines.append(macs.joined(separator: ", ")) }
+        if let ledger, !ledger.isEmpty { titleLines.append(ledger) }
+        titleLines.append("local logs")
+        let titleTip = distinct(titleLines.joined(separator: "\n"), from: titleLabel)
+
+        let serviceRows = services.map { service in
+            let tip = UsageChartModel.serviceLines(name: service.name, summary: service.summary, models: service.models)
+                .joined(separator: "\n")
+            return Row(id: service.id, label: service.label, tip: distinct(tip, from: service.label))
+        }
+
+        var totalLines = totals.map { line in
+            line.parts.isEmpty ? "\(line.name) \(line.tokens)" : "\(line.name) \(line.tokens) · \(line.parts)"
+        }
+        if let share, !share.isEmpty { totalLines.append(share) }
+        if totalLines.isEmpty { totalLines = ["local logs"] }
+        let totalTip = distinct(totalLines.joined(separator: "\n"), from: totalLabel)
+
+        return [Row(id: "title", label: titleLabel, tip: titleTip)] + serviceRows + [Row(id: "total", label: totalLabel, tip: totalTip)]
+    }
+
+    /// A note that only repeats the label gains the ledger source, so the hover is never empty or a copy.
+    static func distinct(_ tip: String, from label: String) -> String {
+        let trimmed = tip.trimmingCharacters(in: .whitespacesAndNewlines)
+        let same = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty, trimmed != same { return trimmed }
+        return "local logs"
+    }
 }

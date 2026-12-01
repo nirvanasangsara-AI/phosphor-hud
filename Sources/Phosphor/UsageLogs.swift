@@ -51,12 +51,33 @@ final class UsageLogs: ObservableObject {
     init(load: Bool, loader: any PriceURLLoading = URLSessionPriceLoader()) {
         self.loader = loader
         guard load else { return }
-        localHost = HostLedgers.installationID(in: Paths.support)
-        localName = HostLedgers.localComputerName()
-        if let d = try? Data(contentsOf: Self.ledgerFile), let l = try? JSONDecoder().decode(UsageLedger.self, from: d) { ledger = l }
-        peers = HostLedgers.load(directory: ledgerDirectory())
-        loadPrices()
-        recompute()
+        let support = Paths.support
+        let home = Paths.home
+        let ledgerURL = Self.ledgerFile
+        let pricesURL = Self.pricesFile
+        // Disk and iCloud reads happen after the first frame. A dataless ledger must not stall launch.
+        Task.detached(priority: .utility) { [weak self] in
+            let id = HostLedgers.installationID(in: support)
+            let name = HostLedgers.localComputerName()
+            let cloud = HostLedgers.cloudRoot(home: home)
+            let cloudExists = FileManager.default.fileExists(atPath: cloud.path)
+            let directory = HostLedgers.directory(home: home, support: support, cloudExists: cloudExists)
+            let localData = HostLedgers.coordinatedData(at: ledgerURL)
+            let loaded = HostLedgers.load(directory: directory)
+            let priceData = HostLedgers.coordinatedData(at: pricesURL)
+            await MainActor.run {
+                guard let self else { return }
+                self.localHost = id
+                self.localName = name
+                if let localData, let decoded = try? JSONDecoder().decode(UsageLedger.self, from: localData) {
+                    self.ledger = decoded
+                }
+                self.peers = loaded.ledgers
+                self.loadPrices(data: priceData)
+                self.recompute()
+                if !loaded.pending.isEmpty { self.watchPending(directory) }
+            }
+        }
     }
 
     /// Switches the chart between this Mac and every Mac, and remembers the choice.
@@ -73,8 +94,33 @@ final class UsageLogs: ObservableObject {
 
     private func publishLedger() {
         let snap = HostLedgers.snapshot(ledger, id: localHost, name: localName, now: Date())
-        try? HostLedgers.save(snap, directory: ledgerDirectory())
-        peers = HostLedgers.load(directory: ledgerDirectory())
+        let directory = ledgerDirectory()
+        Task.detached(priority: .utility) { [weak self] in
+            try? HostLedgers.save(snap, directory: directory)
+            let loaded = HostLedgers.load(directory: directory)
+            await MainActor.run {
+                guard let self else { return }
+                self.peers = loaded.ledgers
+                self.recompute()
+                if !loaded.pending.isEmpty { self.watchPending(directory) }
+            }
+        }
+    }
+
+    /// Peer files that were not current are downloading. Pick them up when they arrive.
+    private func watchPending(_ directory: URL) {
+        Task.detached(priority: .utility) { [weak self] in
+            for _ in 0..<30 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                let loaded = HostLedgers.load(directory: directory)
+                await MainActor.run {
+                    guard let self else { return }
+                    self.peers = loaded.ledgers
+                    self.recompute()
+                }
+                if loaded.pending.isEmpty { break }
+            }
+        }
     }
 
     /// Scans at most every 10 minutes (incremental: only bytes added since the last scan).
@@ -111,6 +157,18 @@ final class UsageLogs: ObservableObject {
     func services(on day: String) -> [UsageLedger.DayServiceUse] {
         shown.services(on: day, prices: prices)
     }
+
+    /// Computer names that contributed tokens on `day`. This Mac's name when the chart is not combined.
+    func contributorNames(on day: String) -> [String] {
+        if !allMacs {
+            let name = localName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? [] : [name]
+        }
+        return HostLedgers.shares(local: ledger, localHost: localHost, localName: localName, peers: peers,
+                                  dayKeys: [day], prices: prices, now: Date()).map(\.name)
+    }
+
+    var ledgerScannedAt: Date? { shown.scannedAt ?? ledger.scannedAt }
 
     func models(_ source: String, days: Int) -> [(model: String, usage: TokenUsage, cost: Double?)] {
         ledger.modelBreakdown(lastDays: days, source: source).map { ($0.model, $0.usage, prices.cost($0.usage, model: $0.model)) }
@@ -195,8 +253,8 @@ final class UsageLogs: ObservableObject {
         return try? Data(contentsOf: url)
     }
 
-    private func loadPrices(host: String? = nil) {
-        let cache = try? Data(contentsOf: Self.pricesFile)
+    private func loadPrices(data: Data? = nil, host: String? = nil) {
+        let cache = data ?? (try? Data(contentsOf: Self.pricesFile))
         let outcome = PriceLoading.choose(cache: cache, bundle: bundleData())
         prices = outcome.table
         priced = outcome.table.prices.count

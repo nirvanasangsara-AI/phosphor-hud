@@ -49,7 +49,22 @@ final class HUDPanel: NSPanel {
     static let minHeight: CGFloat = 140
     var onUserResize: ((CGSize) -> Void)?
     var onDragEnd: (() -> Void)?
+    var onFrame: ((String) -> Void)?
     var lastRightClick: NSPoint?
+    /// While the edge dock is open, the panel is pinned to this edge. Nil still clamps inside the screen.
+    var dockEdge: DockEdge?
+    /// Panel size to keep while open. A later size change must not shrink this back to the strip.
+    var dockSize: NSSize?
+    /// Why the next setFrame is happening. Logged with the proposed frame and the clamped result.
+    var frameReason: String?
+    /// User content width. A frame wider than the strip and narrower than this is widened, then clamped.
+    var contentWidth: CGFloat = 0
+    /// Our own setFrame. windowDidMove and windowDidResize ignore those.
+    var suppressDockCheck = false
+    /// Quit is in progress. Frame changes must not animate or wait.
+    var quitting = false
+    /// A click on the tucked strip opens it. The panel does not know the dock model.
+    var onStripClick: (@MainActor () -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -69,6 +84,86 @@ final class HUDPanel: NSPanel {
 
     override var canBecomeKey: Bool { true }
 
+    /// The only frame change. AppKit calls this from setFrame and setFrameOrigin, including
+    /// autosave restore, content resize, and the collapse expand.
+    func place(_ rect: NSRect, reason: String, display: Bool = true, animate: Bool = false) {
+        let was = suppressDockCheck
+        suppressDockCheck = true
+        frameReason = reason
+        setFrame(rect, display: display, animate: animate && !quitting)
+        frameReason = nil
+        suppressDockCheck = was
+    }
+
+    override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
+        let reason = frameReason ?? "setFrame"
+        frameReason = reason
+        super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
+        if frameReason == reason { frameReason = nil }
+    }
+
+    override func setFrameOrigin(_ point: NSPoint) {
+        if frameReason == nil { frameReason = "move" }
+        super.setFrameOrigin(point)
+        if frameReason == "move" { frameReason = nil }
+    }
+
+    /// AppKit calls this at the end of every setFrame. The result is always inside the screen
+    /// that contains the visible sliver, and the call is appended to dock.log.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        let host = screenForSliver(frameRect) ?? screen ?? NSScreen.main
+        guard let vis = host?.visibleFrame else {
+            _ = DockLog.write("Phosphor dock \(frameReason ?? "setFrame"): no screen for \(Self.rectText(frameRect))",
+                              directory: Paths.support)
+            return frameRect
+        }
+        var proposed = SnapRect(x: frameRect.minX, y: frameRect.minY, width: frameRect.width, height: frameRect.height)
+        if contentWidth >= Self.minWidth, proposed.width > EdgeDock.thickness + 20, contentWidth > proposed.width {
+            proposed.width = contentWidth
+        }
+        if let edge = dockEdge, let saved = dockSize {
+            switch edge {
+            case .left, .right:
+                if saved.width > proposed.width { proposed.width = saved.width }
+            case .top, .bottom:
+                if saved.height > proposed.height { proposed.height = saved.height }
+            }
+        }
+        let screenRect = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let fitted = PanelFrame.inside(proposed, screen: screenRect, edge: dockEdge)
+        let line = String(format: "Phosphor dock %@: proposed=(%.0f,%.0f,%.0f,%.0f) screen=(%.0f,%.0f,%.0f,%.0f) frame=(%.0f,%.0f,%.0f,%.0f) edge=%@",
+                          frameReason ?? "setFrame",
+                          proposed.x, proposed.y, proposed.width, proposed.height,
+                          screenRect.x, screenRect.y, screenRect.width, screenRect.height,
+                          fitted.x, fitted.y, fitted.width, fitted.height,
+                          dockEdge?.rawValue ?? "none")
+        _ = DockLog.write(line, directory: Paths.support)
+        NSLog("%@", line)
+        return NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height)
+    }
+
+    private static func rectText(_ rect: NSRect) -> String {
+        String(format: "(%.0f,%.0f,%.0f,%.0f)", rect.minX, rect.minY, rect.width, rect.height)
+    }
+
+    /// The screen under the part of the window that is still visible. A window that has grown
+    /// past the right edge would otherwise be assigned to the next monitor.
+    private func screenForSliver(_ frame: NSRect) -> NSScreen? {
+        let probe: NSPoint
+        switch dockEdge {
+        case .left:
+            probe = NSPoint(x: frame.maxX - 1, y: frame.midY)
+        case .bottom:
+            probe = NSPoint(x: frame.midX, y: frame.maxY - 1)
+        case .top:
+            probe = NSPoint(x: frame.midX, y: frame.minY + 1)
+        case .right, nil:
+            probe = NSPoint(x: frame.minX + 1, y: frame.midY)
+        }
+        if let hit = NSScreen.screens.first(where: { $0.frame.contains(probe) }) { return hit }
+        return screenFor(frame: frame)
+    }
+
     override func sendEvent(_ event: NSEvent) {
         if event.type == .rightMouseDown {
             lastRightClick = event.locationInWindow
@@ -77,6 +172,10 @@ final class HUDPanel: NSPanel {
             updateResizeCursor(at: event.locationInWindow)
         }
         if event.type == .leftMouseDown {
+            let thin = frame.width <= EdgeDock.thickness + 2 || frame.height <= EdgeDock.thickness + 2
+            if thin {
+                MainActor.assumeIsolated { self.onStripClick?() }
+            }
             let p = event.locationInWindow
             if MainActor.assumeIsolated({ ReorderModel.shared.isGrip(CGPoint(x: p.x, y: frame.height - p.y)) }) {
                 super.sendEvent(event)

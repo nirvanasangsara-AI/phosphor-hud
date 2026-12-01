@@ -28,7 +28,7 @@ let package = Package(
         ),
         .testTarget(
             name: "PhosphorTests",
-            dependencies: ["Phosphor"],
+            dependencies: ["Phosphor", "PhosphorCore"],
             path: "Tests/PhosphorTests",
             swiftSettings: testFlags
         ),

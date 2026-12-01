@@ -79,8 +79,10 @@ public enum DockEdge: String, Equatable, Sendable {
 
 public enum EdgeDock {
     public static let thickness: Double = 14
-    /// How close the pointer must be to the screen edge, outside the strip, before the panel slides out.
-    public static let approach: Double = 36
+    /// The pointer must be this close to the screen edge itself before a tucked panel can open.
+    public static let wallBand: Double = 2
+    /// How long the pointer must stay on that edge before the panel opens.
+    public static let wallDwell: Double = 0.15
 
     /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
     public static let dragMinimum: Double = 6
@@ -106,14 +108,33 @@ public enum EdgeDock {
         return f
     }
 
+    public struct EdgeDistances: Equatable, Sendable {
+        public var left: Double
+        public var right: Double
+        public var bottom: Double
+        public var top: Double
+        public init(left: Double, right: Double, bottom: Double, top: Double) {
+            self.left = left
+            self.right = right
+            self.bottom = bottom
+            self.top = top
+        }
+    }
+
+    /// Absolute distance from each side of `frame` to the same side of `screen`.
+    /// Pass the display's full frame, not its visibleFrame: a Dock inset makes the right
+    /// distance look large even when the window is flush with the display edge.
+    public static func edgeDistances(_ frame: SnapRect, on screen: SnapRect) -> EdgeDistances {
+        EdgeDistances(left: abs(frame.minX - screen.minX),
+                      right: abs(frame.maxX - screen.maxX),
+                      bottom: abs(frame.minY - screen.minY),
+                      top: abs(frame.maxY - screen.maxY))
+    }
+
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
     public static func edge(of frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> DockEdge? {
-        let pairs: [(DockEdge, Double)] = [
-            (.left, abs(frame.minX - screen.minX)),
-            (.right, abs(frame.maxX - screen.maxX)),
-            (.bottom, abs(frame.minY - screen.minY)),
-            (.top, abs(frame.maxY - screen.maxY)),
-        ]
+        let d = edgeDistances(frame, on: screen)
+        let pairs: [(DockEdge, Double)] = [(.left, d.left), (.right, d.right), (.bottom, d.bottom), (.top, d.top)]
         guard let best = pairs.min(by: { $0.1 < $1.1 }), best.1 <= tolerance else { return nil }
         return best.0
     }
@@ -132,6 +153,56 @@ public enum EdgeDock {
         }
     }
 
+    /// Place `proposed` fully inside `screen`, flush with `edge`. The size is kept when it fits
+    /// and shrunk when it does not. The origin is moved so no edge of the panel stays past the
+    /// screen. This is the only expand placement. Callers pass the screen's visibleFrame.
+    public static func fitted(_ proposed: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
+        let width = min(max(proposed.width, 1), max(screen.width, 1))
+        let height = min(max(proposed.height, 1), max(screen.height, 1))
+        var x = proposed.x
+        var y = proposed.y
+        switch edge {
+        case .left: x = screen.minX
+        case .right: x = screen.maxX - width
+        case .bottom: y = screen.minY
+        case .top: y = screen.maxY - height
+        }
+        if x < screen.minX { x = screen.minX }
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if y < screen.minY { y = screen.minY }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        return SnapRect(x: x, y: y, width: width, height: height)
+    }
+
+    /// Open panel, flush with `edge` and fully inside `screen`. A remembered strip width is widened
+    /// so the panel is not left as a sliver on a multi-monitor desktop.
+    public static func onScreen(_ home: SnapRect, edge: DockEdge, screen: SnapRect,
+                                minimumWidth: Double = 240, minimumHeight: Double = 32) -> SnapRect {
+        var width = home.width
+        var height = home.height
+        switch edge {
+        case .left, .right:
+            if width < minimumWidth { width = minimumWidth }
+        case .top, .bottom:
+            if height < minimumHeight { height = minimumHeight }
+        }
+        width = min(width, max(screen.width, 1))
+        height = min(height, max(screen.height, 1))
+        var x = home.x
+        var y = home.y
+        switch edge {
+        case .left: x = screen.minX
+        case .right: x = screen.maxX - width
+        case .bottom: y = screen.minY
+        case .top: y = screen.maxY - height
+        }
+        if x < screen.minX { x = screen.minX }
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if y < screen.minY { y = screen.minY }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        return SnapRect(x: x, y: y, width: width, height: height)
+    }
+
     /// Full panel, pinned to the same edge it tucked into.
     public static func expanded(_ home: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
         switch edge {
@@ -146,20 +217,62 @@ public enum EdgeDock {
         }
     }
 
-    /// True when the pointer is inside the open panel, or within `approach` of the docked screen edge
-    /// along the panel's span. The pointer does not have to be inside the thin strip.
-    public static func shouldPeek(x: Double, y: Double, edge: DockEdge, screen: SnapRect, expanded home: SnapRect) -> Bool {
-        if x >= home.minX && x <= home.maxX && y >= home.minY && y <= home.maxY { return true }
+    /// True when the pointer is within `wallBand` of the screen edge, along the tucked panel's span.
+    /// Ten points away is not enough. The open panel is not included; that check is `contains`.
+    public static func onWall(x: Double, y: Double, edge: DockEdge, screen: SnapRect, span home: SnapRect, band: Double = wallBand) -> Bool {
         let pad = 24.0
         switch edge {
         case .left:
-            return x <= screen.minX + approach && y >= home.minY - pad && y <= home.maxY + pad
+            return x >= screen.minX && x <= screen.minX + band && y >= home.minY - pad && y <= home.maxY + pad
         case .right:
-            return x >= screen.maxX - approach && y >= home.minY - pad && y <= home.maxY + pad
+            return x <= screen.maxX && x >= screen.maxX - band && y >= home.minY - pad && y <= home.maxY + pad
         case .bottom:
-            return y <= screen.minY + approach && x >= home.minX - pad && x <= home.maxX + pad
+            return y >= screen.minY && y <= screen.minY + band && x >= home.minX - pad && x <= home.maxX + pad
         case .top:
-            return y >= screen.maxY - approach && x >= home.minX - pad && x <= home.maxX + pad
+            return y <= screen.maxY && y >= screen.maxY - band && x >= home.minX - pad && x <= home.maxX + pad
         }
+    }
+
+    public static func contains(x: Double, y: Double, rect: SnapRect) -> Bool {
+        x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY
+    }
+
+    /// A moved frame that has left every edge should keep its width when that width is a real panel.
+    /// Nil means the window is still on an edge and the dock stays.
+    public static func contentWidthAfterMove(frame: SnapRect, display: SnapRect, visible: SnapRect, minimumWidth: Double = 240) -> Double? {
+        if Collapse.dockEdge(of: frame, on: display) != nil { return nil }
+        if edge(of: frame, on: visible, tolerance: Collapse.edgeBand) != nil { return nil }
+        guard frame.width >= minimumWidth else { return nil }
+        return frame.width
+    }
+
+    /// Hovering the tucked strip, or the 2-point screen edge, is enough to open it.
+    public static func wantsOpen(pointerX: Double, pointerY: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
+        if contains(x: pointerX, y: pointerY, rect: strip) { return true }
+        return onWall(x: pointerX, y: pointerY, edge: edge, screen: screen, span: home)
+    }
+
+    /// True once the pointer has stayed on the wall for `dwell` seconds.
+    public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
+        guard let since else { return false }
+        return now.timeIntervalSince(since) >= dwell
+    }
+}
+
+/// Every panel frame change uses this. With an edge, the panel is pinned to that edge.
+/// Without one, a frame that already fits is left where it is, and a frame past the right
+/// or bottom is slid back inside `screen`.
+public enum PanelFrame {
+    public static func inside(_ proposed: SnapRect, screen: SnapRect, edge: DockEdge? = nil) -> SnapRect {
+        if let edge { return EdgeDock.fitted(proposed, edge: edge, screen: screen) }
+        let width = min(max(proposed.width, 1), max(screen.width, 1))
+        let height = min(max(proposed.height, 1), max(screen.height, 1))
+        var x = proposed.x
+        var y = proposed.y
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if x < screen.minX { x = screen.minX }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        if y < screen.minY { y = screen.minY }
+        return SnapRect(x: x, y: y, width: width, height: height)
     }
 }

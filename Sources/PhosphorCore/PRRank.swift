@@ -14,6 +14,13 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     public var worldAuthors: Int?
     /// Korea-profile slice. Nil on the shipped snapshot. A percent is shown only when `ready` is true.
     public var korea: KoreaBasis?
+    /// True only when this file's shares are a distribution we can compare with a real weekly count.
+    /// The app shows a percent only from `hoursCovered`, not from this flag.
+    public var percentReady: Bool?
+    /// Hourly GH Archive files actually read, out of 168. Nil on older files.
+    public var hoursCovered: Int?
+    /// How the shares were counted. Nil on the shipped spline.
+    public var method: String?
 
     public struct KoreaBasis: Codable, Equatable, Sendable {
         public var authors: Int
@@ -96,6 +103,16 @@ public struct PRRankTable: Codable, Equatable, Sendable {
         return trimmed.isEmpty ? publishedURL : trimmed
     }
 
+    /// Whole percent for the Korea coverage sentence. 0.0688 is 7.
+    public static func coveragePercent(_ coverage: Double) -> Int {
+        Int((coverage * 100).rounded(.toNearestOrAwayFromZero))
+    }
+
+    /// A personal percent is shown only after 160 of the 168 hourly files were read.
+    /// Older files have no `hoursCovered`, so they stay withheld.
+    public static let percentMinHours = 160
+    public var showsPersonalPercent: Bool { (hoursCovered ?? 0) >= Self.percentMinHours }
+
     /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
     public static func asOf(_ builtAt: String) -> String {
         let p = builtAt.split(separator: "-")
@@ -129,5 +146,28 @@ public struct PRRankTable: Codable, Equatable, Sendable {
             }
         }
         return Bundle.module.url(forResource: "PRRankSnapshot", withExtension: "json")
+    }
+}
+
+/// What a rank refresh should show. A 200 body wins. A 304 keeps the cache. A failure uses a
+/// decodable cache, and only then the table shipped in the app.
+public enum RankLoad {
+    public enum Outcome: Equatable, Sendable {
+        case use(PRRankTable, store: Bool)
+        case keepCached
+        case bundled
+    }
+
+    public static func outcome(status: Int?, body: Data?, cached: Data?) -> Outcome {
+        if status == 304, let cached, PRRankTable.decode(cached) != nil {
+            return .keepCached
+        }
+        if status == 200, let body, let table = PRRankTable.decode(body) {
+            return .use(table, store: true)
+        }
+        if let cached, let table = PRRankTable.decode(cached) {
+            return .use(table, store: false)
+        }
+        return .bundled
     }
 }

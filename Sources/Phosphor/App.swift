@@ -108,7 +108,7 @@ struct PhosphorMain {
     }
 }
 
-/// Session-only edge dock. The panel tucks into a screen edge and peeks when the pointer approaches.
+/// Session-only edge dock. The panel tucks into a screen edge and opens when the pointer stays on that edge.
 @MainActor
 final class DockModel: ObservableObject {
     static let shared = DockModel()
@@ -119,7 +119,7 @@ final class DockModel: ObservableObject {
 
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let demo = CommandLine.arguments.contains("--demo")
         || ProcessInfo.processInfo.environment["PHOSPHOR_DEMO"] != nil
     private lazy var store = UsageStore(demo: demo)
@@ -134,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hoverPoll: Timer?
     private var dockPoll: Timer?
     private var dockHome: SnapRect?
+    /// When the pointer first touched the screen edge. Opening waits for `EdgeDock.wallDwell`.
+    private var wallSince: Date?
     private var hoverInside = false
     private var armedTask: Task<Void, Never>?
     /// Expanded frame, remembered before a fold so the top-left corner can grow back.
@@ -153,14 +155,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     UserDefaults.standard.set(Double(saved.width), forKey: "hudExpandedWidth")
                 }
                 if self.prefs.hudUserSized { self.prefs.hudWidth = width }
+                self.clearDockIfAway(reason: "user-resize")
                 return
             }
             self.prefs.hudUserSized = true
             self.prefs.hudWidth = size.width
             self.prefs.hudHeight = size.height
             self.rememberExpanded(size)
+            self.clearDockIfAway(reason: "user-resize")
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
+        panel.onStripClick = { [weak self] in self?.openTuckedStrip() }
+        panel.delegate = self
         CollapseInput.send = { [weak self] event in
             self?.sendCollapse(event)
         }
@@ -168,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if self.prefs.hudUserSized, self.prefs.hudWidth >= HUDPanel.minWidth, self.prefs.hudHeight >= HUDPanel.minHeight {
             var f = panel.frame
             f.size = NSSize(width: self.prefs.hudWidth, height: self.prefs.hudHeight)
-            panel.setFrame(f, display: false)
+            panel.place(f, reason: "saved-size", display: false)
         }
         let host = NSHostingView(rootView: RootView(store: store) { [weak self] size in
             self?.resize(to: size)
@@ -184,7 +190,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 placeTopRight()
             }
             panel.setFrameAutosaveName("PhosphorHUD")
+            syncContentWidth()
+            panel.place(panel.frame, reason: "launch")
             clampRestoredFrame()
+            if prefs.collapse.mode == .auto, let edge = autoDockEdge() {
+                tuckIntoEdge(edge)
+            }
         }
         applyPrefs()
         panel.orderFrontRegardless()
@@ -282,7 +293,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let fitted = EdgeDock.restoredFrame(frame, on: screen)
         guard fitted != frame else { return }
-        panel.setFrame(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height), display: false)
+        panel.place(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height),
+                    reason: "launch-fit", display: false)
         if prefs.hudUserSized {
             prefs.hudWidth = fitted.width
             prefs.hudHeight = fitted.height
@@ -302,35 +314,100 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let animate = animateNextResize
         animateNextResize = false
         if prefs.collapse.expanded {
-            guard !prefs.hudUserSized else { return }
+            if prefs.hudUserSized {
+                slideOpenDock(panel.frame)
+                return
+            }
             var f = panel.frame
-            guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else { return }
+            guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else {
+                slideOpenDock(f)
+                return
+            }
             let top = f.maxY
             f.size = size
             f.origin.y = top - size.height
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
-            panel.setFrame(f, display: true, animate: animate)
+            f = placedOpenDock(f)
+            panel.place(f, reason: "resize")
             panel.invalidateShadow()
             rememberExpanded(f.size)
+            if DockModel.shared.edge != nil { settleOpenDock() }
             return
         }
         var f = panel.frame
         let width = max(size.width, HUDPanel.minWidth)
         let height = max(size.height, 32)
-        guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else { return }
+        guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else {
+            slideOpenDock(f)
+            return
+        }
         let top = f.maxY
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: height)
         panel.maxSize = NSSize(width: 4000, height: height)
         f.size = NSSize(width: width, height: height)
         f.origin.y = top - height
-        panel.setFrame(f, display: true, animate: animate)
+        f = placedOpenDock(f)
+        panel.place(f, reason: "resize")
         panel.invalidateShadow()
+        if DockModel.shared.edge != nil { settleOpenDock() }
+    }
+
+    /// A content resize must not leave an open dock as a sliver past the screen edge.
+    private func slideOpenDock(_ frame: NSRect) {
+        let pinned = placedOpenDock(frame)
+        if pinned != frame {
+            panel.place(pinned, reason: "resize")
+            panel.invalidateShadow()
+        }
+        if DockModel.shared.edge != nil, !DockModel.shared.tucked { settleOpenDock() }
+    }
+
+    /// While the edge dock is open, keep the whole panel inside the screen it is on.
+    private func placedOpenDock(_ frame: NSRect) -> NSRect {
+        guard let edge = DockModel.shared.edge, !DockModel.shared.tucked else { return frame }
+        let screen = dockScreen(for: panel)
+        var home = fullDockHome(SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+        if home.width < Double(HUDPanel.minWidth) { home.width = Double(HUDPanel.minWidth) }
+        panel.dockEdge = edge
+        panel.dockSize = NSSize(width: home.width, height: home.height)
+        let placed = EdgeDock.fitted(home, edge: edge, screen: screen)
+        dockHome = placed
+        return NSRect(x: placed.x, y: placed.y, width: placed.width, height: placed.height)
+    }
+
+    /// A remembered strip is not the panel. Prefer the last full width.
+    private func fullDockHome(_ home: SnapRect) -> SnapRect {
+        var home = home
+        let widths: [Double] = [dockHome?.width ?? 0, Double(prefs.hudWidth), Double(expandedSize?.width ?? 0)]
+        if let best = widths.filter({ $0 >= Double(HUDPanel.minWidth) }).max(), best > home.width {
+            home.width = best
+        }
+        if home.height <= EdgeDock.thickness + 2 {
+            let heights: [Double] = [dockHome?.height ?? 0, Double(prefs.hudHeight), Double(expandedSize?.height ?? 0)]
+            if let best = heights.filter({ $0 >= Double(HUDPanel.minHeight) }).max() {
+                home.height = best
+            }
+        }
+        return home
     }
 
     private func sendCollapse(_ event: CollapseEvent) {
         let before = prefs.collapse
         let after = Collapse.reduce(before, event)
+        // Within 8pt of a screen edge, auto-collapse tucks into that edge. Otherwise it folds to one line in place.
+        if before.mode == .auto, before.expanded, !after.expanded, let edge = autoDockEdge() {
+            rememberExpandedFrame()
+            var stay = before
+            stay.armed = false
+            stay.held = false
+            stay.expanded = true
+            prefs.collapse = stay
+            armedTask?.cancel()
+            armedTask = nil
+            tuckIntoEdge(edge)
+            return
+        }
         // Remember the open frame before SwiftUI folds the content and the window follows.
         if before.expanded && !after.expanded { rememberExpandedFrame() }
         if before.expanded != after.expanded, !(!before.expanded && after.expanded && prefs.hudUserSized) {
@@ -358,7 +435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func rememberExpanded(_ size: NSSize) {
-        guard size.height >= HUDPanel.minHeight else { return }
+        guard size.width >= HUDPanel.minWidth, size.height >= HUDPanel.minHeight else { return }
         expandedSize = size
         UserDefaults.standard.set(Double(size.width), forKey: "hudExpandedWidth")
         UserDefaults.standard.set(Double(size.height), forKey: "hudExpandedHeight")
@@ -388,17 +465,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let top = f.maxY
         f.size = size
         f.origin.y = top - size.height
-        panel.setFrame(f, display: true, animate: animate)
+        panel.place(f, reason: "expand", animate: false)
         panel.invalidateShadow()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        HostLedgers.allowReads = false
+        panel?.suppressDockCheck = true
+        panel?.quitting = true
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        HostLedgers.allowReads = false
+        panel.suppressDockCheck = true
+        panel.quitting = true
         guard !prefs.collapse.expanded else { return }
         restoreExpandedFrame(animate: false)
         panel.saveFrame(usingName: "PhosphorHUD")
     }
 
+    /// Called on the main thread by AppKit. Isolated work runs before this notification returns.
+    nonisolated func windowDidMove(_ notification: Notification) {
+        MainActor.assumeIsolated { userChangedFrame("windowDidMove") }
+    }
+
+    nonisolated func windowDidResize(_ notification: Notification) {
+        MainActor.assumeIsolated { userChangedFrame("windowDidResize") }
+    }
+
+    /// Accessibility and the user move the window without our place(). Drop the dock on that event.
+    private func userChangedFrame(_ reason: String) {
+        guard let panel, !panel.suppressDockCheck, !panel.quitting, DockModel.shared.edge != nil else { return }
+        guard !stillTouchingEdge() else { return }
+        releaseDockKeepingFrame(reason)
+    }
+
+    /// True when the window is still on the display edge or the visible edge the strip was placed on.
+    private func stillTouchingEdge() -> Bool {
+        if autoDockEdge() != nil { return true }
+        guard let panel, let vis = panel.screen?.visibleFrame else { return false }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        return EdgeDock.edge(of: frame, on: screen, tolerance: Collapse.edgeBand) != nil
+    }
+
+    /// The window's width is the content width. A user-sized panel uses hudWidth, then the screen clamp.
+    private func syncContentWidth() {
+        guard let panel else { return }
+        let width = prefs.hudUserSized && prefs.hudWidth >= HUDPanel.minWidth ? prefs.hudWidth : 0
+        panel.contentWidth = width
+        guard width >= HUDPanel.minWidth, !DockModel.shared.tucked, abs(panel.frame.width - width) > 0.5 else { return }
+        var frame = panel.frame
+        frame.size.width = width
+        panel.place(frame, reason: "content-width")
+    }
+
     private func applyPrefs() {
+        syncContentWidth()
         panel.alphaValue = prefs.opacity
         updateMouseThrough()
         if statusItem != nil { updateStatusIcon(store.snapshots) }
@@ -423,13 +547,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// After a drag, tuck the panel into the screen edge it landed on. Dragging it off that edge undocks it.
+    /// A move or resize that leaves every display edge clears the dock. The decision uses the display frame.
+    private func clearDockIfAway(reason: String) {
+        guard DockModel.shared.edge != nil else { return }
+        guard autoDockEdge() == nil else { return }
+        releaseDockKeepingFrame(reason)
+    }
+
+    /// Keep the frame the user or Accessibility just set. Do not put the 14-point strip width back.
+    private func releaseDockKeepingFrame(_ reason: String) {
+        guard let panel else { return }
+        let width = panel.frame.width
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        panel.dockEdge = nil
+        panel.dockSize = nil
+        panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
+        panel.maxSize = NSSize(width: 10000, height: 10000)
+        if width >= HUDPanel.minWidth {
+            prefs.hudUserSized = true
+            prefs.hudWidth = width
+            panel.contentWidth = width
+        }
+        if panel.frame.height < HUDPanel.minHeight, width >= HUDPanel.minWidth {
+            var frame = panel.frame
+            let height = max(prefs.hudHeight, HUDPanel.minHeight)
+            let top = frame.maxY
+            frame.size.height = height
+            frame.origin.y = top - height
+            panel.place(frame, reason: "undock-keep")
+        }
+        _ = DockLog.write(String(format: "Phosphor dock clear %@: kept frame=(%.0f,%.0f,%.0f,%.0f) hudWidth=%.0f",
+                                reason, panel.frame.minX, panel.frame.minY, panel.frame.width, panel.frame.height, prefs.hudWidth),
+                          directory: Paths.support)
+    }
+
     private func refreshDock() {
-        guard let panel, let vis = panel.screen?.visibleFrame else { return }
+        guard let panel, let host = panel.screen else { return }
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let attached = EdgeDock.edge(of: frame, on: screen, tolerance: DockModel.shared.tucked ? 40 : 18)
-        guard let attached else {
-            undock(restoreAt: panel.frame.origin)
+        let screen = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
+        guard let attached = Collapse.dockEdge(of: frame, on: screen) else {
+            if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
             return
         }
         if frame.width > EdgeDock.thickness + 20 && frame.height > EdgeDock.thickness + 20 {
@@ -445,33 +603,149 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         DockModel.shared.edge = attached
         DockModel.shared.open = false
-        applyDock(open: false, animate: true)
+        applyDock(open: false, animate: false)
     }
 
     private func pollDock() {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
         let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         let mouse = NSEvent.mouseLocation
-        let peek = EdgeDock.shouldPeek(x: mouse.x, y: mouse.y, edge: edge, screen: screen, expanded: home)
-        guard peek != DockModel.shared.open else { return }
-        DockModel.shared.open = peek
-        applyDock(open: peek, animate: true)
+        let onWall = EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
+        let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
+        if DockModel.shared.open {
+            if inside || onWall { return }
+            wallSince = nil
+            DockModel.shared.open = false
+            applyDock(open: false, animate: false)
+            return
+        }
+        guard EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home) else {
+            wallSince = nil
+            return
+        }
+        if wallSince == nil { wallSince = Date() }
+        guard EdgeDock.dwellReady(since: wallSince, now: Date()) else { return }
+        openTuckedStrip()
+    }
+
+    /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.
+    private func openTuckedStrip() {
+        guard DockModel.shared.edge != nil, DockModel.shared.tucked else { return }
+        DockModel.shared.open = true
+        applyDock(open: true, animate: false)
     }
 
     private func applyDock(open: Bool, animate: Bool) {
-        guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let target = open ? EdgeDock.expanded(home, edge: edge, screen: screen) : EdgeDock.strip(home, edge: edge, screen: screen)
+        guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
+        let screen = dockScreen(for: panel)
         if open {
+            // Set before minSize. Growing to the minimum size keeps the strip origin unless
+            // constrainFrameRect already knows the dock is open.
+            var basis = fullDockHome(home)
+            if basis.width < Double(HUDPanel.minWidth) { basis.width = Double(HUDPanel.minWidth) }
+            panel.dockEdge = edge
+            panel.dockSize = NSSize(width: basis.width, height: basis.height)
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
+            let target = EdgeDock.fitted(basis, edge: edge, screen: screen)
+            dockHome = target
+            panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                        reason: "dock-open")
+            settleOpenDock()
         } else {
+            panel.dockEdge = nil
+            panel.dockSize = nil
             panel.minSize = NSSize(width: 8, height: 8)
             panel.maxSize = NSSize(width: 10000, height: 10000)
+            let target = EdgeDock.strip(home, edge: edge, screen: screen)
+            panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                        reason: "dock-close", animate: animate)
         }
-        panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
-                       display: true, animate: animate)
         panel.invalidateShadow()
+    }
+
+    /// The screen under the strip, not the screen a too-wide frame mostly hangs over.
+    private func dockScreen(for panel: HUDPanel) -> SnapRect {
+        let frame = panel.frame
+        let probe = NSPoint(x: frame.minX + 1, y: frame.midY)
+        let host = NSScreen.screens.first { $0.frame.contains(probe) } ?? panel.screen ?? NSScreen.main
+        let vis = host?.visibleFrame ?? frame
+        return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+    }
+
+    /// Run after the current layout and after any in-flight frame animation, then log the frame
+    /// the tester will measure.
+    private func settleOpenDock() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.panel, DockModel.shared.edge != nil, !DockModel.shared.tucked else { return }
+            let before = panel.frame
+            let fitted = panel.constrainFrameRect(before, to: panel.screen)
+            if abs(fitted.minX - before.minX) > 0.5 || abs(fitted.minY - before.minY) > 0.5
+                || abs(fitted.width - before.width) > 0.5 || abs(fitted.height - before.height) > 0.5 {
+                panel.place(fitted, reason: "settled")
+            }
+            self.logDockFrame("settled")
+        }
+    }
+
+    private func logDockFrame(_ reason: String) {
+        guard let panel else { return }
+        let vis = panel.screen?.visibleFrame
+        let f = panel.frame
+        let line = String(format: "Phosphor dock %@: screen=(%.0f,%.0f,%.0f,%.0f) frame=(%.0f,%.0f,%.0f,%.0f) edge=%@",
+                          reason,
+                          vis?.minX ?? -1, vis?.minY ?? -1, vis?.width ?? -1, vis?.height ?? -1,
+                          f.minX, f.minY, f.width, f.height,
+                          DockModel.shared.edge?.rawValue ?? "none")
+        NSLog("%@", line)
+        let url = Paths.support.appendingPathComponent("dock.log")
+        try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+        let text = line + "\n"
+        if FileManager.default.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(text.utf8))
+            try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to: url)
+        }
+    }
+
+    /// Screen edge the open panel is touching, within `Collapse.edgeBand` of the display edge.
+    /// The display frame is used, not visibleFrame: a Dock inset would make a flush window look 80pt away.
+    private func autoDockEdge() -> DockEdge? {
+        guard let panel, let host = panel.screen else {
+            _ = DockLog.write("Phosphor dock auto-collapse: no screen", directory: Paths.support)
+            return nil
+        }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let full = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
+        let vis = host.visibleFrame
+        let visible = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let onDisplay = EdgeDock.edgeDistances(frame, on: full)
+        let onVisible = EdgeDock.edgeDistances(frame, on: visible)
+        let choice = Collapse.dockEdge(of: frame, on: full)
+        let line = String(format: "Phosphor dock auto-collapse: frame=(%.0f,%.0f,%.0f,%.0f) screen=(%.0f,%.0f,%.0f,%.0f) visible=(%.0f,%.0f,%.0f,%.0f) dist screen L=%.0f R=%.0f B=%.0f T=%.0f visible L=%.0f R=%.0f B=%.0f T=%.0f choice=%@ docked=%@",
+                          frame.x, frame.y, frame.width, frame.height,
+                          full.x, full.y, full.width, full.height,
+                          visible.x, visible.y, visible.width, visible.height,
+                          onDisplay.left, onDisplay.right, onDisplay.bottom, onDisplay.top,
+                          onVisible.left, onVisible.right, onVisible.bottom, onVisible.top,
+                          choice?.rawValue ?? "none",
+                          DockModel.shared.edge?.rawValue ?? "none")
+        _ = DockLog.write(line, directory: Paths.support)
+        NSLog("%@", line)
+        return choice
+    }
+
+    /// Auto-collapse for a panel already on a screen edge: the thin strip, not a shorter window.
+    private func tuckIntoEdge(_ edge: DockEdge) {
+        guard let panel else { return }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        dockHome = frame
+        DockModel.shared.edge = edge
+        DockModel.shared.open = false
+        applyDock(open: false, animate: false)
     }
 
     private func undock(restoreAt origin: NSPoint) {
@@ -479,10 +753,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dockHome = nil
         DockModel.shared.edge = nil
         DockModel.shared.open = false
+        panel?.dockEdge = nil
+        panel?.dockSize = nil
         guard let home, let panel else { return }
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
-        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),
-                       display: true, animate: true)
+        panel.place(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),
+                    reason: "undock")
     }
 
     /// Auto-collapse watches the pointer against the window, including while another app is key.

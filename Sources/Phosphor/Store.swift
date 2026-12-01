@@ -8,6 +8,8 @@ final class UsageStore: ObservableObject {
     @Published private(set) var snapshots: [ProviderSnapshot] = []
     @Published private(set) var lastRefresh: Date?
     @Published private(set) var refreshing = false
+    /// False until the first provider read finishes, so the panel does not say there are no providers.
+    @Published private(set) var loadedOnce = false
     /// Combat log: what changed between refreshes (newest last).
     @Published private(set) var log: [LogLine] = []
     /// When each provider's window last reset — drives the Raid Frames revive animation.
@@ -173,6 +175,7 @@ final class UsageStore: ObservableObject {
         snapshots = sorted(annotated)
         lastRefresh = Date()
         refreshing = false
+        loadedOnce = true
         checkAlerts()
         guard !demo else { return }
         logs.refreshIfDue()

@@ -4,6 +4,11 @@ description = "Read the VERSION file baked into this build."
 commands.allow = ["app_version"]
 
 [[permission]]
+identifier = "allow-open-url"
+description = "Open a Phosphor GitHub release page."
+commands.allow = ["open_url"]
+
+[[permission]]
 identifier = "allow-hud-state"
 description = "Read the current HUD snapshot."
 commands.allow = ["hud_state"]

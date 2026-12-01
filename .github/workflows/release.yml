@@ -33,7 +33,11 @@ jobs:
           fetch-depth: 0
 
       - name: Test
-        run: swift test
+        run: |
+          set -euo pipefail
+          # PhosphorTests/HUDFlowTests covers edge tuck, strip hover, pinned-card tooltips,
+          # undock width, quit timing, and a dataless ledger. A failure stops the draft build.
+          swift test
 
       - name: Check version
         run: |
@@ -218,8 +222,21 @@ jobs:
             fi
           } > dist/RELEASE_NOTES.md
 
-      - name: GitHub Release
+      - name: Publish only when the tag is on main
+        id: release_gate
         if: github.ref_type == 'tag'
+        run: |
+          set -euo pipefail
+          git fetch origin main
+          if git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "This tag is not on main. Not publishing a public release."
+          fi
+
+      - name: GitHub Release
+        if: github.ref_type == 'tag' && steps.release_gate.outputs.publish == 'true'
         uses: softprops/action-gh-release@v2
         with:
           name: Phosphor ${{ github.ref_name }}

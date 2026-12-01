@@ -174,22 +174,43 @@ private fun HudScreen(onScan: () -> Unit, onLocale: () -> Unit) {
                 val rows = snap?.rows.orEmpty()
                 if (rows.isEmpty()) Text(context.getString(R.string.empty), color = Color(0xFFA8A29A))
                 rows.forEach { row ->
-                    Text(row.name + (row.plan?.let { "  ·  $it" } ?: ""), color = Color.White)
+                    val tint = runCatching { Color(android.graphics.Color.parseColor(row.color)) }.getOrDefault(Color(0xFFD97757))
+                    Text(row.name + (row.plan?.let { "  ·  $it" } ?: ""), color = tint)
+                    Text(
+                        "${row.todayText ?: context.getString(R.string.today_unknown)} · ${row.balanceText ?: context.getString(R.string.balance_unknown)}",
+                        color = Color(0xFFA8A29A),
+                    )
                     row.windows.forEach { w ->
-                        Text("${w.label}  ${w.usedPercent}%", color = Color(0xFFA8A29A))
+                        Text("${w.label}  ${w.usedPercent}%${if (w.warns) " ⚠" else ""}", color = Color(0xFFA8A29A))
                         if (w.kind != "meter") {
                             LinearProgressIndicator(
                                 progress = { w.usedPercent.coerceIn(0, 100) / 100f },
                                 modifier = Modifier.fillMaxWidth(),
-                                color = if (w.warns) Color(0xFFF07167) else Color(0xFFF4C46A),
+                                color = tint,
                             )
                         }
-                        w.forecastText?.let { Text(it, color = if (w.warns) Color(0xFFF07167) else Color(0xFFA8A29A)) }
+                        w.forecastText?.let { Text(it, color = Color(0xFFA8A29A)) }
                         w.resetsIn?.let { Text(it, color = Color(0xFFA8A29A)) }
                         w.amount?.let { Text(it, color = Color(0xFFA8A29A)) }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
+                Text(context.getString(R.string.chart_unavailable), color = Color(0xFFA8A29A))
+                var korea by remember { mutableStateOf(false) }
+                var rank by remember { mutableStateOf(context.getString(R.string.rank_unavailable)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { korea = false }) { Text(context.getString(R.string.rank_world)) }
+                    Button(onClick = { korea = true }) { Text(context.getString(R.string.rank_korea)) }
+                }
+                LaunchedEffect(korea) {
+                    rank = withContext(Dispatchers.IO) { SnapshotStore.rankLine(korea) }
+                }
+                Text(rank, color = Color(0xFFC8F59A))
+                var update by remember { mutableStateOf(context.getString(R.string.update_checking)) }
+                LaunchedEffect(Unit) {
+                    update = withContext(Dispatchers.IO) { SnapshotStore.updateStatus(context) }
+                }
+                Text(update, color = Color(0xFFA8A29A))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = {
                         Thread {

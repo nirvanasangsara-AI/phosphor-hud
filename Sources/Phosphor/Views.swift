@@ -120,7 +120,11 @@ struct RootView: View {
                     .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
             }
             if prefs.showDevStats && theme.layout != .raid { DevStatsView(store: store, dev: store.dev, theme: theme) }
-            if items.isEmpty {
+            if !store.loadedOnce {
+                Text(theme.name(T.t("hud.loading")))
+                    .font(theme.font(10))
+                    .foregroundStyle(theme.dim)
+            } else if items.isEmpty {
                 Text(theme.name("No providers yet. Log in to claude / codex / gemini, or add ~/.config/phosphor/providers.json"))
                     .font(theme.font(10))
                     .foregroundStyle(theme.dim)
@@ -339,28 +343,30 @@ struct ProviderRow: View {
         }
         .contentShape(Rectangle())
         .onHover { inside in
-            let h = hover
-            h.inside = inside
+            hover.hover(inside, ready: account != nil || logged != nil)
+            let text = logged ?? snap.info.name
             if inside {
-                let ready = account != nil || logged != nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if h.inside && ready { h.showCard = true } }
+                _ = HoverLog.write("hit id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
+                _ = HoverLog.write("show id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
             } else {
-                h.showCard = false
+                _ = HoverLog.write("hide id=\(snap.id) reason=exit surface=panel", directory: Paths.support)
             }
         }
-        .popover(isPresented: $hover.showCard, arrowEdge: .leading) {
-            if let account {
-                AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged)
-                    .environment(\.colorScheme, .dark)
-                    .presentationBackground(Color(white: 0.11))
-            } else if let logged {
-                Text(logged)
-                    .font(.system(size: 11))
-                    .padding(12)
-                    .frame(width: 280, alignment: .leading)
-                    .environment(\.colorScheme, .dark)
-                    .presentationBackground(Color(white: 0.11))
+        .popover(isPresented: hover.presented, arrowEdge: .leading) {
+            Group {
+                if let account {
+                    AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged, pinned: hover.pinned)
+                } else if let logged {
+                    Text(logged)
+                        .font(.system(size: 11))
+                        .padding(12)
+                        .frame(width: 280, alignment: .leading)
+                        .help(hover.pinned ? "Token totals counted from this Mac's local logs." : "")
+                }
             }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
+            .onTapGesture { hover.togglePin() }
         }
         .contextMenu {
             Button(T.t("hide.button")) { Prefs.shared.hideProvider(snap.id) }
@@ -988,6 +994,37 @@ struct CombatLog: View {
 final class HoverState: ObservableObject {
     @Published var inside = false
     @Published var showCard = false
+    @Published var pinned = false
+
+    var presented: Binding<Bool> {
+        Binding(get: { self.showCard }, set: { show in
+            self.showCard = show
+            if !show { self.pinned = false }
+        })
+    }
+
+    func hover(_ inside: Bool, ready: Bool = true) {
+        self.inside = inside
+        if inside {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.inside, ready else { return }
+                self.showCard = true
+            }
+        } else if !pinned {
+            showCard = false
+        }
+    }
+
+    /// First click keeps the card open. The next click, or a click outside, closes it.
+    func togglePin() {
+        if pinned {
+            pinned = false
+            showCard = false
+        } else {
+            pinned = true
+            showCard = true
+        }
+    }
 }
 
 struct AccountCard: View {
@@ -996,10 +1033,12 @@ struct AccountCard: View {
     let theme: Theme
     var health: ProviderHealth? = nil
     var logged: String? = nil
+    var pinned = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(name).font(.system(size: 13, weight: .semibold))
+                .background(HoverTipAnchor(text: pinned ? "Click again to close. Click outside the card to close it too." : "Click the card to keep it open."))
             if let stale = account.staleText {
                 Text("⚠︎ \(stale). Re-read the billing screen to update billing-screens.json.")
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
@@ -1020,6 +1059,7 @@ struct AccountCard: View {
                 ForEach(account.credits, id: \.self) { c in
                     Text("\(T.credit(c.title)) \(c.amount)" + (c.expires.map { " · expires \(Fmt.shortDate($0))" } ?? ""))
                         .font(.system(size: 12))
+                        .background(HoverTipAnchor(text: pinned ? creditDetail(c) : ""))
                 }
                 if let note = account.creditsNote {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -1032,6 +1072,7 @@ struct AccountCard: View {
             if let logged {
                 Text(logged).font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .background(HoverTipAnchor(text: pinned ? "Counted from local session logs on this Mac. This is not a balance the provider reported." : ""))
             }
             Divider()
             Text("Read from: \(account.source)").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -1046,8 +1087,17 @@ struct AccountCard: View {
 
     private func mark(_ f: String) -> String { account.fromScreen.contains(f) ? " *" : "" }
 
+    private func creditDetail(_ c: CreditInfo) -> String {
+        var text = "\(T.credit(c.title)): \(c.amount). From \(account.source)."
+        if let expires = c.expires { text += " Expires \(Fmt.shortDate(expires))." }
+        return text
+    }
+
     @ViewBuilder
     private func field(_ label: String, _ value: String?, _ note: String?) -> some View {
+        let detail = note ?? (value == nil
+            ? "\(label) was not in the reading from \(account.source)."
+            : "\(label) from \(account.source).")
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
             if let value {
@@ -1057,7 +1107,102 @@ struct AccountCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .background(HoverTipAnchor(text: pinned ? detail : ""))
     }
+}
+
+/// `.help` does not appear inside a SwiftUI popover. This tracking area does, including on a
+/// non-key panel, and draws its own note above the card.
+struct HoverTipAnchor: NSViewRepresentable {
+    var text: String
+
+    func makeNSView(context: Context) -> HoverTipHost {
+        let view = HoverTipHost()
+        view.text = text
+        return view
+    }
+
+    func updateNSView(_ view: HoverTipHost, context: Context) {
+        view.text = text
+    }
+}
+
+final class HoverTipHost: NSView {
+    var text: String = "" {
+        didSet {
+            guard text != oldValue else { return }
+            updateTrackingAreas()
+            if text.isEmpty { hide() }
+        }
+    }
+
+    private var tip: NSPanel?
+    private var label: NSTextField?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        guard !text.isEmpty else { return }
+        addTrackingArea(NSTrackingArea(rect: bounds,
+                                       options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { show() }
+    override func mouseExited(with event: NSEvent) { hide() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hide() }
+    }
+
+    private func show() {
+        guard !text.isEmpty, let window else { return }
+        let panel = tip ?? makeTip()
+        let field = label!
+        field.stringValue = text
+        let width: CGFloat = 280
+        let measured = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 16, height: 400))
+            ?? NSSize(width: width - 16, height: 16)
+        let height = min(180, max(28, ceil(measured.height) + 12))
+        field.frame = NSRect(x: 8, y: 6, width: width - 16, height: height - 12)
+        let local = convert(NSPoint(x: bounds.midX - width / 2, y: bounds.maxY + 4), to: nil)
+        var origin = window.convertPoint(toScreen: local)
+        if let vis = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            if origin.x + width > vis.maxX { origin.x = vis.maxX - width - 4 }
+            if origin.x < vis.minX { origin.x = vis.minX + 4 }
+            if origin.y + height > vis.maxY { origin.y = window.convertPoint(toScreen: convert(NSPoint(x: 0, y: bounds.minY - height - 4), to: nil)).y }
+        }
+        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: width, height: height), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    private func hide() { tip?.orderOut(nil) }
+
+    private func makeTip() -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 36),
+                            styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 2)
+        panel.backgroundColor = NSColor(white: 0.12, alpha: 0.96)
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        let field = NSTextField(wrappingLabelWithString: "")
+        field.textColor = .white
+        field.font = .systemFont(ofSize: 11)
+        field.drawsBackground = false
+        field.isBezeled = false
+        field.isEditable = false
+        field.isSelectable = false
+        panel.contentView?.addSubview(field)
+        tip = panel
+        label = field
+        return panel
+    }
+
+    deinit { tip?.orderOut(nil) }
 }
 
 // MARK: - Badge (monogram, or user-supplied icon)

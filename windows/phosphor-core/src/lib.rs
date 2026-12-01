@@ -5,6 +5,7 @@
 //! lock the numbers so the two builds agree.
 
 pub mod alerts;
+pub mod chart;
 pub mod catalog;
 pub mod collect;
 pub mod config;

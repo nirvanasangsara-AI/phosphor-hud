@@ -492,6 +492,16 @@ fn app_version() -> String {
 }
 
 #[tauri::command]
+fn open_url(url: String) {
+    let ok = url.starts_with("https://github.com/nirvanasangsara-AI/phosphor-hud/");
+    if ok {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+    }
+}
+
+#[tauri::command]
 fn hud_state(prefs: State<Prefs>) -> HudModel {
     let demo = *prefs.demo.lock().unwrap_or_else(|e| e.into_inner());
     let show_dev = *prefs.show_dev.lock().unwrap_or_else(|e| e.into_inner());
@@ -687,7 +697,8 @@ pub fn run() {
             rotate_phone_code,
             collapse_prefs,
             set_collapse_mode,
-            set_hud_collapsed
+            set_hud_collapsed,
+            open_url
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phosphor");
