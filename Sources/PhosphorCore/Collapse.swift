@@ -65,6 +65,14 @@ public enum CollapseEvent: Equatable, Sendable {
 public enum Collapse {
     /// How long the pointer must stay outside an auto-collapsed HUD before it folds.
     public static let hoverLeaveDelay: TimeInterval = 0.8
+    /// Auto-collapse tucks into the screen edge when the panel is this close to it.
+    /// Farther away, auto-collapse folds the panel to one line where it stands.
+    public static let edgeBand: Double = 8
+
+    /// The edge to tuck into, or nil when the panel should fold to one line in place.
+    public static func dockEdge(of frame: SnapRect, on screen: SnapRect) -> DockEdge? {
+        EdgeDock.edge(of: frame, on: screen, tolerance: edgeBand)
+    }
 
     public static func reduce(_ state: CollapseState, _ event: CollapseEvent) -> CollapseState {
         switch event {

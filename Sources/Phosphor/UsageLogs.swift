@@ -112,6 +112,18 @@ final class UsageLogs: ObservableObject {
         shown.services(on: day, prices: prices)
     }
 
+    /// Computer names that contributed tokens on `day`. This Mac's name when the chart is not combined.
+    func contributorNames(on day: String) -> [String] {
+        if !allMacs {
+            let name = localName.trimmingCharacters(in: .whitespacesAndNewlines)
+            return name.isEmpty ? [] : [name]
+        }
+        return HostLedgers.shares(local: ledger, localHost: localHost, localName: localName, peers: peers,
+                                  dayKeys: [day], prices: prices, now: Date()).map(\.name)
+    }
+
+    var ledgerScannedAt: Date? { shown.scannedAt ?? ledger.scannedAt }
+
     func models(_ source: String, days: Int) -> [(model: String, usage: TokenUsage, cost: Double?)] {
         ledger.modelBreakdown(lastDays: days, source: source).map { ($0.model, $0.usage, prices.cost($0.usage, model: $0.model)) }
     }

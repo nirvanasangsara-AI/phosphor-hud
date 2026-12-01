@@ -118,6 +118,43 @@ import Testing
         #expect(rows[1].models[0].cost == 0.5)
     }
 
+    @Test func everyPinnedRowHasATipThatIsNotJustTheLabel() {
+        let rows = DayCardNotes.make(
+            titleLabel: "Tue 12/1",
+            weekday: "Tuesday",
+            date: "12/1",
+            macs: ["Studio", "Mini"],
+            ledger: "ledger 09:14",
+            services: [DayCardNotes.Service(
+                id: "claude",
+                label: "Claude  12k · $1.20",
+                name: "Claude",
+                summary: "12k · $1.20",
+                models: [("opus", "in 10 · out 4 · cache 3", nil)]
+            )],
+            totalLabel: "Total 12k · $1.20",
+            totals: [DayCardNotes.TotalLine(name: "Claude", tokens: "12k", parts: "in 8k · out 3k · cache 1k")],
+            share: "140% of the 14-day average")
+        #expect(rows.map(\.id) == ["title", "claude", "total"])
+        for row in rows {
+            let tip = row.tip.trimmingCharacters(in: .whitespacesAndNewlines)
+            let label = row.label.trimmingCharacters(in: .whitespacesAndNewlines)
+            #expect(!tip.isEmpty)
+            #expect(tip != label)
+        }
+        #expect(rows[0].tip.contains("Tuesday"))
+        #expect(rows[0].tip.contains("Studio"))
+        #expect(rows[0].tip.contains("ledger 09:14"))
+        #expect(rows[1].tip.contains("opus"))
+        #expect(!rows[1].tip.contains("Sessions"))
+        #expect(!rows[1].tip.contains("Time range"))
+        #expect(rows[2].tip.contains("in 8k"))
+        #expect(rows[2].tip.contains("140% of the 14-day average"))
+        #expect(DayCardNotes.sharePercent(dayTokens: 140, fourteenDayAverage: 100) == 140)
+        #expect(DayCardNotes.sharePercent(dayTokens: 10, fourteenDayAverage: 0) == nil)
+        #expect(DayCardNotes.tokenParts(input: 0, output: 4, cache: 0, text: { "\($0)" }) == "out 4")
+    }
+
     @Test func aPinnedServiceNoteOmitsUnknownSessionAndTime() {
         let lines = UsageChartModel.serviceLines(
             name: "Claude",

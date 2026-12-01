@@ -1,4 +1,8 @@
-Phosphor 0.4.6
+Phosphor 0.4.7
+
+A pinned day card shows a note on the date, on each service, and on the total. The date note names the weekday, the Macs in the ledger, and when the ledger was read. The total note splits tokens by service and by input, output, and cache, and compares the day with the 14-day average.
+
+Auto-collapse: within 8 points of a screen edge, the panel tucks into that edge. Farther away, it folds to one line where it stands.
 
 Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
 

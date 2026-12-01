@@ -147,20 +147,26 @@ struct UsageChartView: View {
     private func dayCard(_ day: String) -> some View {
         let detail = UsageChartModel.detail(day: day, totals: logs.daily, tz: .current)
         let services = logs.services(on: day)
+        let notes = dayNotes(day: day, detail: detail, services: services)
+        let byID = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
         return VStack(alignment: .leading, spacing: 6) {
-            dayRow(id: "title", tip: "") {
-                Text(theme.name("\(detail.weekday) \(detail.dateText)"))
-                    .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
+            if let title = byID["title"] {
+                dayRow(id: title.id, tip: title.tip) {
+                    Text(theme.name(title.label))
+                        .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
+                }
             }
             if services.isEmpty {
                 Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
             }
             ForEach(services, id: \.source) { service in
-                serviceBlock(service)
+                serviceBlock(service, tip: byID[service.source]?.tip ?? "")
             }
-            dayRow(id: "total", tip: "") {
-                Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
-                    .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
+            if let total = byID["total"] {
+                dayRow(id: total.id, tip: total.tip) {
+                    Text(theme.name(total.label))
+                        .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
+                }
             }
         }
         .padding(10)
@@ -196,27 +202,55 @@ struct UsageChartView: View {
         }))
     }
 
-    /// Facts already on the ledger. Shown while the pointer is on a service inside a pinned day card.
-    private func serviceTip(_ service: UsageLedger.DayServiceUse) -> String {
-        let name = ProviderInfo.lookup(service.source).name
-        let models = service.models.map { model in
-            (name: model.model,
-             detail: T.t("chart.tokens",
-                         Fmt.compact(Double(model.usage.input)),
-                         Fmt.compact(Double(model.usage.output)),
-                         Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite))),
-             cost: model.cost.map { Fmt.amount($0, "usd") })
+    private func dayNotes(day: String, detail: UsageChartModel.DayDetail, services: [UsageLedger.DayServiceUse]) -> [DayCardNotes.Row] {
+        let slots = UsageChartModel.slots(now: Date(), tz: .current)
+        let sum = slots.reduce(0) { acc, key in
+            acc + logs.daily.filter { $0.day == key }.reduce(0) { $0 + $1.tokens }
         }
-        return UsageChartModel.serviceLines(
-            name: name,
-            summary: "\(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))",
-            models: models
-        ).joined(separator: "\n")
+        let average = slots.isEmpty ? 0 : Double(sum) / Double(slots.count)
+        let share = DayCardNotes.sharePercent(dayTokens: detail.totalTokens, fourteenDayAverage: average)
+            .map { "\($0)% of the 14-day average" }
+        let ledger = logs.ledgerScannedAt.map { "ledger \(T.clock($0))" }
+        let serviceNotes = services.map { service -> DayCardNotes.Service in
+            let name = ProviderInfo.lookup(service.source).name
+            let models = service.models.map { model in
+                (name: model.model,
+                 detail: T.t("chart.tokens",
+                             Fmt.compact(Double(model.usage.input)),
+                             Fmt.compact(Double(model.usage.output)),
+                             Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite))),
+                 cost: model.cost.map { Fmt.amount($0, "usd") })
+            }
+            return DayCardNotes.Service(
+                id: service.source,
+                label: "\(name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))",
+                name: name,
+                summary: "\(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))",
+                models: models)
+        }
+        let totals = services.map { service in
+            let usage = service.models.reduce(TokenUsage()) { $0 + $1.usage }
+            return DayCardNotes.TotalLine(
+                name: ProviderInfo.lookup(service.source).name,
+                tokens: Fmt.compact(Double(service.tokens)),
+                parts: DayCardNotes.tokenParts(input: usage.input, output: usage.output,
+                                               cache: usage.cacheRead + usage.cacheWrite, text: { Fmt.compact(Double($0)) }))
+        }
+        return DayCardNotes.make(
+            titleLabel: "\(detail.weekday) \(detail.dateText)",
+            weekday: detail.weekday,
+            date: detail.dateText,
+            macs: logs.contributorNames(on: day),
+            ledger: ledger,
+            services: serviceNotes,
+            totalLabel: "Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))",
+            totals: totals,
+            share: share)
     }
 
-    private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {
+    private func serviceBlock(_ service: UsageLedger.DayServiceUse, tip: String) -> some View {
         let info = ProviderInfo.lookup(service.source)
-        return dayRow(id: service.source, tip: serviceTip(service)) {
+        return dayRow(id: service.source, tip: tip) {
             Text(theme.name("\(info.name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"))
                 .font(theme.font(13, .semibold)).foregroundStyle(theme.tint(info)).lineLimit(1)
         }

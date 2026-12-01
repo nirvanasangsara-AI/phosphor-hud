@@ -387,6 +387,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func sendCollapse(_ event: CollapseEvent) {
         let before = prefs.collapse
         let after = Collapse.reduce(before, event)
+        // Within 8pt of a screen edge, auto-collapse tucks into that edge. Otherwise it folds to one line in place.
+        if before.mode == .auto, before.expanded, !after.expanded, let edge = autoDockEdge() {
+            rememberExpandedFrame()
+            var stay = before
+            stay.armed = false
+            stay.held = false
+            stay.expanded = true
+            prefs.collapse = stay
+            armedTask?.cancel()
+            armedTask = nil
+            tuckIntoEdge(edge)
+            return
+        }
         // Remember the open frame before SwiftUI folds the content and the window follows.
         if before.expanded && !after.expanded { rememberExpandedFrame() }
         if before.expanded != after.expanded, !(!before.expanded && after.expanded && prefs.hudUserSized) {
@@ -597,6 +610,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         } else {
             try? Data(text.utf8).write(to: url)
         }
+    }
+
+    /// Screen edge the open panel is touching, within `Collapse.edgeBand`.
+    private func autoDockEdge() -> DockEdge? {
+        guard let panel, DockModel.shared.edge == nil, let vis = panel.screen?.visibleFrame else { return nil }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        return Collapse.dockEdge(of: frame, on: screen)
+    }
+
+    /// Auto-collapse for a panel already on a screen edge: the thin strip, not a shorter window.
+    private func tuckIntoEdge(_ edge: DockEdge) {
+        guard let panel else { return }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        dockHome = frame
+        DockModel.shared.edge = edge
+        DockModel.shared.open = false
+        applyDock(open: false, animate: true)
     }
 
     private func undock(restoreAt origin: NSPoint) {
