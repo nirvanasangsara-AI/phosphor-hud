@@ -740,6 +740,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let privatePRs = item(T.t("menu.privatePRs"), #selector(togglePrivatePRs))
         privatePRs.state = prefs.includePrivatePRs ? .on : .off
         menu.addItem(privatePRs)
+        let basis = NSMenu()
+        for (title, value) in [(T.t("menu.rankWorld"), "world"), (T.t("menu.rankKorea"), "korea")] {
+            let i = item(title, #selector(pickRankBasis(_:)))
+            i.representedObject = value
+            i.state = prefs.rankBasis == value ? .on : .off
+            basis.addItem(i)
+        }
+        menu.addItem(submenu(T.t("menu.rankBasis"), basis))
         menu.addItem(githubAccountItem())
         menu.addItem(item(T.t("menu.repoRoots"), #selector(pickRepoRoots)))
         if !prefs.localRepoRoots.isEmpty {
@@ -850,6 +858,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func refreshNow() { store.refresh(); store.refreshAccounts() }
     @objc private func checkForUpdate() { AppUpdateCenter.shared.activate() }
     @objc private func togglePrivatePRs() { prefs.includePrivatePRs.toggle() }
+    @objc private func pickRankBasis(_ sender: NSMenuItem) {
+        if let value = sender.representedObject as? String { prefs.rankBasis = value }
+    }
     @objc private func connectProvider(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { store.connect(id) }
     }

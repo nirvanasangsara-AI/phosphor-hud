@@ -35,6 +35,20 @@ import Testing
         #expect(table.shares.count == 100)
         #expect(table.shares[0].topShare == 1)
         #expect(table.milestones.map(\.perWeek) == [17, 35, 72, 118])
+        #expect(table.korea == nil)
+        #expect(table.worldAuthors == nil)
+    }
+
+    @Test func aKoreaSliceWithoutCoverageDoesNotSupplyShares() throws {
+        let json = """
+        {"window":"7d","builtAt":"2026-12-01","period":"2026-11-24..30 UTC","bundled":false,"source":"test","shares":[{"n":1,"topShare":1}],"milestones":[{"topPercent":1,"perWeek":118}],"worldAuthors":1000,"korea":{"authors":4,"lookedUp":40,"coverage":0.04,"ready":false,"shares":null,"milestones":null}}
+        """.data(using: .utf8)!
+        let table = try #require(PRRankTable.decode(json))
+        #expect(table.worldAuthors == 1000)
+        #expect(table.korea?.ready == false)
+        #expect(table.korea?.authors == 4)
+        #expect(table.korea?.shares == nil)
+        #expect(table.line(publicCount: 1)?.label == .percent("100"))
     }
 
     @Test func workerSnapshotMatchesTheBundledTable() throws {

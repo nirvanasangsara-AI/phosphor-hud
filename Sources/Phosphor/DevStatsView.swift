@@ -69,7 +69,17 @@ struct DevStatsView: View {
                 PlacementBadge(label: e.placement.label, elite: e.placement.tier == "Elite", theme: theme)
                     .help(PRBenchmark.source + " " + T.t("dev.teamMark"))
             }
-            if let hit = rankHit(c) {
+            if prefs.rankBasis == "korea", let korea = dev.rankTable?.korea, !korea.ready {
+                Text(theme.name(T.t("dev.rankKoreaPending", "\(korea.authors)", "\(korea.lookedUp)", "\(dev.rankTable?.worldAuthors ?? 0)")))
+                    .font(theme.font(11))
+                    .foregroundStyle(theme.dim)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let built = dev.rankTable?.builtAt {
+                    Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(built))))
+                        .font(theme.font(9))
+                        .foregroundStyle(theme.dim)
+                }
+            } else if let hit = rankHit(c) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(theme.name(rankTitle(hit)))
                         .font(theme.font(15, .semibold))
@@ -87,6 +97,12 @@ struct DevStatsView: View {
                         .foregroundStyle(theme.dim)
                 }
                 .help(rankHelp)
+                if prefs.rankBasis == "korea", let authors = dev.rankTable?.korea?.authors {
+                    Text(theme.name(T.t("dev.rankKoreaBasis", "\(authors)")))
+                        .font(theme.font(9))
+                        .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                }
             }
             HStack(spacing: 6) {
                 Text("@\(c.login)").foregroundStyle(theme.dim)
@@ -113,6 +129,10 @@ struct DevStatsView: View {
     /// Public count, or public plus private when that menu item is on. Nil hides the line.
     private func rankHit(_ counts: DevCounts) -> PRRankTable.Line? {
         guard let table = dev.rankTable, let input = counts.rankCount(includePrivate: prefs.includePrivatePRs) else { return nil }
+        if prefs.rankBasis == "korea" {
+            guard let korea = table.korea, korea.ready, let shares = korea.shares, let marks = korea.milestones else { return nil }
+            return table.line(publicCount: input.count, shareRows: shares, markRows: marks)
+        }
         return table.line(publicCount: input.count)
     }
 
@@ -134,8 +154,10 @@ struct DevStatsView: View {
         let period = dev.rankTable?.period ?? dev.rankTable?.builtAt ?? ""
         let base = T.t("dev.rankHelp", period)
         let source = dev.rankTable?.source ?? ""
-        if prefs.includePrivatePRs { return base + " " + T.t("dev.rankPrivateHelp") + " " + source }
-        return base + " " + source
+        var text = base
+        if prefs.rankBasis == "korea" { text += " " + T.t("dev.rankKoreaBasis", "\(dev.rankTable?.korea?.authors ?? 0)") }
+        if prefs.includePrivatePRs { text += " " + T.t("dev.rankPrivateHelp") }
+        return text + " " + source
     }
 
     /// Pastel lime on a dark panel. A deeper lime when the theme's ink is dark.

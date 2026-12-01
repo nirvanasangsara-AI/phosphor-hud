@@ -7,7 +7,7 @@ Changes since 0.2.1:
 - The menu-bar icon is a small CRT. Its screen fills with the highest tracked limit.
 - The panel can fold to one line. Double-click the header, hover, or pin it open.
 - A service row appears when that service has recent use. You can force a row on or off.
-- The pull-request strip shows today's pace against your own recent average, and a rank based on public pull requests. The date next to it is `순위 기준일`, the day that table was measured, not the usage chart. The rank label is a soft lime.
+- The pull-request strip shows today's pace against your own recent average, and a rank based on public pull requests. The date next to it is `순위 기준일`, the day that table was measured, not the usage chart. The rank label is a soft lime. The rank basis menu is 전 세계 or 한국. Korea means GitHub profiles that list Korea, and the percent is hidden until cached profiles cover 80% of that week's authors. The line shows the Korea sample size.
 - A menu item can add private pull requests counted by gh on this Mac. The line then says the percent includes private pull requests and is only a reference, because the comparison sample counts public pull requests only.
 - The 14-day chart uses the Mac's own calendar. A weekday letter sits under each bar. The date labels are the first day, a middle day, and today, and they do not overlap. Hover a bar for that day's services. Hover a service for its models and token counts. Session count and time of day are shown as unavailable. Click keeps the day open. The legend sits under the chart.
 - Each service row uses that service's color for the name, the bar, the percent, the sparkline, and the countdown. A pace warning is a small mark, not a different bar color.

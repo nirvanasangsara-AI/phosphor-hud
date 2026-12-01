@@ -1,7 +1,10 @@
 // Confirms the measured table is still a 100-row snapshot. It does not invent shares or change builtAt.
 import { readFileSync } from "node:fs"
 
-const table = JSON.parse(readFileSync(new URL("../snapshot/rank.json", import.meta.url)))
+const file = process.argv[2]
+  ? new URL(process.argv[2], `file://${process.cwd()}/`)
+  : new URL("../snapshot/rank.json", import.meta.url)
+const table = JSON.parse(readFileSync(file))
 if (!Array.isArray(table.shares) || table.shares.length !== 100) {
   console.error("rank.json must have shares for N=1..100")
   process.exit(1)

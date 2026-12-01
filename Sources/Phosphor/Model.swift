@@ -381,6 +381,8 @@ final class Prefs: ObservableObject {
     @Published var prRankURL: String { didSet { d.set(prRankURL, forKey: "prRankURL") } }
     /// When on, the personal rank adds private pull requests counted by `gh` on this Mac. Default off.
     @Published var includePrivatePRs: Bool { didSet { d.set(includePrivatePRs, forKey: "includePrivatePRs") } }
+    /// "world" or "korea". World is the default. Korea uses profile locations from the weekly table.
+    @Published var rankBasis: String { didSet { d.set(rankBasis, forKey: "rankBasis") } }
     /// `pace` or `usage`. Pace is the default: filling the quota just before reset is the goal.
     @Published var iconColorMode: String { didSet { d.set(iconColorMode, forKey: "iconColorMode") } }
     /// Fold mode, the mode the pin button restores, and whether a double-click HUD is open.
@@ -418,6 +420,7 @@ final class Prefs: ObservableObject {
         resetFeedURL = d.string(forKey: "resetFeedURL") ?? ""
         prRankURL = d.string(forKey: "prRankURL") ?? ""
         includePrivatePRs = d.bool(forKey: "includePrivatePRs")
+        rankBasis = d.string(forKey: "rankBasis") ?? "world"
         iconColorMode = d.string(forKey: "iconColorMode") ?? IconColor.Mode.pace.rawValue
         collapse = CollapseState.restored(mode: d.string(forKey: "collapseMode"),
                                           remembered: d.string(forKey: "collapseRemembered"),
