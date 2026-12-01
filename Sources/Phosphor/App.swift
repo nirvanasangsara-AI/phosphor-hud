@@ -844,8 +844,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
-        let devinSaved = ProviderRegistry.shared.detected["devin"] != nil
-        menu.addItem(item(devinSaved ? T.t("menu.devinKeySaved") : T.t("menu.devinKey"), #selector(editDevinKey)))
+        let keys = NSMenu()
+        for id in ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"] {
+            let name = ProviderCatalog.spec(id)?.name ?? id
+            let saved = ProviderRegistry.shared.detected[id] != nil
+            let row = item(saved ? "\(name) · \(T.t("menu.keySaved"))" : name, #selector(editServiceKey(_:)))
+            row.representedObject = id
+            keys.addItem(row)
+        }
+        menu.addItem(submenu(T.t("menu.apiKeys"), keys))
         menu.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
         menu.addItem(.separator())
 
@@ -1260,11 +1267,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if prefs.showResetTicker { store.resetNews.refreshIfDue(force: true) }
     }
     @objc private func toggleRumors() { prefs.includeRumors.toggle() }
-    @objc private func editDevinKey() {
-        guard let spec = ProviderCatalog.spec("devin") else { return }
+    @objc private func editServiceKey(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String, let spec = ProviderCatalog.spec(id) else { return }
+        if id == "perplexity" || id == "suno" {
+            editSubscription(spec)
+            return
+        }
         let alert = NSAlert()
-        alert.messageText = T.t("menu.devinKeyTitle")
-        alert.informativeText = T.t("menu.devinKeyHelp")
+        alert.messageText = spec.name
+        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.devinKeyHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
@@ -1274,6 +1285,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard !secret.isEmpty else { return }
         Task { @MainActor in
             try? await APIKeys.store(spec, secret: secret)
+            await ProviderRegistry.shared.rescan()
+            store.refresh()
+        }
+    }
+
+    private func editSubscription(_ spec: ProviderSpec) {
+        let alert = NSAlert()
+        alert.messageText = spec.name
+        alert.informativeText = T.t("menu.planHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        let note = prefs.subscription(for: spec.id)
+        let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
+        plan.placeholderString = T.t("menu.planName")
+        plan.stringValue = note.plan
+        let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        renewal.placeholderString = T.t("menu.renewalDate")
+        renewal.stringValue = note.renewal
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
+        box.addSubview(plan)
+        box.addSubview(renewal)
+        alert.accessoryView = box
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        prefs.setSubscription(id: spec.id, plan: plan.stringValue, renewal: renewal.stringValue)
+        Task { @MainActor in
             await ProviderRegistry.shared.rescan()
             store.refresh()
         }

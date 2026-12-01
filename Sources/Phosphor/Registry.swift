@@ -62,6 +62,10 @@ final class ProviderRegistry: ObservableObject {
         // billing screen has been read into billing-screens.json.
         let screens = ScreenReadings.all()
         for spec in ProviderCatalog.all where all[spec.id] == nil && screens[spec.id] != nil { all[spec.id] = "billing-screens.json" }
+        for id in ["perplexity", "suno"] {
+            let note = Prefs.shared.subscription(for: id)
+            if all[id] == nil, !note.plan.isEmpty || !note.renewal.isEmpty { all[id] = "subscription note" }
+        }
         detected = all
         detectedAt = Date()
         loadProfiles()

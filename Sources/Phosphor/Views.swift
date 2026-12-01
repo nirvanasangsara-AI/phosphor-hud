@@ -76,7 +76,9 @@ struct RootView: View {
     /// "Logs 7D: 182M tokens · ≈$412 API-equivalent" for tools whose session logs Phosphor reads.
     /// Devin's numbers are on its row. The token chart does not mix ACU into those bars.
     private var devinLegend: [String] {
-        store.snapshots.contains { $0.id == "devin" } ? ["devin"] : []
+        store.snapshots.map(\.id).filter {
+            ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"].contains($0)
+        }
     }
 
     private func loggedLine(_ id: String) -> String? {
@@ -197,6 +199,14 @@ struct Header: View {
     let now: Date
     let count: Int
 
+    /// The installed version stays on the button. A newer release replaces it with that version.
+    private var updateLabel: String {
+        if case .available(let version) = updates.phase {
+            return T.t("menu.update") + " · " + T.t("update.available", version)
+        }
+        return T.t("menu.update") + " · " + Phosphor.version
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
@@ -217,7 +227,7 @@ struct Header: View {
                 .buttonStyle(.plain)
                 .help("Show or hide the 14-day usage chart (tokens and API-equivalent cost from local logs)")
                 Button { updates.activate() } label: {
-                    Text(theme.name(T.t("menu.update")))
+                    Text(theme.name(updateLabel))
                         .font(theme.font(9, .semibold))
                         .foregroundStyle(theme.dim)
                 }

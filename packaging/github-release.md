@@ -1,6 +1,6 @@
-Phosphor 0.4.11
+Phosphor 0.4.12
 
-Test build. Devin is a row when you paste an API key in the menu. The key stays in the Keychain and is not shown. Sessions come from the Devin API. ACU totals appear when the session list includes them. The plan limit, the remaining allowance, and the billing reset stay unavailable when the API does not return them. No email, organization id, or key text is drawn.
+Test build. Paste an API key from the menu for Devin, ElevenLabs, Manus, DeepSeek, HeyGen, LiveAvatar, or Higgsfield. The key stays in the Keychain and is not shown. Each row uses that service's documented usage endpoint. Perplexity Pro and Suno have no balance API: you can type a plan name and a renewal date, and the live numbers stay unavailable. No email, organization id, or key text is drawn.
 
 The public latest release stays 0.4.10, so Update in 0.4.10 says up to date.
 

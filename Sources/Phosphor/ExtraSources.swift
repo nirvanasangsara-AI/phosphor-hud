@@ -13,6 +13,9 @@ enum ExtraSources {
         case "anthropic-api": return AnthropicCostSource(spec: spec)
         case "gemini-api": return GeminiAPISource(spec: spec)
         case "devin": return DevinSource(spec: spec)
+        case "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield":
+            return KeyedBalanceSource(spec: spec)
+        case "perplexity", "suno": return SubscriptionNoteSource(spec: spec)
         case "vertex": return VertexSource(spec: spec)
         default:
             if spec.sources.contains(.localLogs) { return LogUsageSource(spec: spec, evidence: evidence, logs: logs) }
@@ -278,6 +281,112 @@ enum DevinWindows {
         var window = UsageWindow.meter(label, used: 0, unit: "acu")
         window.notice = key
         return window
+    }
+}
+
+struct KeyedBalanceSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        await single(ExtraSources.info(spec)) {
+            guard let key = await APIKeys.key(spec) else { throw ProviderError.notConfigured(APIKeys.howTo(spec)) }
+            let reading = try await KeyedBalanceClient.load(id: spec.id, token: key)
+            return (KeyedBalanceWindows.make(reading), reading.plan)
+        }
+    }
+}
+
+enum KeyedBalanceWindows {
+    static func make(_ reading: ServiceReading) -> [UsageWindow] {
+        reading.windows.map { item in
+            switch item.kind {
+            case "balance":
+                var window = UsageWindow.balance(item.label, left: item.left ?? 0, total: item.total, unit: item.unit, resetsAt: item.resetsAt)
+                window.detail = item.note
+                return window
+            case "meter":
+                var window = UsageWindow.meter(item.label, used: item.used ?? 0, unit: item.unit, resetsAt: item.resetsAt)
+                if item.unit == "date" { window.notice = item.note }
+                else { window.detail = item.note }
+                return window
+            default:
+                var window = UsageWindow.meter(item.label, used: 0, unit: "note")
+                window.notice = "l10n:\(noticeKey(item.note))"
+                return window
+            }
+        }
+    }
+
+    private static func noticeKey(_ note: String) -> String {
+        switch note {
+        case "reset unavailable": return "sub.resetUnavailable"
+        case "credit balance unavailable", "credits unavailable": return "sub.creditUnavailable"
+        case "balance unavailable": return "sub.balanceUnavailable"
+        case "character limit unavailable", "plan limit unavailable": return "sub.limitUnavailable"
+        case "live numbers unavailable": return "sub.liveUnavailable"
+        case "renewal date not set": return "sub.renewalUnset"
+        case "quota unavailable": return "sub.quotaUnavailable"
+        default: return "sub.usageUnavailable"
+        }
+    }
+}
+
+enum KeyedBalanceClient {
+    static func load(id: String, token: String) async throws -> ServiceReading {
+        switch id {
+        case "elevenlabs":
+            return ServiceBalances.elevenLabs(try await get("https://api.elevenlabs.io/v1/user/subscription", token: token, header: "xi-api-key", scheme: .raw))
+        case "manus":
+            return ServiceBalances.manus(try await get("https://api.manus.ai/v2/usage.availableCredits", token: token, header: "x-manus-api-key", scheme: .raw))
+        case "deepseek":
+            return ServiceBalances.deepSeek(try await get("https://api.deepseek.com/user/balance", token: token, header: "Authorization", scheme: .bearer))
+        case "heygen":
+            return ServiceBalances.heyGen(try await get("https://api.heygen.com/v3/users/me", token: token, header: "X-Api-Key", scheme: .raw))
+        case "liveavatar":
+            return ServiceBalances.liveAvatar(try await get("https://api.liveavatar.com/v1/users/credits", token: token, header: "X-API-KEY", scheme: .raw))
+        case "higgsfield":
+            let end = ISO8601DateFormatter().string(from: Date())
+            let start = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-14 * 86_400))
+            let url = "https://api.higgsfield.ai/models/usage?timeframe=day&start=\(start)&end=\(end)"
+            return ServiceBalances.higgsfield(try await get(url, token: token, header: "Authorization", scheme: .higgsfield))
+        default:
+            throw ProviderError.parse("unknown balance service")
+        }
+    }
+
+    private enum Scheme { case raw, bearer, higgsfield }
+
+    private static func get(_ raw: String, token: String, header: String, scheme: Scheme) async throws -> [String: Any] {
+        guard let url = URL(string: raw) else { throw ProviderError.parse("bad url") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let value: String
+        switch scheme {
+        case .raw: value = token
+        case .bearer: value = "Bearer \(token)"
+        case .higgsfield: value = token.hasPrefix("Key ") ? token : "Key \(token)"
+        }
+        request.setValue(value, forHTTPHeaderField: header)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw ProviderError.expired("the key was rejected") }
+        if !(200..<300).contains(code) { throw ProviderError.http(code) }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ProviderError.parse("not an object")
+        }
+        return object
+    }
+}
+
+struct SubscriptionNoteSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        let note = Prefs.shared.subscription(for: spec.id)
+        let reading = ServiceBalances.subscription(plan: note.plan, renewal: note.renewal)
+        let windows = KeyedBalanceWindows.make(reading)
+        return [ProviderSnapshot(info: ExtraSources.info(spec),
+                                 state: .ok(windows: windows, plan: reading.plan),
+                                 updatedAt: Date())]
     }
 }
 

@@ -2,6 +2,7 @@
 //! only as request headers and are never copied onto the model.
 
 use crate::alerts::{staleness, AlertEngine, AlertMemory, BillingReading, Credit, QuotaReading};
+use crate::balances;
 use crate::catalog::{self, meta};
 use crate::config::{self, ScreenReading};
 use crate::devstats::{self, DevCounts};
@@ -74,6 +75,8 @@ pub struct HudOptions<'a> {
     pub show_dev: bool,
     pub dev_counts: Option<&'a DevCounts>,
     pub persist: bool,
+    /// Keys the shell read from Credential Manager. Never copied into a row.
+    pub keys: &'a HashMap<String, String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -772,16 +775,19 @@ fn extra_rows(opt: &HudOptions<'_>, screens: &HashMap<String, ScreenReading>) ->
     for m in catalog::CATALOG.iter().filter(|m| !m.show_always) {
         let screen = screens.get(m.id).filter(|s| s.checked_at.is_some());
         let evidence = install_evidence(m.id, opt.home, opt.env);
-        let key_set = catalog::api_key_env(m.id)
-            .map(|k| env_nonempty(opt.env, k))
-            .unwrap_or(false);
-        if screen.is_none() && evidence.is_none() && !key_set {
+        let key_set = service_key(opt, m.id).is_some();
+        let noted = subscription_note(opt, m.id).is_some();
+        if screen.is_none() && evidence.is_none() && !key_set && !noted {
             continue;
         }
         let mut row = blank(m.id);
         row.confidence = "assumption".into();
         if m.id == "ollama" || m.id == "lmstudio" {
             out.push(local_server_row(opt, m.id));
+            continue;
+        }
+        if let Some(row) = keyed_service_row(opt, m.id) {
+            out.push(row);
             continue;
         }
         if let Some(env_key) = catalog::api_key_env(m.id) {
@@ -807,6 +813,183 @@ fn extra_rows(opt: &HudOptions<'_>, screens: &HashMap<String, ScreenReading>) ->
         out.push(row);
     }
     out
+}
+
+fn service_key(opt: &HudOptions<'_>, id: &str) -> Option<String> {
+    if let Some(saved) = opt.keys.get(id) {
+        let saved = saved.trim();
+        if !saved.is_empty() {
+            return Some(saved.to_string());
+        }
+    }
+    let name = catalog::api_key_env(id)?;
+    let value = opt.env.get(name)?.trim();
+    if value.is_empty() { None } else { Some(value.to_string()) }
+}
+
+fn subscription_note(opt: &HudOptions<'_>, id: &str) -> Option<(String, String)> {
+    let path = opt.config_dir.join("subscription-notes.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let value: Value = serde_json::from_str(&text).ok()?;
+    let entry = value.get(id)?;
+    let plan = entry.get("plan").and_then(Value::as_str).unwrap_or("").to_string();
+    let renewal = entry.get("renewal").and_then(Value::as_str).unwrap_or("").to_string();
+    if plan.trim().is_empty() && renewal.trim().is_empty() {
+        None
+    } else {
+        Some((plan, renewal))
+    }
+}
+
+fn keyed_service_row(opt: &HudOptions<'_>, id: &str) -> Option<ProviderRow> {
+    if id == "perplexity" || id == "suno" {
+        let (plan, renewal) = subscription_note(opt, id)?;
+        let reading = balances::subscription(&plan, &renewal);
+        return Some(reading_row(id, reading));
+    }
+    let key = service_key(opt, id)?;
+    let live = [
+        "devin",
+        "elevenlabs",
+        "manus",
+        "deepseek",
+        "heygen",
+        "liveavatar",
+        "higgsfield",
+    ];
+    if !live.contains(&id) {
+        return None;
+    }
+    match fetch_balance(opt, id, &key) {
+        Ok(reading) => Some(reading_row(id, reading)),
+        Err(message) => {
+            let mut row = blank(id);
+            row.status = "error".into();
+            row.message = Some(message);
+            Some(row)
+        }
+    }
+}
+
+fn reading_row(id: &str, reading: balances::Reading) -> ProviderRow {
+    let mut row = blank(id);
+    row.status = "ok".into();
+    row.confidence = "measured".into();
+    row.plan = reading.plan.filter(|p| !balances::leaks(p));
+    row.windows = reading
+        .windows
+        .into_iter()
+        .filter(|w| !balances::leaks(&w.amount))
+        .map(|w| WindowView {
+            label: w.label,
+            used_percent: 0.0,
+            kind: "meter".into(),
+            amount: Some(w.amount),
+            active_session: true,
+            resets_at: None,
+            window_seconds: None,
+            resets_in: None,
+            forecast_rate: None,
+            forecast_text: None,
+            warns: false,
+            gauged: false,
+        })
+        .collect();
+    if row.windows.is_empty() {
+        row.message = Some("Usage unavailable".into());
+    }
+    row
+}
+
+fn fetch_balance(opt: &HudOptions<'_>, id: &str, key: &str) -> Result<balances::Reading, String> {
+    let (url, header, value) = match id {
+        "elevenlabs" => (
+            "https://api.elevenlabs.io/v1/user/subscription",
+            "xi-api-key",
+            key.to_string(),
+        ),
+        "manus" => (
+            "https://api.manus.ai/v2/usage.availableCredits",
+            "x-manus-api-key",
+            key.to_string(),
+        ),
+        "deepseek" => (
+            "https://api.deepseek.com/user/balance",
+            "Authorization",
+            format!("Bearer {key}"),
+        ),
+        "heygen" => ("https://api.heygen.com/v3/users/me", "X-Api-Key", key.to_string()),
+        "liveavatar" => (
+            "https://api.liveavatar.com/v1/users/credits",
+            "X-API-KEY",
+            key.to_string(),
+        ),
+        "higgsfield" => (
+            "https://api.higgsfield.ai/models/usage?timeframe=day",
+            "Authorization",
+            if key.starts_with("Key ") { key.to_string() } else { format!("Key {key}") },
+        ),
+        "devin" => return fetch_devin(opt, key),
+        _ => return Err("Usage unavailable".into()),
+    };
+    let body = opt
+        .transport
+        .get_json(url, &[(header, value)])
+        .map_err(|_| "the usage service did not answer".to_string())?;
+    Ok(match id {
+        "elevenlabs" => balances::elevenlabs(&body),
+        "manus" => balances::manus(&body),
+        "deepseek" => balances::deepseek(&body),
+        "heygen" => balances::heygen(&body),
+        "liveavatar" => balances::liveavatar(&body),
+        "higgsfield" => balances::higgsfield(&body),
+        _ => return Err("Usage unavailable".into()),
+    })
+}
+
+fn fetch_devin(opt: &HudOptions<'_>, key: &str) -> Result<balances::Reading, String> {
+    let auth = format!("Bearer {key}");
+    if let Ok(body) = opt.transport.get_json("https://api.devin.ai/v3/self", &[("Authorization", auth.clone())]) {
+        if let Some(org) = body
+            .get("devin_sessions_org_id")
+            .or_else(|| body.get("org_id"))
+            .and_then(Value::as_str)
+        {
+            let url = format!("https://api.devin.ai/v3/organizations/{org}/sessions?first=100");
+            if let Ok(sessions) = opt.transport.get_json(&url, &[("Authorization", auth.clone())]) {
+                let items = sessions.get("items").and_then(Value::as_array);
+                let count = items.map(|a| a.len()).unwrap_or(0);
+                let acus = items.and_then(|items| {
+                    if items.iter().all(|item| item.get("acus_consumed").and_then(Value::as_f64).is_some()) {
+                        Some(items.iter().filter_map(|item| item.get("acus_consumed").and_then(Value::as_f64)).sum::<f64>())
+                    } else {
+                        None
+                    }
+                });
+                let mut windows = vec![balances::Window { label: "SESS".into(), amount: format!("{count} sessions") }];
+                if let Some(acus) = acus {
+                    windows.push(balances::Window { label: "ACU".into(), amount: format!("{acus} acu") });
+                } else {
+                    windows.push(balances::Window { label: "ACU".into(), amount: "ACU total unavailable".into() });
+                }
+                windows.push(balances::Window { label: "RESET".into(), amount: "billing reset unavailable".into() });
+                return Ok(balances::Reading { plan: Some("Devin".into()), windows });
+            }
+        }
+    }
+    let body = opt
+        .transport
+        .get_json("https://api.devin.ai/v1/sessions?limit=100", &[("Authorization", auth)])
+        .map_err(|_| "Devin rejected the key".to_string())?;
+    let count = body.get("sessions").and_then(Value::as_array).map(|a| a.len()).unwrap_or(0);
+    Ok(balances::Reading {
+        plan: Some("Devin".into()),
+        windows: vec![
+            balances::Window { label: "SESS".into(), amount: format!("{count} sessions") },
+            balances::Window { label: "ACU".into(), amount: "ACU total unavailable".into() },
+            balances::Window { label: "RESET".into(), amount: "billing reset unavailable".into() },
+        ],
+    })
 }
 
 fn local_server_row(opt: &HudOptions<'_>, id: &str) -> ProviderRow {
@@ -1328,10 +1511,6 @@ fn install_evidence(id: &str, home: &Path, env: &HashMap<String, String>) -> Opt
         .into_iter()
         .find(|p| p.exists())
         .map(|p| format!("{} (unverified)", p.display()))
-}
-
-fn env_nonempty(env: &HashMap<String, String>, key: &str) -> bool {
-    env.get(key).map(|s| !s.trim().is_empty()).unwrap_or(false)
 }
 
 fn load_history(path: &Path, now: f64) -> Vec<Sample> {

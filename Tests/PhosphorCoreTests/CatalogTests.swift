@@ -22,7 +22,9 @@ struct FakeProbe: FileProbe {
     }
 
     @Test func coversRequestedProviders() {
-        for id in ["cursor", "gemini", "openai-api", "anthropic-api", "openrouter", "devin", "windsurf", "cline", "roo",
+        for id in ["cursor", "gemini", "openai-api", "anthropic-api", "openrouter", "devin",
+                   "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno",
+                   "windsurf", "cline", "roo",
                    "aider", "kiro", "warp", "amp", "jetbrains", "ollama",
                    "gemini-app", "google-ai-credits", "gemini-api", "vertex"] {
             #expect(ProviderCatalog.spec(id) != nil, "missing \(id)")

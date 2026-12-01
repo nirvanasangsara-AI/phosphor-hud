@@ -99,7 +99,7 @@ struct ProviderInfo: Hashable {
             .init(id: "copilot", name: "Copilot", monogram: "Co", colorHex: "#8B5CF6"),
             .init(id: "grok", name: "Grok CLI", monogram: "X", colorHex: "#E5E7EB"),
             .init(id: "grokbot", name: "Grok Bot", monogram: "GB", colorHex: "#7DD3FC"),
-            .init(id: "perplexity", name: "Perplexity", monogram: "P", colorHex: "#20B8CD"),
+            .init(id: "perplexity", name: "Perplexity Pro", monogram: "Px", colorHex: "#20B8CD"),
             .init(id: "muse", name: "Muse Code", monogram: "M", colorHex: "#0866FF"),
             .init(id: "kimi", name: "Kimi", monogram: "K", colorHex: "#6366F1"),
             .init(id: "z.ai", name: "z.ai", monogram: "Z", colorHex: "#3B82F6"),
@@ -389,6 +389,8 @@ final class Prefs: ObservableObject {
     @Published var collapse: CollapseState { didSet { persistCollapse() } }
     /// Per-service 자동 / 항상 표시 / 숨김. Missing keys are 자동.
     @Published var serviceDisplay: [String: String] { didSet { d.set(serviceDisplay, forKey: "serviceDisplay") } }
+    /// Plan name and renewal date for services with no balance API. Value is "plan\\nrenewal".
+    @Published var subscriptionNotes: [String: String] { didSet { d.set(subscriptionNotes, forKey: "subscriptionNotes") } }
 
     var appLanguage: AppLanguage { AppLanguage(rawValue: language) ?? .english }
 
@@ -426,6 +428,21 @@ final class Prefs: ObservableObject {
                                           remembered: d.string(forKey: "collapseRemembered"),
                                           expanded: d.object(forKey: "collapseExpanded") as? Bool)
         serviceDisplay = (d.dictionary(forKey: "serviceDisplay") as? [String: String]) ?? [:]
+        subscriptionNotes = (d.dictionary(forKey: "subscriptionNotes") as? [String: String]) ?? [:]
+    }
+
+    func subscription(for id: String) -> (plan: String, renewal: String) {
+        let parts = (subscriptionNotes[id] ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return (parts.first ?? "", parts.dropFirst().joined(separator: "\n"))
+    }
+
+    func setSubscription(id: String, plan: String, renewal: String) {
+        var notes = subscriptionNotes
+        let plan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
+        let renewal = renewal.trimmingCharacters(in: .whitespacesAndNewlines)
+        if plan.isEmpty && renewal.isEmpty { notes.removeValue(forKey: id) }
+        else { notes[id] = plan + "\n" + renewal }
+        subscriptionNotes = notes
     }
 
     func applyCollapse(_ event: CollapseEvent) {

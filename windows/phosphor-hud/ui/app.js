@@ -301,10 +301,10 @@ async function checkUpdate() {
     const body = await res.json();
     const latest = String(body.tag_name || "").replace(/^v/i, "");
     if (newerVersion(latest, current)) {
-      el.textContent = `${latest} 사용 가능`;
+      el.textContent = `업데이트 · ${latest} 사용 가능`;
       el.onclick = () => invoke("open_url", { url: body.html_url });
     } else {
-      el.textContent = "최신 버전입니다";
+      el.textContent = `업데이트 · ${current}`;
       el.onclick = null;
     }
   } catch {
@@ -381,6 +381,20 @@ invoke("collapse_prefs")
 invoke("app_version").then((version) => {
   document.querySelector(".name").textContent = `Phosphor ${version}`;
   document.title = `Phosphor ${version}`;
+});
+document.getElementById("keys")?.addEventListener("click", async () => {
+  const id = window.prompt("devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno", "elevenlabs");
+  if (!id) return;
+  if (id === "perplexity" || id === "suno") {
+    const plan = window.prompt("Plan name. Live numbers stay unavailable.", "") ?? "";
+    const renewal = window.prompt("Renewal date", "") ?? "";
+    await invoke("set_subscription", { id, plan, renewal });
+  } else {
+    const secret = window.prompt("Paste the API key. It is stored in Credential Manager and is not shown.", "");
+    if (!secret) return;
+    await invoke("set_service_key", { id, secret });
+  }
+  refresh();
 });
 refresh();
 setInterval(refresh, 60_000);

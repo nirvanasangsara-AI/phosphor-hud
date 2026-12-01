@@ -119,6 +119,13 @@ fn allowed(url: &str) -> bool {
         "https://chatgpt.com/",
         "https://cli-chat-proxy.grok.com/",
         "https://api.github.com/",
+        "https://api.elevenlabs.io/",
+        "https://api.manus.ai/",
+        "https://api.deepseek.com/",
+        "https://api.heygen.com/",
+        "https://api.liveavatar.com/",
+        "https://api.higgsfield.ai/",
+        "https://api.devin.ai/",
         "http://127.0.0.1:",
         "http://localhost:",
     ];
@@ -182,6 +189,7 @@ fn build_model(demo: bool, show_dev: bool) -> HudModel {
     } else {
         None
     };
+    let keys = stored_keys();
     load_hud(&HudOptions {
         home: &home,
         env: &env,
@@ -196,7 +204,48 @@ fn build_model(demo: bool, show_dev: bool) -> HudModel {
         show_dev,
         dev_counts: dev.as_ref(),
         persist: !demo,
+        keys: &keys,
     })
+}
+
+fn stored_keys() -> HashMap<String, String> {
+    let mut keys = HashMap::new();
+    for id in phosphor_core::catalog::keyed_ids() {
+        if let Some(secret) = read_secret(id) {
+            if !secret.trim().is_empty() {
+                keys.insert((*id).to_string(), secret);
+            }
+        }
+    }
+    keys
+}
+
+fn secret_target(id: &str) -> String {
+    format!("Phosphor:{id}")
+}
+
+fn read_secret(id: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        return wincred::read(&secret_target(id));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+fn write_secret(id: &str, secret: &str) -> bool {
+    #[cfg(windows)]
+    {
+        return wincred::write(&secret_target(id), secret);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, secret);
+        false
+    }
 }
 
 fn load_prices(path: &Path) -> PriceTable {
@@ -492,6 +541,45 @@ fn app_version() -> String {
 }
 
 #[tauri::command]
+fn set_service_key(id: String, secret: String) -> bool {
+    if !phosphor_core::catalog::keyed_ids().contains(&id.as_str()) {
+        return false;
+    }
+    let secret = secret.trim();
+    if secret.is_empty() || secret.contains('\n') || secret.contains('\r') {
+        return false;
+    }
+    write_secret(&id, secret)
+}
+
+#[tauri::command]
+fn set_subscription(id: String, plan: String, renewal: String) -> bool {
+    if id != "perplexity" && id != "suno" {
+        return false;
+    }
+    let path = paths::phosphor_config_dir(&home_dir()).join("subscription-notes.json");
+    let mut notes: serde_json::Map<String, Value> = std::fs::read(&path)
+        .ok()
+        .and_then(|d| serde_json::from_slice(&d).ok())
+        .and_then(|v: Value| v.as_object().cloned())
+        .unwrap_or_default();
+    notes.insert(
+        id,
+        serde_json::json!({
+            "plan": plan.trim(),
+            "renewal": renewal.trim(),
+        }),
+    );
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    serde_json::to_vec_pretty(&Value::Object(notes))
+        .ok()
+        .and_then(|data| std::fs::write(path, data).ok())
+        .is_some()
+}
+
+#[tauri::command]
 fn open_url(url: String) {
     let ok = url.starts_with("https://github.com/nirvanasangsara-AI/phosphor-hud/");
     if ok {
@@ -687,6 +775,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_version,
+            set_service_key,
+            set_subscription,
             hud_state,
             hide_hud,
             show_hud,
@@ -702,4 +792,76 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phosphor");
+}
+
+#[cfg(windows)]
+mod wincred {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    #[repr(C)]
+    struct CredentialW {
+        flags: u32,
+        type_: u32,
+        target_name: *mut u16,
+        comment: *mut u16,
+        last_written: i64,
+        credential_blob_size: u32,
+        credential_blob: *mut u8,
+        persist: u32,
+        attribute_count: u32,
+        attributes: *mut c_void,
+        target_alias: *mut u16,
+        user_name: *mut u16,
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+        fn CredReadW(target: *const u16, type_: u32, flags: u32, credential: *mut *mut CredentialW) -> i32;
+        fn CredFree(buffer: *mut c_void);
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn write(target: &str, secret: &str) -> bool {
+        let mut target = wide(target);
+        let mut user = wide("phosphor");
+        let mut blob = secret.as_bytes().to_vec();
+        let cred = CredentialW {
+            flags: 0,
+            type_: 1,
+            target_name: target.as_mut_ptr(),
+            comment: ptr::null_mut(),
+            last_written: 0,
+            credential_blob_size: blob.len() as u32,
+            credential_blob: blob.as_mut_ptr(),
+            persist: 2,
+            attribute_count: 0,
+            attributes: ptr::null_mut(),
+            target_alias: ptr::null_mut(),
+            user_name: user.as_mut_ptr(),
+        };
+        unsafe { CredWriteW(&cred, 0) != 0 }
+    }
+
+    pub fn read(target: &str) -> Option<String> {
+        let target = wide(target);
+        let mut cred = ptr::null_mut();
+        let ok = unsafe { CredReadW(target.as_ptr(), 1, 0, &mut cred) != 0 };
+        if !ok || cred.is_null() {
+            return None;
+        }
+        let secret = unsafe {
+            let size = (*cred).credential_blob_size as usize;
+            let bytes = std::slice::from_raw_parts((*cred).credential_blob, size);
+            let text = String::from_utf8_lossy(bytes).trim().to_string();
+            CredFree(cred as *mut c_void);
+            text
+        };
+        if secret.is_empty() { None } else { Some(secret) }
+    }
 }
