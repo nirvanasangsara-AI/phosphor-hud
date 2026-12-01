@@ -75,7 +75,7 @@ struct DevStatsView: View {
                         .font(theme.font(9))
                         .foregroundStyle(theme.dim)
                 }
-            } else if let hit = rankHit(c) {
+            } else if dev.rankTable?.showsPersonalPercent == true, let hit = rankHit(c) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(theme.name(rankTitle(hit)))
                         .font(theme.font(15, .semibold))
@@ -98,6 +98,27 @@ struct DevStatsView: View {
                         .layoutPriority(1)
                 }
                 .help(rankHelp)
+            } else if dev.rankTable != nil {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(theme.name(T.t("dev.rankChecking")))
+                            .font(theme.font(15, .semibold))
+                            .foregroundStyle(rankColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 4)
+                        if let built = dev.rankTable?.builtAt {
+                            Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(built))))
+                                .font(theme.font(9))
+                                .foregroundStyle(theme.dim)
+                                .lineLimit(1)
+                        }
+                    }
+                    Text(theme.name(T.t("dev.rankWithheld")))
+                        .font(theme.font(9))
+                        .foregroundStyle(theme.dim)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if prefs.rankBasis == "korea", let authors = dev.rankTable?.korea?.authors {
                     Text(theme.name(T.t("dev.rankKoreaBasis", "\(authors)")))
                         .font(theme.font(9))

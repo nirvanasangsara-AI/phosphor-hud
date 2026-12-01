@@ -305,12 +305,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         animateNextResize = false
         if prefs.collapse.expanded {
             if prefs.hudUserSized {
-                slideOpenDock(panel.frame, animate: false)
+                slideOpenDock(panel.frame)
                 return
             }
             var f = panel.frame
             guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else {
-                slideOpenDock(f, animate: false)
+                slideOpenDock(f)
                 return
             }
             let top = f.maxY
@@ -319,16 +319,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
             f = placedOpenDock(f)
-            panel.setFrame(f, display: true, animate: animate)
+            panel.setFrame(f, display: true, animate: false)
             panel.invalidateShadow()
             rememberExpanded(f.size)
+            if DockModel.shared.edge != nil { settleOpenDock() }
             return
         }
         var f = panel.frame
         let width = max(size.width, HUDPanel.minWidth)
         let height = max(size.height, 32)
         guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else {
-            slideOpenDock(f, animate: false)
+            slideOpenDock(f)
             return
         }
         let top = f.maxY
@@ -337,26 +338,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         f.size = NSSize(width: width, height: height)
         f.origin.y = top - height
         f = placedOpenDock(f)
-        panel.setFrame(f, display: true, animate: animate)
+        panel.setFrame(f, display: true, animate: false)
         panel.invalidateShadow()
+        if DockModel.shared.edge != nil { settleOpenDock() }
     }
 
     /// A content resize must not leave an open dock as a sliver past the screen edge.
-    private func slideOpenDock(_ frame: NSRect, animate: Bool) {
+    private func slideOpenDock(_ frame: NSRect) {
         let pinned = placedOpenDock(frame)
-        guard pinned != frame else { return }
-        panel.setFrame(pinned, display: true, animate: animate)
-        panel.invalidateShadow()
+        if pinned != frame {
+            panel.setFrame(pinned, display: true, animate: false)
+            panel.invalidateShadow()
+        }
+        if DockModel.shared.edge != nil, !DockModel.shared.tucked { settleOpenDock() }
     }
 
     /// While the edge dock is open, keep the whole panel inside the screen it is on.
     private func placedOpenDock(_ frame: NSRect) -> NSRect {
-        guard let edge = DockModel.shared.edge, !DockModel.shared.tucked,
-              let vis = panel.screen?.visibleFrame else { return frame }
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let home = fullDockHome(SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
-        let placed = EdgeDock.onScreen(home, edge: edge, screen: screen,
-                                       minimumWidth: Double(HUDPanel.minWidth), minimumHeight: Double(HUDPanel.minHeight))
+        guard let edge = DockModel.shared.edge, !DockModel.shared.tucked else { return frame }
+        let screen = dockScreen(for: panel)
+        var home = fullDockHome(SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+        if home.width < Double(HUDPanel.minWidth) { home.width = Double(HUDPanel.minWidth) }
+        panel.dockEdge = edge
+        panel.dockSize = NSSize(width: home.width, height: home.height)
+        let placed = EdgeDock.fitted(home, edge: edge, screen: screen)
         dockHome = placed
         return NSRect(x: placed.x, y: placed.y, width: placed.width, height: placed.height)
     }
@@ -518,24 +523,80 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func applyDock(open: Bool, animate: Bool) {
-        guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let basis = open ? fullDockHome(home) : home
-        let target = open
-            ? EdgeDock.onScreen(basis, edge: edge, screen: screen,
-                                minimumWidth: Double(HUDPanel.minWidth), minimumHeight: Double(HUDPanel.minHeight))
-            : EdgeDock.strip(basis, edge: edge, screen: screen)
-        if open { dockHome = target }
+        guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
+        let screen = dockScreen(for: panel)
         if open {
+            // Set before minSize. Growing to the minimum size keeps the strip origin unless
+            // constrainFrameRect already knows the dock is open.
+            var basis = fullDockHome(home)
+            if basis.width < Double(HUDPanel.minWidth) { basis.width = Double(HUDPanel.minWidth) }
+            panel.dockEdge = edge
+            panel.dockSize = NSSize(width: basis.width, height: basis.height)
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
+            let target = EdgeDock.fitted(basis, edge: edge, screen: screen)
+            dockHome = target
+            panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                           display: true, animate: false)
+            logDockFrame("open")
+            settleOpenDock()
         } else {
+            panel.dockEdge = nil
+            panel.dockSize = nil
             panel.minSize = NSSize(width: 8, height: 8)
             panel.maxSize = NSSize(width: 10000, height: 10000)
+            let target = EdgeDock.strip(home, edge: edge, screen: screen)
+            panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                           display: true, animate: animate)
+            logDockFrame("close")
         }
-        panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
-                       display: true, animate: animate)
         panel.invalidateShadow()
+    }
+
+    /// The screen under the strip, not the screen a too-wide frame mostly hangs over.
+    private func dockScreen(for panel: HUDPanel) -> SnapRect {
+        let frame = panel.frame
+        let probe = NSPoint(x: frame.minX + 1, y: frame.midY)
+        let host = NSScreen.screens.first { $0.frame.contains(probe) } ?? panel.screen ?? NSScreen.main
+        let vis = host?.visibleFrame ?? frame
+        return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+    }
+
+    /// Run after the current layout and after any in-flight frame animation, then log the frame
+    /// the tester will measure.
+    private func settleOpenDock() {
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let panel = self.panel, DockModel.shared.edge != nil, !DockModel.shared.tucked else { return }
+            let before = panel.frame
+            let fitted = panel.constrainFrameRect(before, to: panel.screen)
+            if abs(fitted.minX - before.minX) > 0.5 || abs(fitted.minY - before.minY) > 0.5
+                || abs(fitted.width - before.width) > 0.5 || abs(fitted.height - before.height) > 0.5 {
+                panel.setFrame(fitted, display: true, animate: false)
+            }
+            self.logDockFrame("settled")
+        }
+    }
+
+    private func logDockFrame(_ reason: String) {
+        guard let panel else { return }
+        let vis = panel.screen?.visibleFrame
+        let f = panel.frame
+        let line = String(format: "Phosphor dock %@: screen=(%.0f,%.0f,%.0f,%.0f) frame=(%.0f,%.0f,%.0f,%.0f) edge=%@",
+                          reason,
+                          vis?.minX ?? -1, vis?.minY ?? -1, vis?.width ?? -1, vis?.height ?? -1,
+                          f.minX, f.minY, f.width, f.height,
+                          DockModel.shared.edge?.rawValue ?? "none")
+        NSLog("%@", line)
+        let url = Paths.support.appendingPathComponent("dock.log")
+        try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+        let text = line + "\n"
+        if FileManager.default.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(text.utf8))
+            try? handle.close()
+        } else {
+            try? Data(text.utf8).write(to: url)
+        }
     }
 
     private func undock(restoreAt origin: NSPoint) {
@@ -543,6 +604,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dockHome = nil
         DockModel.shared.edge = nil
         DockModel.shared.open = false
+        panel?.dockEdge = nil
+        panel?.dockSize = nil
         guard let home, let panel else { return }
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
         panel.setFrame(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),

@@ -14,6 +14,10 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     public var worldAuthors: Int?
     /// Korea-profile slice. Nil on the shipped snapshot. A percent is shown only when `ready` is true.
     public var korea: KoreaBasis?
+    /// True only when this file's shares are a distribution we can compare with a real weekly count.
+    /// Absent means the percent is withheld. The 2026-12-01 file is a raw count of incomplete
+    /// GH Archive hours, and the 2026-11-28 file is a spline, so neither sets this.
+    public var percentReady: Bool?
 
     public struct KoreaBasis: Codable, Equatable, Sendable {
         public var authors: Int
@@ -100,6 +104,10 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     public static func coveragePercent(_ coverage: Double) -> Int {
         Int((coverage * 100).rounded(.toNearestOrAwayFromZero))
     }
+
+    /// The personal percent is shown only when the file says its shares are comparable to a
+    /// full-week count. A missing flag withholds the percent.
+    public var showsPersonalPercent: Bool { percentReady == true }
 
     /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
     public static func asOf(_ builtAt: String) -> String {

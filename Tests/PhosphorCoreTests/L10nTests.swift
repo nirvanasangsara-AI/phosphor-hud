@@ -58,6 +58,10 @@ import Testing
         #expect(!en.contains("한국"))
         #expect(system == ko)
         #expect(L10n.text("dev.rankKoreaPendingEmpty", language: .korean) == "한국 순위 준비 중. 이번 주 파일에 한국 표본이 없습니다.")
+        #expect(L10n.text("dev.rankChecking", language: .korean) == "확인 중")
+        #expect(L10n.text("dev.rankChecking", language: .english) == "Checking")
+        #expect(!L10n.text("dev.rankWithheld", language: .korean).contains("withheld"))
+        #expect(L10n.text("dev.rankWithheld", language: .english).contains("withheld"))
         #expect(L10n.text("dev.rankKoreaPendingEmpty", language: .english).contains("no Korea sample"))
     }
 

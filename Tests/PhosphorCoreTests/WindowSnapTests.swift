@@ -80,6 +80,42 @@ import Testing
         #expect(EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 30, toY: 10))
     }
 
+    @Test func measuredFramesFromTheThreeMacsLandInsideTheScreen() {
+        let mini = SnapRect(x: 1920, y: 0, width: 1280, height: 1800)
+        let miniSliver = EdgeDock.fitted(SnapRect(x: 3186, y: 80, width: 240, height: 1621), edge: .right, screen: mini)
+        #expect(abs(miniSliver.x - 2960) < 0.01)
+        #expect(miniSliver.width == 240)
+        #expect(miniSliver.height == 1621)
+        #expect(miniSliver.maxX <= mini.maxX + 0.01)
+        #expect(miniSliver.minX >= mini.minX)
+        let miniDragged = EdgeDock.fitted(SnapRect(x: 3070, y: 80, width: 240, height: 1621), edge: .right, screen: mini)
+        #expect(abs(miniDragged.x - 2960) < 0.01)
+        #expect(miniDragged.maxX <= mini.maxX + 0.01)
+
+        let studio = SnapRect(x: 0, y: 0, width: 1920, height: 1080)
+        let studioFit = EdgeDock.fitted(SnapRect(x: 1906, y: 334, width: 240, height: 509), edge: .right, screen: studio)
+        #expect(abs(studioFit.x - 1680) < 0.01)
+        #expect(studioFit.y == 334)
+        #expect(studioFit.width == 240)
+        #expect(studioFit.height == 509)
+        #expect(studioFit.maxX <= studio.maxX + 0.01)
+
+        let macBook = SnapRect(x: 0, y: 0, width: 2006, height: 1000)
+        let macFit = EdgeDock.fitted(SnapRect(x: 1992, y: 39, width: 475, height: 140), edge: .right, screen: macBook)
+        #expect(abs(macFit.x - 1531) < 0.01)
+        #expect(macFit.y == 39)
+        #expect(macFit.width == 475)
+        #expect(macFit.height == 140)
+        #expect(macFit.maxX <= macBook.maxX + 0.01)
+        #expect(macFit.minX >= macBook.minX)
+
+        let short = SnapRect(x: 1920, y: 0, width: 1280, height: 900)
+        let clamped = EdgeDock.fitted(SnapRect(x: 3186, y: 80, width: 240, height: 1621), edge: .right, screen: short)
+        #expect(clamped.height == 900)
+        #expect(clamped.minY >= short.minY)
+        #expect(clamped.maxY <= short.maxY + 0.01)
+    }
+
     @Test func aFourteenPointStripSlidesFullyOntoEachScreen() {
         let mini = SnapRect(x: 1920, y: 0, width: 1280, height: 800)
         let miniStrip = SnapRect(x: 3186, y: 120, width: 14, height: 480)

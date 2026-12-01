@@ -50,6 +50,10 @@ final class HUDPanel: NSPanel {
     var onUserResize: ((CGSize) -> Void)?
     var onDragEnd: (() -> Void)?
     var lastRightClick: NSPoint?
+    /// While the edge dock is open, every setFrame is pulled inside this edge of the screen.
+    var dockEdge: DockEdge?
+    /// Panel size to keep while open. A later size change must not shrink this back to the strip.
+    var dockSize: NSSize?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -68,6 +72,40 @@ final class HUDPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// AppKit calls this at the end of every setFrame. An open dock uses the screen that contains
+    /// the visible sliver, then moves the whole panel inside that screen's visibleFrame.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        guard let edge = dockEdge else { return super.constrainFrameRect(frameRect, to: screen) }
+        let host = screenForDock(frameRect, edge: edge) ?? screen
+        guard let vis = host?.visibleFrame else { return super.constrainFrameRect(frameRect, to: screen) }
+        var proposed = SnapRect(x: frameRect.minX, y: frameRect.minY, width: frameRect.width, height: frameRect.height)
+        if let saved = dockSize {
+            switch edge {
+            case .left, .right:
+                if saved.width > proposed.width { proposed.width = saved.width }
+            case .top, .bottom:
+                if saved.height > proposed.height { proposed.height = saved.height }
+            }
+        }
+        let fitted = EdgeDock.fitted(proposed, edge: edge,
+                                     screen: SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height))
+        return NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height)
+    }
+
+    /// The screen under the part of the window that is still visible. A window that has grown
+    /// past the right edge would otherwise be assigned to the next monitor.
+    private func screenForDock(_ frame: NSRect, edge: DockEdge) -> NSScreen? {
+        let probe: NSPoint
+        switch edge {
+        case .right: probe = NSPoint(x: frame.minX + 1, y: frame.midY)
+        case .left: probe = NSPoint(x: frame.maxX - 1, y: frame.midY)
+        case .bottom: probe = NSPoint(x: frame.midX, y: frame.maxY - 1)
+        case .top: probe = NSPoint(x: frame.midX, y: frame.minY + 1)
+        }
+        if let hit = NSScreen.screens.first(where: { $0.frame.contains(probe) }) { return hit }
+        return screenFor(frame: frame)
+    }
 
     override func sendEvent(_ event: NSEvent) {
         if event.type == .rightMouseDown {

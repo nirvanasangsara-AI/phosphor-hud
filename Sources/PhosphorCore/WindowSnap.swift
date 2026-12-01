@@ -134,6 +134,27 @@ public enum EdgeDock {
         }
     }
 
+    /// Place `proposed` fully inside `screen`, flush with `edge`. The size is kept when it fits
+    /// and shrunk when it does not. The origin is moved so no edge of the panel stays past the
+    /// screen. This is the only expand placement. Callers pass the screen's visibleFrame.
+    public static func fitted(_ proposed: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
+        let width = min(max(proposed.width, 1), max(screen.width, 1))
+        let height = min(max(proposed.height, 1), max(screen.height, 1))
+        var x = proposed.x
+        var y = proposed.y
+        switch edge {
+        case .left: x = screen.minX
+        case .right: x = screen.maxX - width
+        case .bottom: y = screen.minY
+        case .top: y = screen.maxY - height
+        }
+        if x < screen.minX { x = screen.minX }
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if y < screen.minY { y = screen.minY }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        return SnapRect(x: x, y: y, width: width, height: height)
+    }
+
     /// Open panel, flush with `edge` and fully inside `screen`. A remembered strip width is widened
     /// so the panel is not left as a sliver on a multi-monitor desktop.
     public static func onScreen(_ home: SnapRect, edge: DockEdge, screen: SnapRect,

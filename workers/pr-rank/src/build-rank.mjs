@@ -205,6 +205,10 @@ async function main() {
     builtAt: now.toISOString().slice(0, 10),
     period: `${start.toISOString().slice(0, 10)}..${end.toISOString().slice(0, 10)} UTC`,
     bundled: false,
+    // Hour files in this period are not a full GitHub firehose (a 2026-11-30 hour
+    // had no PushEvent and about 500 pull requests opened). Do not compare these
+    // counts with a real weekly total until a complete census sets percentReady.
+    percentReady: false,
     source: "GH Archive PullRequestEvent opened, bots removed. Not a BigQuery query. Korea uses cached GitHub profile locations and publishes a percent only after 80% of this week's authors have been looked up.",
     shares: world.shares,
     milestones: world.milestones,

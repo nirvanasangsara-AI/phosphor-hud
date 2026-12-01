@@ -11,7 +11,6 @@ struct UsageChartView: View {
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
     @State private var hoverSource: String?
-    @State private var rowFrames: [String: CGRect] = [:]
     @State private var chartInside = false
     @State private var cardInside = false
 
@@ -87,22 +86,15 @@ struct UsageChartView: View {
             chart.frame(height: chartHeight)
             if let day = shownDay {
                 dayCard(day)
-                    .coordinateSpace(name: "dayCard")
-                    .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
-                    .overlay {
-                        ChartPointer(onMove: { point in
-                            cardInside = point != nil
-                            guard let point else {
-                                hoverSource = nil
-                                scheduleClear()
-                                return
-                            }
-                            hoverSource = rowFrames.first { $0.value.contains(point) }?.key
-                        }, onClick: { _ in
-                            if pinnedDay != nil {
-                                pinnedDay = nil
-                            }
-                        })
+                    .background(RowTracker(onChange: { inside in
+                        cardInside = inside
+                        if !inside {
+                            hoverSource = nil
+                            scheduleClear()
+                        }
+                    }))
+                    .onTapGesture {
+                        if pinnedDay == day { pinnedDay = nil }
                     }
             }
         }
@@ -156,35 +148,52 @@ struct UsageChartView: View {
         let detail = UsageChartModel.detail(day: day, totals: logs.daily, tz: .current)
         let services = logs.services(on: day)
         return VStack(alignment: .leading, spacing: 6) {
-            Text(theme.name("\(detail.weekday) \(detail.dateText)"))
-                .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
+            dayRow(id: "title", tip: "\(detail.weekday) \(detail.dateText)") {
+                Text(theme.name("\(detail.weekday) \(detail.dateText)"))
+                    .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
+            }
             if services.isEmpty {
                 Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
             }
             ForEach(services, id: \.source) { service in
                 serviceBlock(service)
             }
-            Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
-                .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
+            dayRow(id: "total", tip: "Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))") {
+                Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
+                    .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
+            }
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.dim.opacity(0.35), lineWidth: 1))
-        .overlay(alignment: .topTrailing) {
-            if pinnedDay == day, let source = hoverSource,
-               let service = services.first(where: { $0.source == source }) {
-                Text(theme.name(serviceTip(service)))
+    }
+
+    /// A row in the pinned day card. The note is a view under the row, not a `.help` tooltip.
+    private func dayRow<V: View>(id: String, tip: String, @ViewBuilder content: () -> V) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            content()
+            if pinnedDay != nil, hoverSource == id {
+                Text(theme.name(tip))
                     .font(theme.font(11))
                     .foregroundStyle(theme.fg)
-                    .padding(8)
-                    .frame(maxWidth: 240, alignment: .leading)
-                    .background(theme.track, in: RoundedRectangle(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.dim.opacity(0.45), lineWidth: 1))
                     .padding(6)
-                    .allowsHitTesting(false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.fg.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
+                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(theme.dim.opacity(0.45), lineWidth: 1))
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .background(RowTracker(onChange: { inside in
+            cardInside = inside || cardInside
+            if inside {
+                hoverSource = id
+            } else if hoverSource == id {
+                hoverSource = nil
+            }
+        }))
     }
 
     /// Facts already on the ledger. Shown while the pointer is on a service inside a pinned day card.
@@ -206,35 +215,9 @@ struct UsageChartView: View {
 
     private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {
         let info = ProviderInfo.lookup(service.source)
-        let open = hoverSource == service.source
-        return VStack(alignment: .leading, spacing: 3) {
+        return dayRow(id: service.source, tip: serviceTip(service)) {
             Text(theme.name("\(info.name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"))
                 .font(theme.font(13, .semibold)).foregroundStyle(theme.tint(info)).lineLimit(1)
-            if open {
-                ForEach(service.models, id: \.model) { model in
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(theme.name(model.model))
-                            .font(theme.font(12, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
-                        Text(theme.name(T.t("chart.tokens",
-                                            Fmt.compact(Double(model.usage.input)),
-                                            Fmt.compact(Double(model.usage.output)),
-                                            Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite)))))
-                            .font(theme.font(11)).foregroundStyle(theme.dim).lineLimit(1)
-                        Text(theme.name(model.cost.map { Fmt.amount($0, "usd") } ?? T.t("chart.costUnknown")))
-                            .font(theme.font(11)).foregroundStyle(theme.dim)
-                    }
-                }
-                Text(theme.name(T.t("chart.sessionsUnknown")))
-                    .font(theme.font(11)).foregroundStyle(theme.dim)
-                Text(theme.name(T.t("chart.timeUnknown")))
-                    .font(theme.font(11)).foregroundStyle(theme.dim)
-            }
-        }
-        .background {
-            GeometryReader { geo in
-                Color.clear.preference(key: RowFrameKey.self,
-                                       value: [service.source: geo.frame(in: .named("dayCard"))])
-            }
         }
     }
 
@@ -342,10 +325,43 @@ struct UsageChartView: View {
     }
 }
 
-private struct RowFrameKey: PreferenceKey {
-    static var defaultValue: [String: CGRect] = [:]
-    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
-        value.merge(nextValue()) { _, new in new }
+/// Per-row tracking. `.activeAlways` fires while the panel is not key. `.help` does not.
+private struct RowTracker: NSViewRepresentable {
+    var onChange: (Bool) -> Void
+
+    func makeNSView(context: Context) -> TrackerView {
+        let view = TrackerView()
+        view.onChange = onChange
+        return view
+    }
+
+    func updateNSView(_ view: TrackerView, context: Context) {
+        view.onChange = onChange
+    }
+
+    final class TrackerView: NSView {
+        var onChange: ((Bool) -> Void)?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds,
+                                           options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.acceptsMouseMovedEvents = true
+        }
+
+        override func mouseEntered(with event: NSEvent) { onChange?(true) }
+        override func mouseExited(with event: NSEvent) { onChange?(false) }
+
+        override func layout() {
+            super.layout()
+            updateTrackingAreas()
+        }
     }
 }
 

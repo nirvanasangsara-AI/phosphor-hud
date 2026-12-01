@@ -37,6 +37,7 @@ import Testing
         #expect(table.milestones.map(\.perWeek) == [17, 35, 72, 118])
         #expect(table.korea == nil)
         #expect(table.worldAuthors == nil)
+        #expect(table.showsPersonalPercent == false)
     }
 
     @Test func aKoreaSliceWithoutCoverageDoesNotSupplyShares() throws {
@@ -70,6 +71,13 @@ import Testing
         #expect(table.korea?.lookedUp == 4000)
         #expect(table.korea?.ready == false)
         #expect(PRRankTable.coveragePercent(table.korea?.coverage ?? 0) == 7)
+        #expect(table.showsPersonalPercent == false)
+        let marked = """
+        {"window":"7d","builtAt":"2026-12-01","bundled":false,"source":"measured","percentReady":true,"shares":[{"n":21,"topShare":0.00165}],"milestones":[{"topPercent":1,"perWeek":9}],"worldAuthors":58154}
+        """.data(using: .utf8)!
+        let shown = try #require(PRRankTable.decode(marked))
+        #expect(shown.showsPersonalPercent)
+        #expect(shown.line(publicCount: 21)?.label == .percent("0.2"))
         #expect(PRRankTable.asOf(table.builtAt) == "12/1")
         #expect(RankLoad.outcome(status: 304, body: Data(), cached: live) == .keepCached)
         #expect(RankLoad.outcome(status: nil, body: nil, cached: nil) == .bundled)
