@@ -29,7 +29,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'"
+      "csp": "default-src 'self'; connect-src 'self' https://github.com https://api.github.com https://release-assets.githubusercontent.com https://objects.githubusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
   },
   "bundle": {

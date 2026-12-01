@@ -107,6 +107,10 @@ pub struct ProviderRow {
     pub confidence: String,
     pub windows: Vec<WindowView>,
     pub detail: Option<String>,
+    #[serde(default)]
+    pub today_text: String,
+    #[serde(default)]
+    pub balance_text: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -135,6 +139,8 @@ pub struct Footer {
     pub roi: Option<f64>,
     pub note: String,
     pub dev: Option<DevStrip>,
+    #[serde(default)]
+    pub public_opened_7: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -146,6 +152,8 @@ pub struct HudModel {
     pub generated_at: f64,
     pub demo: bool,
     pub show_dev: bool,
+    #[serde(default)]
+    pub chart: Vec<crate::chart::ChartPoint>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -217,8 +225,12 @@ pub fn load_hud(opt: &HudOptions<'_>) -> HudModel {
     }
 
     let alerts = evaluate_alerts(opt, &rows, &screens);
+    for row in &mut rows {
+        fill_facts(row, &ledger, opt);
+    }
     sort_rows(&mut rows);
     let footer = footer(opt, &ledger, &screens);
+    let chart = crate::chart::build_chart(&ledger, opt.prices, opt.now, opt.tz_offset_secs);
 
     HudModel {
         rows,
@@ -227,7 +239,46 @@ pub fn load_hud(opt: &HudOptions<'_>) -> HudModel {
         generated_at: opt.now,
         demo: false,
         show_dev: opt.show_dev,
+        chart,
     }
+}
+
+fn fill_facts(row: &mut ProviderRow, ledger: &UsageLedger, opt: &HudOptions<'_>) {
+    let base = base_id(&row.id);
+    let logged = matches!(
+        base.as_str(),
+        "claude" | "codex" | "gemini" | "cline" | "roo"
+    );
+    row.today_text = if logged {
+        let s = ledger.summary(1, Some(&base), opt.prices, opt.now, opt.tz_offset_secs);
+        format!("오늘 {}", compact_tokens(s.tokens))
+    } else {
+        "오늘 확인 불가".into()
+    };
+    let balances: Vec<String> = row
+        .windows
+        .iter()
+        .filter(|w| w.kind == "balance")
+        .filter_map(|w| w.amount.clone())
+        .filter(|s| !s.is_empty())
+        .collect();
+    row.balance_text = if balances.is_empty() {
+        "잔액 확인 불가".into()
+    } else {
+        format!("잔액 {}", balances.join(" · "))
+    };
+}
+
+fn compact_tokens(n: i64) -> String {
+    let v = n.abs() as f64;
+    let (n, suffix) = if v >= 1_000_000.0 {
+        (v / 1_000_000.0, "M")
+    } else if v >= 1_000.0 {
+        (v / 1_000.0, "k")
+    } else {
+        return n.to_string();
+    };
+    format!("{n:.1}{suffix}")
 }
 
 fn base_id(id: &str) -> String {
@@ -247,6 +298,8 @@ fn blank(id: &str) -> ProviderRow {
         confidence: "unknown".into(),
         windows: Vec::new(),
         detail: None,
+        today_text: String::new(),
+        balance_text: String::new(),
     }
 }
 
@@ -1140,6 +1193,7 @@ fn footer(
         roi,
         note,
         dev,
+        public_opened_7: opt.dev_counts.and_then(|c| c.public_opened_7),
     }
 }
 
@@ -1466,9 +1520,11 @@ fn demo_model(now: f64, tz: i32) -> HudModel {
             roi: Some(18.4 / (100.0 * 7.0 / 30.0)),
             note: "Demo data. No files were read.".into(),
             dev: None,
+            public_opened_7: Some(11),
         },
         generated_at: now,
         demo: true,
         show_dev: false,
+        chart: Vec::new(),
     }
 }

@@ -50,6 +50,11 @@ pub fn github_queries(login: &str, now: f64, tz_offset_secs: i32) -> Vec<GhQuery
             q: format!("{pr} created:>={}", day(7)),
         },
         GhQuery {
+            key: "publicOpened7".into(),
+            endpoint: "search/issues".into(),
+            q: format!("{pr} is:public created:>={}", day(7)),
+        },
+        GhQuery {
             key: "opened30".into(),
             endpoint: "search/issues".into(),
             q: format!("{pr} created:>={}", day(30)),
@@ -103,6 +108,8 @@ pub struct DevCounts {
     pub commits_today: i64,
     pub commits_7: i64,
     pub commits_30: i64,
+    /// Public pull requests opened in 7 days. None until that search has answered.
+    pub public_opened_7: Option<i64>,
     pub merged_weeks: Vec<i64>,
     pub commit_weeks: Vec<i64>,
     pub fetched_at: f64,
@@ -124,6 +131,7 @@ impl DevCounts {
             commits_today: g("commitsToday"),
             commits_7,
             commits_30: g("commits30"),
+            public_opened_7: results.get("publicOpened7").copied(),
             merged_weeks: vec![merged_7, g("mergedW1"), g("mergedW2"), g("mergedW3")],
             commit_weeks: vec![commits_7, g("commitsW1"), g("commitsW2"), g("commitsW3")],
             fetched_at: at,

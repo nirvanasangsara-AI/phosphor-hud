@@ -118,7 +118,7 @@ function bar(window, color) {
   }
   const used = pct(window.usedPercent);
   const warn = window.warns || used >= 90;
-  const fill = warn ? "#f07167" : color;
+  const fill = color;
   const forecast = window.forecastText
     ? `<div class="forecast${window.warns ? " warn" : ""}">${escapeHtml(window.forecastRate ? window.forecastRate + " · " : "")}${escapeHtml(window.forecastText)}</div>`
     : "";
@@ -128,7 +128,7 @@ function bar(window, color) {
     <div class="win">
       <span class="label">${escapeHtml(window.label)}</span>
       <div class="bar"><span style="width:${used}%;background:${fill}"></span></div>
-      <span class="pct">${used}%</span>
+      <span class="pct">${used}%${warn ? " ⚠" : ""}</span>
     </div>
     ${amount}
     ${forecast}
@@ -177,6 +177,7 @@ function render(model) {
               <span class="title">${escapeHtml(row.name)}</span>
               ${plan}
             </div>
+            <div class="facts">${escapeHtml(row.todayText || "오늘 확인 불가")} · ${escapeHtml(row.balanceText || "잔액 확인 불가")}</div>
             ${windows}
             ${detail}
             ${msg}
@@ -195,7 +196,13 @@ function render(model) {
     : model.showDev
       ? `<div>GitHub CLI is not logged in, so PR counts stay blank.</div>`
       : "";
+  const chart = chartHtml(model.chart);
+  const rank = `<div class="rank-row"><select id="rank-basis" aria-label="순위 기준"><option value="world">전 세계</option><option value="korea">한국</option></select><div id="rank" class="rank">순위 확인 중…</div></div>`;
+  const update = `<button id="update" type="button">업데이트 확인 중…</button>`;
   footEl.innerHTML = `
+    ${chart}
+    ${rank}
+    ${update}
     <div>Logs ${f.days || 7}D: ${Number(f.tokens || 0).toLocaleString()} tokens${money}</div>
     ${roi}
     ${monthly}
@@ -220,6 +227,89 @@ function render(model) {
     showPhone(view);
   });
   loadPhone();
+  const basis = document.getElementById("rank-basis");
+  if (basis) basis.addEventListener("change", () => loadRank(f.publicOpened7));
+  loadRank(f.publicOpened7);
+  checkUpdate();
+}
+
+function chartHtml(points) {
+  if (!points || !points.length) return "";
+  const max = Math.max(1, ...points.map((p) => Number(p.tokens) || 0));
+  const bars = points
+    .map((p) => `<i title="${escapeHtml(p.day)}" style="height:${Math.max(2, Math.round(36 * (Number(p.tokens) || 0) / max))}px"></i>`)
+    .join("");
+  const labels = points
+    .map((p) => `<span class="${p.isToday ? "today" : ""}">${escapeHtml(p.label || "")}</span>`)
+    .join("");
+  return `<section class="chart"><div class="cbars">${bars}</div><div class="clabels">${labels}</div></section>`;
+}
+
+function newerVersion(latest, current) {
+  const parts = (s) => String(s || "").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const a = parts(latest);
+  const b = parts(current);
+  const n = Math.max(a.length, b.length);
+  for (let i = 0; i < n; i++) {
+    const x = a[i] || 0;
+    const y = b[i] || 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
+
+async function loadRank(count) {
+  const el = document.getElementById("rank");
+  if (!el) return;
+  try {
+    const res = await fetch("https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json");
+    if (!res.ok) throw new Error(String(res.status));
+    const table = await res.json();
+    const asOf = String(table.builtAt || "").replace(/^\d{4}-0?/, "").replace("-0?", "/").replace("-", "/");
+    const basis = document.getElementById("rank-basis")?.value || "world";
+    if (basis === "korea" && !table.korea?.ready) {
+      const k = table.korea || {};
+      el.innerHTML = `<span class="rank-label">한국 순위 준비 중</span> <span class="asof">순위 기준일 ${escapeHtml(asOf)} · 조회 ${k.lookedUp || 0}/${table.worldAuthors || 0}</span>`;
+      return;
+    }
+    const shares = basis === "korea" ? table.korea.shares : table.shares;
+    const line = count == null ? "개인 수치 확인 불가" : rankText(count, shares);
+    el.innerHTML = `<span class="rank-label">${escapeHtml(line)}</span> <span class="asof">순위 기준일 ${escapeHtml(asOf)}</span>`;
+  } catch {
+    el.textContent = "순위 확인 불가";
+  }
+}
+
+function rankText(count, shares) {
+  if (!count) return "공개 PR 없음";
+  const row = (shares || []).find((s) => s.n === count);
+  if (!row) return `공개 ${count} · 표 밖`;
+  const pct = row.topShare * 100;
+  const text = pct >= 10 ? String(Math.round(pct)) : (Math.round(pct * 10) / 10).toFixed(1);
+  return `개인 상위 ${text}%`;
+}
+
+async function checkUpdate() {
+  const el = document.getElementById("update");
+  if (!el) return;
+  try {
+    const current = await invoke("app_version");
+    const res = await fetch("https://api.github.com/repos/nirvanasangsara-AI/phosphor-hud/releases/latest", {
+      headers: { Accept: "application/vnd.github+json", "User-Agent": "Phosphor" },
+    });
+    if (!res.ok) throw new Error(String(res.status));
+    const body = await res.json();
+    const latest = String(body.tag_name || "").replace(/^v/i, "");
+    if (newerVersion(latest, current)) {
+      el.textContent = `${latest} 사용 가능`;
+      el.onclick = () => invoke("open_url", { url: body.html_url });
+    } else {
+      el.textContent = "최신 버전입니다";
+      el.onclick = null;
+    }
+  } catch {
+    el.textContent = "업데이트 확인 불가";
+  }
 }
 
 function showPhone(view) {

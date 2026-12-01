@@ -63,6 +63,34 @@ object SnapshotStore {
         refresh(context)
     }
 
+    fun updateStatus(context: Context): String {
+        return try {
+            val conn = (URL("https://api.github.com/repos/nirvanasangsara-AI/phosphor-hud/releases/latest").openConnection() as HttpURLConnection)
+            conn.setRequestProperty("User-Agent", "Phosphor")
+            conn.setRequestProperty("Accept", "application/vnd.github+json")
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            val text = conn.inputStream.bufferedReader().readText()
+            val tag = JSONObject(text).optString("tag_name").removePrefix("v")
+            if (newer(tag, BuildConfig.VERSION_NAME)) context.getString(R.string.update_available, tag)
+            else context.getString(R.string.update_current)
+        } catch (_: Exception) {
+            context.getString(R.string.update_failed)
+        }
+    }
+
+    private fun newer(latest: String, current: String): Boolean {
+        val a = latest.split(".").map { it.toIntOrNull() ?: 0 }
+        val b = current.split(".").map { it.toIntOrNull() ?: 0 }
+        val n = maxOf(a.size, b.size)
+        for (i in 0 until n) {
+            val x = a.getOrElse(i) { 0 }
+            val y = b.getOrElse(i) { 0 }
+            if (x != y) return x > y
+        }
+        return false
+    }
+
     fun refresh(context: Context) {
         if (demo(context)) {
             setDemo(context, true)

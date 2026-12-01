@@ -30,9 +30,24 @@ android {
         versionName = phosphorVersion
     }
 
+    val keystore = rootProject.file("phosphor-release.jks")
+    if (keystore.exists()) {
+        signingConfigs {
+            create("release") {
+                storeFile = keystore
+                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "phosphor-ci"
+                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "phosphor"
+                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "phosphor-ci"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (keystore.exists()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
