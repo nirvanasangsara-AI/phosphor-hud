@@ -69,8 +69,9 @@ struct DevStatsView: View {
                 PlacementBadge(label: e.placement.label, elite: e.placement.tier == "Elite", theme: theme)
                     .help(PRBenchmark.source + " " + T.t("dev.teamMark"))
             }
-            if prefs.rankBasis == "korea", let korea = dev.rankTable?.korea, !korea.ready {
-                Text(theme.name(T.t("dev.rankKoreaPending", "\(korea.authors)", "\(korea.lookedUp)", "\(dev.rankTable?.worldAuthors ?? 0)")))
+            if prefs.rankBasis == "korea", dev.rankTable?.korea?.ready != true {
+                let korea = dev.rankTable?.korea
+                Text(theme.name(T.t("dev.rankKoreaPending", "\(korea?.authors ?? 0)", "\(korea?.lookedUp ?? 0)", "\(dev.rankTable?.worldAuthors ?? 0)")))
                     .font(theme.font(11))
                     .foregroundStyle(theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
