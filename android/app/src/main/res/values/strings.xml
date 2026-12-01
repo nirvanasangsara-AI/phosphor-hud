@@ -30,7 +30,9 @@
     <string name="today_unknown">Today unavailable</string>
     <string name="balance_unknown">Balance unavailable</string>
     <string name="chart_unavailable">14-day chart unavailable on this phone. Usage logs stay on the computer.</string>
-    <string name="rank_unavailable">Personal rank unavailable on this phone. Korea rank waits until the weekly table is ready.</string>
+    <string name="rank_unavailable">Personal rank unavailable on this phone.</string>
+    <string name="rank_world">Worldwide</string>
+    <string name="rank_korea">Korea</string>
     <string name="update_checking">Checking for updates…</string>
     <string name="update_current">Up to date</string>
     <string name="update_available">%1$s available</string>

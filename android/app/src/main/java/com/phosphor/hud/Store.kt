@@ -63,6 +63,31 @@ object SnapshotStore {
         refresh(context)
     }
 
+    fun rankLine(korea: Boolean): String {
+        return try {
+            val conn = (URL("https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json").openConnection() as HttpURLConnection)
+            conn.instanceFollowRedirects = true
+            conn.setRequestProperty("User-Agent", "Phosphor")
+            conn.connectTimeout = 8000
+            conn.readTimeout = 8000
+            val text = conn.inputStream.bufferedReader().readText()
+            val root = JSONObject(text)
+            val built = root.optString("builtAt")
+            val asOf = built.split("-").let { p ->
+                if (p.size == 3) "${p[1].trimStart('0')}/${p[2].trimStart('0')}" else built
+            }
+            val slice = root.optJSONObject("korea")
+            val ready = slice?.optBoolean("ready") == true
+            if (korea && !ready) {
+                "한국 순위 준비 중 · 순위 기준일 $asOf · 조회 ${slice?.optInt("lookedUp") ?: 0}/${root.optInt("worldAuthors")}"
+            } else {
+                "개인 수치 확인 불가 · 순위 기준일 $asOf"
+            }
+        } catch (_: Exception) {
+            "순위 확인 불가"
+        }
+    }
+
     fun updateStatus(context: Context): String {
         return try {
             val conn = (URL("https://api.github.com/repos/nirvanasangsara-AI/phosphor-hud/releases/latest").openConnection() as HttpURLConnection)

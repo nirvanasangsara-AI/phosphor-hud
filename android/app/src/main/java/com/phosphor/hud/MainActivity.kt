@@ -196,7 +196,16 @@ private fun HudScreen(onScan: () -> Unit, onLocale: () -> Unit) {
                     Spacer(Modifier.height(8.dp))
                 }
                 Text(context.getString(R.string.chart_unavailable), color = Color(0xFFA8A29A))
-                Text(context.getString(R.string.rank_unavailable), color = Color(0xFFC8F59A))
+                var korea by remember { mutableStateOf(false) }
+                var rank by remember { mutableStateOf(context.getString(R.string.rank_unavailable)) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = { korea = false }) { Text(context.getString(R.string.rank_world)) }
+                    Button(onClick = { korea = true }) { Text(context.getString(R.string.rank_korea)) }
+                }
+                LaunchedEffect(korea) {
+                    rank = withContext(Dispatchers.IO) { SnapshotStore.rankLine(korea) }
+                }
+                Text(rank, color = Color(0xFFC8F59A))
                 var update by remember { mutableStateOf(context.getString(R.string.update_checking)) }
                 LaunchedEffect(Unit) {
                     update = withContext(Dispatchers.IO) { SnapshotStore.updateStatus(context) }
