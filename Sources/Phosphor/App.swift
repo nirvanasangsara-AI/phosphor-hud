@@ -844,6 +844,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
+        let devinSaved = ProviderRegistry.shared.detected["devin"] != nil
+        menu.addItem(item(devinSaved ? T.t("menu.devinKeySaved") : T.t("menu.devinKey"), #selector(editDevinKey)))
         menu.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
         menu.addItem(.separator())
 
@@ -1258,6 +1260,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if prefs.showResetTicker { store.resetNews.refreshIfDue(force: true) }
     }
     @objc private func toggleRumors() { prefs.includeRumors.toggle() }
+    @objc private func editDevinKey() {
+        guard let spec = ProviderCatalog.spec("devin") else { return }
+        let alert = NSAlert()
+        alert.messageText = T.t("menu.devinKeyTitle")
+        alert.informativeText = T.t("menu.devinKeyHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !secret.isEmpty else { return }
+        Task { @MainActor in
+            try? await APIKeys.store(spec, secret: secret)
+            await ProviderRegistry.shared.rescan()
+            store.refresh()
+        }
+    }
+
     @objc private func editResetFeedURL() {
         let alert = NSAlert()
         alert.messageText = T.t("menu.resetFeedTitle")

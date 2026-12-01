@@ -1,3 +1,9 @@
+Phosphor 0.4.11
+
+Test build. Devin is a row when you paste an API key in the menu. The key stays in the Keychain and is not shown. Sessions come from the Devin API. ACU totals appear when the session list includes them. The plan limit, the remaining allowance, and the billing reset stay unavailable when the API does not return them. No email, organization id, or key text is drawn.
+
+The public latest release stays 0.4.10, so Update in 0.4.10 says up to date.
+
 Phosphor 0.4.10
 
 Pinned day-card notes register again after every redraw, so the date, total, and Claude rows show a tooltip. A tucked strip opens when the pointer is on it, or when it is clicked. Moving or resizing that strip off the screen edge drops the dock on that notification and keeps the new width. Quit returns without waiting on a ledger read.
@@ -8,7 +14,7 @@ A pinned day card shows a note on the date, on each service, and on the total. T
 
 Auto-collapse measures distance to the display edge, not the Dock-inset visible frame. Within 8 points it tucks into that edge. Farther away it folds to one line where it stands. Hover hits are written to hover.log. A user-sized panel uses its saved width.
 
-Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
+The public release is 0.4.10.
 
 The personal percent is shown when rank.json records at least 160 of 168 hourly GH Archive files. Below that, Korean mode says 주간 자료 수집 중. The percent is the empirical share in those files, with each opened pull request counted once.
 

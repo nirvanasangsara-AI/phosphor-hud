@@ -74,7 +74,19 @@ struct RootView: View {
     }
 
     /// "Logs 7D: 182M tokens · ≈$412 API-equivalent" for tools whose session logs Phosphor reads.
+    /// Devin's numbers are on its row. The token chart does not mix ACU into those bars.
+    private var devinLegend: [String] {
+        store.snapshots.contains { $0.id == "devin" } ? ["devin"] : []
+    }
+
     private func loggedLine(_ id: String) -> String? {
+        if id == "devin", let snap = store.snapshots.first(where: { $0.id == "devin" }) {
+            let text = snap.windows.map { window in
+                "\(window.label) \(window.amountText ?? window.detail ?? "")"
+            }.joined(separator: "\n")
+            if DevinUsage.containsAccountIdentifier(text) { return T.t("devin.acuUnavailable") }
+            return text
+        }
         let waiting = id == "claude" ? store.claudeWaiting : nil
         guard ["claude", "codex"].contains(id), let w = store.logs.snapshot.week[id], w.tokens > 0 else { return waiting }
         if !store.logs.pricesReady && w.cost == 0 {
@@ -132,7 +144,7 @@ struct RootView: View {
             } else if theme.layout == .raid {
                 RaidGrid(items: items, theme: theme, compact: prefs.compact, now: now, revivedAt: store.revivedAt)
                 if !prefs.compact, let line = store.log.last { CombatLog(line: line, theme: theme) }
-                if prefs.showChart { UsageChartView(logs: store.logs, theme: theme) }
+                if prefs.showChart { UsageChartView(logs: store.logs, theme: theme, extraLegend: devinLegend) }
             } else {
                 let labelWidth = ProviderRow.labelWidth(items.flatMap(\.windows), theme: theme)
                 let segments = HUDSegment.build(items)
@@ -152,7 +164,7 @@ struct RootView: View {
                             .reorderable(f.key, scope: scope, store: store, theme: theme)
                     }
                 }
-                if prefs.showChart { UsageChartView(logs: store.logs, theme: theme) }
+                if prefs.showChart { UsageChartView(logs: store.logs, theme: theme, extraLegend: devinLegend) }
             }
             PanelIdentity(theme: theme)
         }

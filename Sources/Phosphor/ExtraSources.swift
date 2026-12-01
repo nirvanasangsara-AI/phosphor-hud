@@ -12,6 +12,7 @@ enum ExtraSources {
         case "openai-api": return OpenAICostSource(spec: spec)
         case "anthropic-api": return AnthropicCostSource(spec: spec)
         case "gemini-api": return GeminiAPISource(spec: spec)
+        case "devin": return DevinSource(spec: spec)
         case "vertex": return VertexSource(spec: spec)
         default:
             if spec.sources.contains(.localLogs) { return LogUsageSource(spec: spec, evidence: evidence, logs: logs) }
@@ -228,6 +229,126 @@ struct AnthropicCostSource: UsageSource {
             } while page != nil && pages < 5
             return ([.meter("MONTH", used: cents / 100, unit: "usd")], "API · this month")
         }
+    }
+}
+
+/// Devin (Cognition). A pasted API key lists sessions. ACU totals are included only when the
+/// session payload has `acus_consumed`. Plan limit, remaining, and the billing reset are not
+/// in the session list, so those stay unavailable unless a limits payload actually returns a number.
+struct DevinSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        await single(ExtraSources.info(spec)) {
+            guard let key = await APIKeys.key(spec) else { throw ProviderError.notConfigured(APIKeys.howTo(spec)) }
+            let reading = try await DevinClient.load(token: key)
+            return (DevinWindows.make(reading), "Devin")
+        }
+    }
+}
+
+enum DevinWindows {
+    static func make(_ reading: DevinUsage.Reading) -> [UsageWindow] {
+        var windows: [UsageWindow] = []
+        windows.append(acu("TODAY", reading.acuToday))
+        windows.append(acu("14D", reading.acu14Days))
+        windows.append(.meter("SESS", used: Double(reading.sessionsToday), unit: "sessions"))
+        windows.append(.meter("14S", used: Double(reading.sessions14Days), unit: "sessions"))
+        if let limit = reading.planLimit {
+            windows.append(.meter("PLAN", used: limit, unit: "acu"))
+        } else {
+            windows.append(notice("PLAN", "l10n:devin.limitUnavailable"))
+        }
+        if let left = reading.planRemaining {
+            windows.append(.meter("LEFT", used: left, unit: "acu"))
+        } else {
+            windows.append(notice("LEFT", "l10n:devin.remainingUnavailable"))
+        }
+        windows.append(notice("RESET", "l10n:devin.resetUnavailable"))
+        return windows
+    }
+
+    private static func acu(_ label: String, _ value: Double?) -> UsageWindow {
+        guard let value else { return notice(label, "l10n:devin.acuUnavailable") }
+        var window = UsageWindow.meter(label, used: value, unit: "acu")
+        window.detail = T.t("devin.acuDetail")
+        return window
+    }
+
+    private static func notice(_ label: String, _ key: String) -> UsageWindow {
+        var window = UsageWindow.meter(label, used: 0, unit: "acu")
+        window.notice = key
+        return window
+    }
+}
+
+enum DevinClient {
+    static func load(token: String, now: Date = Date()) async throws -> DevinUsage.Reading {
+        let (selfCode, selfObj) = try await get(URL(string: "https://api.devin.ai/v3/self")!, token: token)
+        if selfCode == 200, let org = DevinUsage.sessionsOrgID(selfObj) {
+            if let sessions = try await v3Sessions(org: org, token: token) {
+                var limit: Double?
+                let limits = URL(string: "https://api.devin.ai/v3/enterprise/consumption/acu-limits/devin")!
+                let (limitCode, limitObj) = try await get(limits, token: token)
+                if limitCode == 200 { limit = DevinUsage.planLimit(from: limitObj) }
+                return DevinUsage.reading(sessions: sessions, now: now, reportsACU: true, planLimit: limit)
+            }
+        }
+        if let sessions = try await v1Sessions(token: token) {
+            return DevinUsage.reading(sessions: sessions, now: now, reportsACU: false)
+        }
+        throw ProviderError.expired("Devin rejected the key")
+    }
+
+    private static func v3Sessions(org: String, token: String) async throws -> [[String: Any]]? {
+        var all: [[String: Any]] = []
+        var after: String?
+        for _ in 0..<5 {
+            var parts = URLComponents()
+            parts.scheme = "https"
+            parts.host = "api.devin.ai"
+            parts.path = "/v3/organizations/\(org)/sessions"
+            var query = [URLQueryItem(name: "first", value: "100")]
+            if let after { query.append(URLQueryItem(name: "after", value: after)) }
+            parts.queryItems = query
+            guard let url = parts.url else { return nil }
+            let (code, obj) = try await get(url, token: token)
+            if code == 401 || code == 403 { return nil }
+            if code != 200 { throw ProviderError.http(code) }
+            all += DevinUsage.sessionItems(obj)
+            guard DevinUsage.hasNextPage(obj), let cursor = DevinUsage.endCursor(obj), !cursor.isEmpty else { break }
+            after = cursor
+        }
+        return all
+    }
+
+    private static func v1Sessions(token: String) async throws -> [[String: Any]]? {
+        var all: [[String: Any]] = []
+        var offset = 0
+        for _ in 0..<5 {
+            var parts = URLComponents(string: "https://api.devin.ai/v1/sessions")!
+            parts.queryItems = [URLQueryItem(name: "limit", value: "100"),
+                                URLQueryItem(name: "offset", value: String(offset))]
+            guard let url = parts.url else { return nil }
+            let (code, obj) = try await get(url, token: token)
+            if code == 401 || code == 403 { return nil }
+            if code != 200 { throw ProviderError.http(code) }
+            let page = DevinUsage.sessionItems(obj)
+            all += page
+            if page.count < 100 { break }
+            offset += page.count
+        }
+        return all
+    }
+
+    private static func get(_ url: URL, token: String) async throws -> (Int, [String: Any]) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let object = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (code, object)
     }
 }
 

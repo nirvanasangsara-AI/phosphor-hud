@@ -8,6 +8,7 @@ struct UsageChartView: View {
     @ObservedObject var logs: UsageLogs
     @ObservedObject var prefs = Prefs.shared
     let theme: Theme
+    var extraLegend: [String] = []
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
     @State private var hoverSource: String?
@@ -297,6 +298,13 @@ struct UsageChartView: View {
                     HStack(spacing: 3) {
                         Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
                         Text(theme.name(ProviderInfo.lookup(id).name)).font(theme.font(8)).foregroundStyle(theme.dim)
+                    }
+                }
+                ForEach(extraLegend, id: \.self) { id in
+                    HStack(spacing: 3) {
+                        Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
+                        Text(theme.name(ProviderInfo.lookup(id).name + " " + T.t("devin.legend")))
+                            .font(theme.font(8)).foregroundStyle(theme.dim)
                     }
                 }
             }

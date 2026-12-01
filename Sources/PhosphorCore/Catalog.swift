@@ -194,6 +194,9 @@ public enum ProviderCatalog {
               detect: .init(paths: extensionDirs("rooveterinaryinc.roo-cline"))),
 
         // API keys you give Phosphor
+        .init(id: "devin", name: "Devin", monogram: "Dv", colorHex: "#22D3EE", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://app.devin.ai/settings", apiKeyEnv: "DEVIN_API_KEY"),
         .init(id: "openrouter", name: "OpenRouter", monogram: "OR", colorHex: "#94A3B8", category: .api,
               sources: [.apiKey], detect: .init(), apiKeyEnv: "OPENROUTER_API_KEY"),
         .init(id: "openai-api", name: "OpenAI API", monogram: "OA", colorHex: "#74AA9C", category: .api,

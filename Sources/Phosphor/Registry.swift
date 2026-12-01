@@ -95,4 +95,14 @@ enum APIKeys {
     static func howTo(_ spec: ProviderSpec) -> String {
         "Set \(spec.apiKeyEnv.map { "$\($0) or " } ?? "")Keychain item “\(spec.keychainService)”"
     }
+
+    /// Replaces Phosphor's own Keychain item. The secret is not written to a log.
+    static func store(_ spec: ProviderSpec, secret: String) async throws {
+        let service = spec.keychainService
+        _ = try? await Shell.run("/usr/bin/security",
+                                 ["delete-generic-password", "-s", service, "-a", "phosphor"], timeout: 5)
+        _ = try await Shell.run("/usr/bin/security",
+                                ["add-generic-password", "-s", service, "-a", "phosphor", "-w", secret, "-U"],
+                                timeout: 5)
+    }
 }
