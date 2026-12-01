@@ -121,12 +121,14 @@ final class HUDPanel: NSPanel {
         let grab = NSEvent.mouseLocation
         let origin0 = frame.origin
         let offset = NSPoint(x: grab.x - origin0.x, y: grab.y - origin0.y)
+        var dragged = false
         while true {
             guard let ev = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
                                            until: .distantFuture, inMode: .eventTracking, dequeue: true)
             else { break }
             if ev.type == .leftMouseUp { break }
             let loc = NSEvent.mouseLocation
+            if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: loc.x, toY: loc.y) { dragged = true }
             var next = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
                                 width: frame.width, height: frame.height)
             let bypass = ev.modifierFlags.contains(.option)
@@ -140,7 +142,7 @@ final class HUDPanel: NSPanel {
             setFrameOrigin(NSPoint(x: next.x, y: next.y))
             invalidateShadow()
         }
-        onDragEnd?()
+        if dragged { onDragEnd?() }
     }
 
     // MARK: Edge / corner resize

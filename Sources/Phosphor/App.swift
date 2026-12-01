@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 placeTopRight()
             }
             panel.setFrameAutosaveName("PhosphorHUD")
+            clampRestoredFrame()
         }
         applyPrefs()
         panel.orderFrontRegardless()
@@ -204,6 +205,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }.store(in: &bag)
 
         store.start()
+        AppUpdateCenter.shared.check()
         if prefs.phoneSync { _ = PhoneSyncService.shared.start() }
         startThemeCycle()
         if !demo && !staged && !UserDefaults.standard.bool(forKey: "logoPromptAnswered") {
@@ -272,6 +274,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: Window
+
+    /// A saved frame that fills the screen is shortened so a later click is not treated as an edge dock.
+    private func clampRestoredFrame() {
+        guard let vis = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else { return }
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let fitted = EdgeDock.restoredFrame(frame, on: screen)
+        guard fitted != frame else { return }
+        panel.setFrame(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height), display: false)
+        if prefs.hudUserSized {
+            prefs.hudWidth = fitted.width
+            prefs.hudHeight = fitted.height
+        }
+    }
 
     private func placeTopRight() {
         guard let screen = NSScreen.main?.visibleFrame else { return }
@@ -534,6 +550,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        AppUpdateCenter.shared.checkIfStale()
         menu.removeAllItems()
 
         if let pt = panel.lastRightClick, let key = panel.providerKey(at: pt), !key.hasPrefix("group:") {
@@ -551,6 +568,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
+        menu.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
         menu.addItem(.separator())
 
         let registry = ThemeRegistry.shared
@@ -719,6 +737,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let devStats = item(T.t("menu.devStats"), #selector(toggleDevStats))
         devStats.state = prefs.showDevStats ? .on : .off
         menu.addItem(devStats)
+        let privatePRs = item(T.t("menu.privatePRs"), #selector(togglePrivatePRs))
+        privatePRs.state = prefs.includePrivatePRs ? .on : .off
+        menu.addItem(privatePRs)
         menu.addItem(githubAccountItem())
         menu.addItem(item(T.t("menu.repoRoots"), #selector(pickRepoRoots)))
         if !prefs.localRepoRoots.isEmpty {
@@ -827,6 +848,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if panel.isVisible { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
     }
     @objc private func refreshNow() { store.refresh(); store.refreshAccounts() }
+    @objc private func checkForUpdate() { AppUpdateCenter.shared.activate() }
+    @objc private func togglePrivatePRs() { prefs.includePrivatePRs.toggle() }
     @objc private func connectProvider(_ sender: NSMenuItem) {
         if let id = sender.representedObject as? String { store.connect(id) }
     }

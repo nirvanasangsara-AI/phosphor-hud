@@ -94,6 +94,49 @@ public struct UsageLedger: Codable, Sendable {
         return s
     }
 
+    public struct DayModelUse: Equatable, Sendable {
+        public var model: String
+        public var usage: TokenUsage
+        /// Nil when the price table has no row for this model. That is not a zero cost.
+        public var cost: Double?
+        public init(model: String, usage: TokenUsage, cost: Double?) {
+            self.model = model
+            self.usage = usage
+            self.cost = cost
+        }
+    }
+
+    public struct DayServiceUse: Equatable, Sendable {
+        public var source: String
+        public var models: [DayModelUse]
+        public var tokens: Int
+        public var cost: Double
+        public init(source: String, models: [DayModelUse], tokens: Int, cost: Double) {
+            self.source = source
+            self.models = models
+            self.tokens = tokens
+            self.cost = cost
+        }
+    }
+
+    /// One service, then its models, for a single local day. The ledger has no session ids and no clock times.
+    public func services(on day: String, prices: PriceTable) -> [DayServiceUse] {
+        guard let rows = days[day] else { return [] }
+        var bySource: [String: [DayModelUse]] = [:]
+        for (key, usage) in rows {
+            let parts = key.split(separator: "|", maxSplits: 1).map(String.init)
+            let source = parts.first ?? key
+            let model = parts.count > 1 ? parts[1] : "unknown"
+            bySource[source, default: []].append(DayModelUse(model: model, usage: usage, cost: prices.cost(usage, model: model)))
+        }
+        return bySource.keys.sorted().map { source in
+            let models = (bySource[source] ?? []).sorted { $0.usage.total > $1.usage.total }
+            let tokens = models.reduce(0) { $0 + $1.usage.total }
+            let cost = models.reduce(0.0) { $0 + ($1.cost ?? 0) }
+            return DayServiceUse(source: source, models: models, tokens: tokens, cost: cost)
+        }
+    }
+
     public func modelBreakdown(lastDays n: Int, source: String, now: Date = Date(), tz: TimeZone = .current) -> [(model: String, usage: TokenUsage)] {
         let cutoff = DayKey.of(now.addingTimeInterval(-Double(n - 1) * 86_400), in: tz)
         var acc: [String: TokenUsage] = [:]

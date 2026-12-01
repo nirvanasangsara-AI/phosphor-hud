@@ -1,0 +1,38 @@
+# Publishes the measured rank table to a stable GitHub release asset.
+# It does not fit a new spline and does not change builtAt. A new measurement
+# is a commit to workers/pr-rank/snapshot/rank.json; this job then uploads that file.
+name: pr-rank
+
+on:
+  schedule:
+    - cron: "15 0 * * 1"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - workers/pr-rank/snapshot/rank.json
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the measured table
+        run: node workers/pr-rank/src/check-rank.mjs
+
+      - name: Publish rank.json on the rank-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="Measured public-PR table. The date inside the file is when it was measured. This job does not invent shares."
+          if ! gh release view rank-data >/dev/null 2>&1; then
+            gh release create rank-data --title "PR rank table" --notes "$notes" workers/pr-rank/snapshot/rank.json
+          else
+            gh release upload rank-data workers/pr-rank/snapshot/rank.json --clobber
+          fi
+          gh release view rank-data --json assets --jq '.assets[].name'

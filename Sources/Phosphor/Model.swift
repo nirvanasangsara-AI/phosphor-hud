@@ -377,8 +377,10 @@ final class Prefs: ObservableObject {
     @Published var includeRumors: Bool { didSet { d.set(includeRumors, forKey: "includeRumors") } }
     /// Worker `/feed.json`. Empty uses the public status RSS feeds.
     @Published var resetFeedURL: String { didSet { d.set(resetFeedURL, forKey: "resetFeedURL") } }
-    /// Worker `/rank.json`. Empty uses the dated snapshot shipped with the app.
+    /// Rank table URL. Empty fetches the weekly file on the `rank-data` GitHub release.
     @Published var prRankURL: String { didSet { d.set(prRankURL, forKey: "prRankURL") } }
+    /// When on, the personal rank adds private pull requests counted by `gh` on this Mac. Default off.
+    @Published var includePrivatePRs: Bool { didSet { d.set(includePrivatePRs, forKey: "includePrivatePRs") } }
     /// `pace` or `usage`. Pace is the default: filling the quota just before reset is the goal.
     @Published var iconColorMode: String { didSet { d.set(iconColorMode, forKey: "iconColorMode") } }
     /// Fold mode, the mode the pin button restores, and whether a double-click HUD is open.
@@ -415,6 +417,7 @@ final class Prefs: ObservableObject {
         includeRumors = d.object(forKey: "includeRumors") as? Bool ?? true
         resetFeedURL = d.string(forKey: "resetFeedURL") ?? ""
         prRankURL = d.string(forKey: "prRankURL") ?? ""
+        includePrivatePRs = d.bool(forKey: "includePrivatePRs")
         iconColorMode = d.string(forKey: "iconColorMode") ?? IconColor.Mode.pace.rawValue
         collapse = CollapseState.restored(mode: d.string(forKey: "collapseMode"),
                                           remembered: d.string(forKey: "collapseRemembered"),

@@ -6,6 +6,9 @@ import Testing
     @Test func elevenIsFifteenPercentAndTwentyIsEightPointFive() {
         let table = PRRankTable.bundled
         #expect(table.builtAt == "2026-11-28")
+        #expect(PRRankTable.asOf(table.builtAt) == "11/28")
+        #expect(PRRankTable.fetchURL(pref: "  ") == PRRankTable.publishedURL)
+        #expect(PRRankTable.publishedURL == "https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json")
         #expect(table.period == "2026-11-21..27 UTC")
         let eleven = table.line(publicCount: 11)!
         #expect(eleven.label == .percent("15"))

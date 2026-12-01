@@ -1,4 +1,5 @@
 import Foundation
+import SystemConfiguration
 
 /// One Mac's usage days, small enough to drop in iCloud Drive. Scanner offsets stay on that Mac.
 public struct HostLedger: Codable, Equatable, Sendable {
@@ -54,6 +55,20 @@ public enum HostLedgers {
         return s.isEmpty ? "Mac" : s
     }
 
+    /// The name a person gave the Mac. The installation id stays the file key and is not shown.
+    public static func computerName(localized: String?, hostName: String) -> String {
+        if let localized = localized?.trimmingCharacters(in: .whitespacesAndNewlines), !localized.isEmpty {
+            return localized
+        }
+        return displayName(hostName)
+    }
+
+    /// Sharing name from System Configuration, then the Bonjour host name without `.local`.
+    public static func localComputerName() -> String {
+        let localized = SCDynamicStoreCopyComputerName(nil, nil) as String?
+        return computerName(localized: localized, hostName: ProcessInfo.processInfo.hostName)
+    }
+
     /// iCloud Drive when that folder exists, otherwise Application Support. No login, no server.
     public static func directory(home: URL, support: URL, cloudExists: Bool) -> URL {
         if cloudExists {
@@ -105,6 +120,7 @@ public enum HostLedgers {
     /// This Mac's live days, plus one ledger per other host. Same host twice keeps the newer `updatedAt`.
     /// A file older than `staleAfter`, or with an empty host, is ignored.
     public static func kept(localDays: [String: [String: TokenUsage]], localHost rawHost: String,
+                            localName: String? = nil,
                             peers: [HostLedger], now: Date, staleAfter: TimeInterval = staleAfter) -> [HostLedger] {
         let mine = hostID(rawHost)
         var best: [String: HostLedger] = [:]
@@ -117,15 +133,26 @@ public enum HostLedgers {
             copy.host = id
             best[id] = copy
         }
-        var out = [HostLedger(host: mine, name: displayName(rawHost), updatedAt: now, days: localDays)]
+        let shown = resolvedName(localName, fallbackHost: rawHost)
+        var out = [HostLedger(host: mine, name: shown, updatedAt: now, days: localDays)]
         out += best.values.sorted { $0.host < $1.host }
         return out
     }
 
+    /// A non-empty computer name wins. Otherwise the host string is only a fallback label.
+    static func resolvedName(_ localName: String?, fallbackHost: String) -> String {
+        if let localName {
+            let trimmed = localName.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty { return trimmed }
+        }
+        return displayName(fallbackHost)
+    }
+
     public static func combine(localDays: [String: [String: TokenUsage]], localHost: String,
+                               localName: String? = nil,
                                peers: [HostLedger], now: Date, staleAfter: TimeInterval = staleAfter) -> [String: [String: TokenUsage]] {
         var days: [String: [String: TokenUsage]] = [:]
-        for host in kept(localDays: localDays, localHost: localHost, peers: peers, now: now, staleAfter: staleAfter) {
+        for host in kept(localDays: localDays, localHost: localHost, localName: localName, peers: peers, now: now, staleAfter: staleAfter) {
             for (day, rows) in host.days {
                 for (key, usage) in rows {
                     days[day, default: [:]][key, default: TokenUsage()] += usage
@@ -146,9 +173,10 @@ public enum HostLedgers {
         }
     }
 
-    public static func shares(local: UsageLedger, localHost: String, peers: [HostLedger], dayKeys: Set<String>,
+    public static func shares(local: UsageLedger, localHost: String, localName: String? = nil,
+                              peers: [HostLedger], dayKeys: Set<String>,
                               prices: PriceTable, now: Date) -> [HostShare] {
-        kept(localDays: local.days, localHost: localHost, peers: peers, now: now).compactMap { host in
+        kept(localDays: local.days, localHost: localHost, localName: localName, peers: peers, now: now).compactMap { host in
             var ledger = UsageLedger()
             ledger.days = host.days
             let rows = ledger.dailyTotals(prices: prices).filter { dayKeys.contains($0.day) }

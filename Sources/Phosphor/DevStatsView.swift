@@ -6,6 +6,7 @@ import PhosphorCore
 struct DevStatsView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var dev: DevStatsService
+    @ObservedObject private var prefs = Prefs.shared
     let theme: Theme
     @StateObject private var hover = HoverState()
 
@@ -72,7 +73,7 @@ struct DevStatsView: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(theme.name(rankTitle(hit)))
                         .font(theme.font(15, .semibold))
-                        .foregroundStyle(theme.fg)
+                        .foregroundStyle(rankColor)
                         .lineLimit(1)
                     if let percent = hit.nextPercent, let perWeek = hit.nextPerWeek, let more = hit.more {
                         Text(theme.name(T.t("dev.rankNext", "\(percent)", "\(perWeek)", "\(more)")))
@@ -81,11 +82,11 @@ struct DevStatsView: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 4)
-                    Text(hit.builtAt)
+                    Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(hit.builtAt))))
                         .font(theme.font(9))
                         .foregroundStyle(theme.dim)
                 }
-                .help(dev.rankTable?.source ?? "")
+                .help(rankHelp)
             }
             HStack(spacing: 6) {
                 Text("@\(c.login)").foregroundStyle(theme.dim)
@@ -109,18 +110,42 @@ struct DevStatsView: View {
         }
     }
 
-    /// Rank of public pull requests only. Nil hides the line.
+    /// Public count, or public plus private when that menu item is on. Nil hides the line.
     private func rankHit(_ counts: DevCounts) -> PRRankTable.Line? {
-        guard let table = dev.rankTable, let opened = counts.publicOpened7 else { return nil }
-        return table.line(publicCount: opened)
+        guard let table = dev.rankTable, let input = counts.rankCount(includePrivate: prefs.includePrivatePRs) else { return nil }
+        return table.line(publicCount: input.count)
     }
 
     private func rankTitle(_ line: PRRankTable.Line) -> String {
+        let base: String
         switch line.label {
-        case .percent(let text): return T.t("dev.rank", text)
-        case .aroundOne: return T.t("dev.rankAround")
-        case .withinOne: return T.t("dev.rankWithin")
+        case .percent(let text): base = T.t("dev.rank", text)
+        case .aroundOne: base = T.t("dev.rankAround")
+        case .withinOne: base = T.t("dev.rankWithin")
         }
+        guard prefs.includePrivatePRs, let counts = dev.counts,
+              let input = counts.rankCount(includePrivate: true) else { return base }
+        if input.privateIncluded { return T.t("dev.rankPrivate", base) }
+        if input.privateMissing { return T.t("dev.rankPrivateUnknown", base) }
+        return base
+    }
+
+    private var rankHelp: String {
+        let period = dev.rankTable?.period ?? dev.rankTable?.builtAt ?? ""
+        let base = T.t("dev.rankHelp", period)
+        let source = dev.rankTable?.source ?? ""
+        if prefs.includePrivatePRs { return base + " " + T.t("dev.rankPrivateHelp") + " " + source }
+        return base + " " + source
+    }
+
+    /// Pastel lime on a dark panel. A deeper lime when the theme's ink is dark.
+    private var rankColor: Color {
+        let ns = NSColor(theme.fg).usingColorSpace(.sRGB)
+        let light = RankAccent.foregroundIsLight(r: ns?.redComponent ?? 1,
+                                                 g: ns?.greenComponent ?? 1,
+                                                 b: ns?.blueComponent ?? 1)
+        let c = RankAccent.components(foregroundIsLight: light)
+        return Color(red: c.r, green: c.g, blue: c.b)
     }
 }
 

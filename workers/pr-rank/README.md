@@ -10,7 +10,7 @@ Display rules live in the app, not in this file: a whole number at 10% or more, 
 
 It draws about 1% of the hours in the last seven days at random from `https://data.gharchive.org/`, keeps `PullRequestEvent` `opened` rows, and drops bot logins. If the `GITHUB_TOKEN` secret is set, it asks GitHub search for the exact public pull-request count of up to 40 of those authors. That sample is stored as `sample.json`.
 
-The cron does not fit a new spline and does not overwrite `rank.json`. A new table is the same offline fit: a log-pmf spline under thinning `p=0.0104` on archive counts plus exact search counts. When that file exists, upload it and the app will prefer it over the shipped snapshot.
+The cron does not fit a new spline and does not overwrite `rank.json`. A new table is the same offline fit: a log-pmf spline under thinning `p=0.0104` on archive counts plus exact search counts. The weekly GitHub Action uploads `snapshot/rank.json` to the `rank-data` release. It does not invent shares. The app fetches that file and, if the fetch fails, keeps the copy shipped in the app and still shows `순위 기준일`.
 
 An hour file larger than 20 MB is skipped. GitHub search `total_count` caps at 1,000, so exact counts above that cap are not exact.
 
@@ -32,4 +32,4 @@ npx wrangler kv key put rank.json --path snapshot/rank.json --binding PR_RANK
 npx wrangler deploy
 ```
 
-Put `https://<worker>/rank.json` in Phosphor's rank-table URL. While that URL is empty, the app uses the snapshot dated 2026-11-28. If the URL is set and the fetch fails, the rank line is hidden.
+The app's empty rank URL is `https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json`. If that fetch fails, the rank line stays on the snapshot dated 2026-11-28 and the date is labeled `순위 기준일`.

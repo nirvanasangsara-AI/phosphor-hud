@@ -68,6 +68,23 @@ public struct PRRankTable: Codable, Equatable, Sendable {
         try? JSONDecoder().decode(PRRankTable.self, from: data)
     }
 
+    /// The measured table on `main`. An empty preference fetches this. A failed fetch keeps the copy in the app.
+    /// Stable file published by the weekly `pr-rank` Action. An empty preference fetches this.
+    /// A failed fetch keeps the copy shipped in the app. This is not a workers.dev or pages.dev host.
+    public static let publishedURL = "https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json"
+
+    public static func fetchURL(pref: String) -> String {
+        let trimmed = pref.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? publishedURL : trimmed
+    }
+
+    /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
+    public static func asOf(_ builtAt: String) -> String {
+        let p = builtAt.split(separator: "-")
+        guard p.count == 3, let month = Int(p[1]), let day = Int(p[2]) else { return builtAt }
+        return "\(month)/\(day)"
+    }
+
     /// Measured 7-day table, window 2026-11-21..27 UTC, built 2026-11-28.
     /// The app copy lives in Contents/Resources. That is where Xcode's Bundle.module
     /// looks, and it is a path codesign will seal. A native `swift build` accessor

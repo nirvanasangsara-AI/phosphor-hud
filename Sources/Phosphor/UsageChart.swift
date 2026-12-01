@@ -10,11 +10,16 @@ struct UsageChartView: View {
     let theme: Theme
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
+    @State private var hoverSource: String?
+    @State private var plotFrame: CGRect = .zero
+    @State private var rowFrames: [String: CGRect] = [:]
 
+    private let chartHeight: CGFloat = 96
     private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
     private var bars: [ChartBar] { UsageChartModel.bars(slots: slots, totals: logs.daily, cost: showCost) }
     private var showCost: Bool { prefs.chartCost && logs.pricesReady }
-    private var selectedDay: String? { pinnedDay ?? hoverDay }
+    /// Hover wins so the bar under the pointer is the one on screen. A click keeps that day after the pointer leaves.
+    private var shownDay: String? { hoverDay ?? pinnedDay }
     private var sourcesShown: [String] {
         UsageLogs.sources.filter { id in bars.contains { $0.source == id && $0.actual > 0 } }
     }
@@ -68,71 +73,120 @@ struct UsageChartView: View {
 
     private var plot: some View {
         VStack(alignment: .leading, spacing: 2) {
-            ZStack(alignment: .topLeading) {
-                Chart(bars) { bar in
-                    BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
-                        .foregroundStyle(color(for: bar))
-                }
-                .chartXAxis(.hidden)
-                .chartYAxis { valueAxis }
-                .chartLegend(.hidden)
-                .chartOverlay { proxy in
-                    GeometryReader { geo in
-                        Rectangle().fill(Color.clear).contentShape(Rectangle())
-                            .gesture(DragGesture(minimumDistance: 0).onEnded { value in
-                                if let day = day(at: value.location, proxy: proxy, geo: geo) {
-                                    pinnedDay = pinnedDay == day ? nil : day
-                                    hoverDay = day
-                                }
-                            })
-                            .onContinuousHover { phase in
-                                switch phase {
-                                case .active(let location):
-                                    hoverDay = day(at: location, proxy: proxy, geo: geo)
-                                case .ended:
-                                    hoverDay = nil
-                                }
-                            }
-                    }
-                }
-                .frame(height: 96)
-                if let day = selectedDay {
-                    dayCard(UsageChartModel.detail(day: day, totals: logs.daily, tz: .current))
-                }
-            }
+            chartAndDetail
             weekdayRow
             dayLabels
             legend
         }
     }
 
-    private func day(at location: CGPoint, proxy: ChartProxy, geo: GeometryProxy) -> String? {
-        guard let anchor = proxy.plotFrame else { return nil }
-        let frame = geo[anchor]
-        let x = location.x - frame.origin.x
-        guard x >= 0, x <= frame.width else { return nil }
-        return proxy.value(atX: x, as: String.self)
+    /// The chart stays 96pt. The detail sits under it, inside the same pointer, so the first hover is this bar and the card can be read.
+    private var chartAndDetail: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            chart.frame(height: chartHeight)
+            if let day = shownDay {
+                dayCard(day)
+            }
+        }
+        .coordinateSpace(name: "usageChart")
+        .onPreferenceChange(PlotFrameKey.self) { plotFrame = $0 }
+        .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
+        .overlay {
+            ChartPointer(onMove: { point in
+                guard let point else {
+                    hoverDay = nil
+                    hoverSource = nil
+                    return
+                }
+                if point.y <= chartHeight {
+                    hoverSource = nil
+                    let x = point.x - plotFrame.origin.x
+                    if let idx = UsageChartModel.slotIndex(x: x, plotWidth: plotFrame.width, count: slots.count) {
+                        hoverDay = slots[idx]
+                    }
+                } else {
+                    hoverSource = rowFrames.first { $0.value.contains(point) }?.key
+                }
+            }, onClick: { point in
+                guard point.y <= chartHeight else { return }
+                let x = point.x - plotFrame.origin.x
+                guard let idx = UsageChartModel.slotIndex(x: x, plotWidth: plotFrame.width, count: slots.count) else { return }
+                let day = slots[idx]
+                pinnedDay = pinnedDay == day ? nil : day
+                hoverDay = day
+            })
+        }
     }
 
-    private func dayCard(_ detail: UsageChartModel.DayDetail) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(theme.name("\(detail.weekday) \(detail.dateText)"))
-                .font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
-            ForEach(detail.lines, id: \.source) { line in
-                Text(theme.name("\(ProviderInfo.lookup(line.source).name) \(Fmt.compact(Double(line.tokens))) · \(Fmt.amount(line.cost, "usd"))"))
-                    .font(theme.font(9)).foregroundStyle(theme.tint(ProviderInfo.lookup(line.source)))
-                    .lineLimit(1)
+    private var chart: some View {
+        Chart(bars) { bar in
+            BarMark(x: .value("Day", bar.day), y: .value(showCost ? "USD" : "Tokens", bar.plotted))
+                .foregroundStyle(color(for: bar))
+        }
+        .chartXAxis(.hidden)
+        .chartYAxis { valueAxis }
+        .chartLegend(.hidden)
+        .chartOverlay { proxy in
+            GeometryReader { geo in
+                Color.clear.allowsHitTesting(false)
+                    .preference(key: PlotFrameKey.self, value: proxy.plotFrame.map { geo[$0] } ?? .zero)
             }
-            if detail.lines.isEmpty {
-                Text(theme.name("No usage")).font(theme.font(9)).foregroundStyle(theme.dim)
+        }
+    }
+
+    private func dayCard(_ day: String) -> some View {
+        let detail = UsageChartModel.detail(day: day, totals: logs.daily, tz: .current)
+        let services = logs.services(on: day)
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(theme.name("\(detail.weekday) \(detail.dateText)"))
+                .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
+            if services.isEmpty {
+                Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
+            }
+            ForEach(services, id: \.source) { service in
+                serviceBlock(service)
             }
             Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
-                .font(theme.font(9, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
+                .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
         }
-        .padding(6)
-        .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.dim.opacity(0.35), lineWidth: 1))
-        .padding(4)
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.dim.opacity(0.35), lineWidth: 1))
+    }
+
+    private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {
+        let info = ProviderInfo.lookup(service.source)
+        let open = hoverSource == service.source
+        return VStack(alignment: .leading, spacing: 3) {
+            Text(theme.name("\(info.name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"))
+                .font(theme.font(13, .semibold)).foregroundStyle(theme.tint(info)).lineLimit(1)
+            if open {
+                ForEach(service.models, id: \.model) { model in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(theme.name(model.model))
+                            .font(theme.font(12, .semibold)).foregroundStyle(theme.fg).lineLimit(1)
+                        Text(theme.name(T.t("chart.tokens",
+                                            Fmt.compact(Double(model.usage.input)),
+                                            Fmt.compact(Double(model.usage.output)),
+                                            Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite)))))
+                            .font(theme.font(11)).foregroundStyle(theme.dim).lineLimit(1)
+                        Text(theme.name(model.cost.map { Fmt.amount($0, "usd") } ?? T.t("chart.costUnknown")))
+                            .font(theme.font(11)).foregroundStyle(theme.dim)
+                    }
+                }
+                Text(theme.name(T.t("chart.sessionsUnknown")))
+                    .font(theme.font(11)).foregroundStyle(theme.dim)
+                Text(theme.name(T.t("chart.timeUnknown")))
+                    .font(theme.font(11)).foregroundStyle(theme.dim)
+            }
+        }
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: RowFrameKey.self,
+                                       value: [service.source: geo.frame(in: .named("usageChart"))])
+            }
+        }
     }
 
     private var weekdayRow: some View {
@@ -235,6 +289,59 @@ struct UsageChartView: View {
                 .lineLimit(1).fixedSize()
             Text(Fmt.compact(Double(s.tokens))).font(theme.font(9)).monospacedDigit().foregroundStyle(theme.dim)
                 .lineLimit(1).fixedSize()
+        }
+    }
+}
+
+private struct PlotFrameKey: PreferenceKey {
+    static var defaultValue: CGRect = .zero
+    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
+}
+
+private struct RowFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+/// Tracking that works while the HUD is not the key window. SwiftUI hover does not.
+private struct ChartPointer: NSViewRepresentable {
+    var onMove: (CGPoint?) -> Void
+    var onClick: (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> PointerView {
+        let view = PointerView()
+        view.onMove = onMove
+        view.onClick = onClick
+        return view
+    }
+
+    func updateNSView(_ view: PointerView, context: Context) {
+        view.onMove = onMove
+        view.onClick = onClick
+    }
+
+    final class PointerView: NSView {
+        var onMove: ((CGPoint?) -> Void)?
+        var onClick: ((CGPoint) -> Void)?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: bounds,
+                                           options: [.activeAlways, .mouseMoved, .mouseEnteredAndExited, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+
+        override func mouseMoved(with event: NSEvent) { onMove?(point(event)) }
+        override func mouseEntered(with event: NSEvent) { onMove?(point(event)) }
+        override func mouseExited(with event: NSEvent) { onMove?(nil) }
+        override func mouseDown(with event: NSEvent) { onClick?(point(event)) }
+
+        private func point(_ event: NSEvent) -> CGPoint {
+            let p = convert(event.locationInWindow, from: nil)
+            return CGPoint(x: p.x, y: bounds.height - p.y)
         }
     }
 }

@@ -36,6 +36,7 @@ final class DevStatsService: ObservableObject {
             c.mergedWeeks = [18, 15, 21, 14]; c.commitWeeks = [142, 131, 170, 119]
             c.merged30Prev = 60
             c.publicOpened7 = 11
+            c.privateOpened7 = 4
             c.publicOpened30 = 40
             c.mergedDaily = [1, 0, 2, 1, 3, 2, 1, 0, 2, 1, 2, 1, 0, 2]
             c.localCommits7 = 96; c.localCommits30 = 402; c.localRepos = 6
@@ -49,7 +50,7 @@ final class DevStatsService: ObservableObject {
             counts = try? dec.decode(DevCounts.self, from: d)
         }
         loadFX()
-        rankTable = Prefs.shared.prRankURL.isEmpty ? .bundled : nil
+        rankTable = .bundled
         timer = Timer.scheduledTimer(withTimeInterval: DevStatsSchedule.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshIfDue() }
         }
@@ -167,10 +168,10 @@ final class DevStatsService: ObservableObject {
         try? enc.encode(c).write(to: Self.cacheFile, options: .atomic)
     }
 
-    /// Empty URL uses the dated snapshot. A configured URL that fails hides the rank line.
+    /// Empty preference fetches the weekly GitHub release file. A failed fetch keeps the shipped table.
     func loadRank() async {
-        let raw = Prefs.shared.prRankURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !raw.isEmpty, let url = URL(string: raw) else {
+        let raw = PRRankTable.fetchURL(pref: Prefs.shared.prRankURL)
+        guard let url = URL(string: raw) else {
             rankTable = .bundled
             return
         }
@@ -183,10 +184,12 @@ final class DevStatsService: ObservableObject {
             rankTable = table
             return
         }
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
+        var request = URLRequest(url: url)
+        request.setValue("Phosphor", forHTTPHeaderField: "User-Agent")
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let table = PRRankTable.decode(data) else {
-            rankTable = nil
+            if rankTable == nil { rankTable = .bundled }
             return
         }
         try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
