@@ -139,7 +139,8 @@ struct RootView: View {
                         ProviderRow(snap: s, theme: theme, compact: prefs.compact, now: now, labelWidth: labelWidth,
                                     connect: Connect.supported.contains(s.id) ? { store.connect(s.id) } : nil,
                                     note: store.connectNotes[s.id], account: store.accounts[s.id],
-                                    health: store.status.health[s.id], logged: loggedLine(s.id))
+                                    health: store.status.health[s.id], logged: loggedLine(s.id),
+                                    logSnapshot: store.logs.snapshot)
                             .reorderable(s.id, scope: scope, store: store, theme: theme)
                     case .group(let f, let members):
                         FamilyGroupView(family: f, members: members, theme: theme, compact: prefs.compact, now: now,
@@ -319,6 +320,8 @@ struct ProviderRow: View {
     var health: ProviderHealth? = nil
     /// Token totals from local session logs, for the hover card.
     var logged: String? = nil
+    /// Today's local-log totals, keyed by source. Nil until a scan has finished.
+    var logSnapshot: UsageLogs.Snapshot? = nil
     @StateObject private var hover = HoverState()
     @ObservedObject private var prefs = Prefs.shared
 
@@ -434,6 +437,8 @@ struct ProviderRow: View {
                 }
                 Spacer(minLength: 0)
             }
+            Text(theme.name(todayFact + " · " + balanceFact))
+                .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
             if let stale = account?.staleText {
                 Text(theme.name("⚠︎ billing screen \(stale.lowercased())"))
                     .font(theme.font(9)).foregroundStyle(theme.warn).opacity(0.75).lineLimit(1)
@@ -487,6 +492,39 @@ struct ProviderRow: View {
     static func labelWidth(_ windows: [UsageWindow], theme: Theme) -> CGFloat {
         let longest = windows.map { theme.name($0.label).count }.max() ?? 0
         return max(34, CGFloat(longest) * 7.2 + 4)
+    }
+
+    private static func logKey(_ id: String) -> String? {
+        if id == "claude" || id.hasPrefix("claude@") { return "claude" }
+        if id == "codex" || id.hasPrefix("codex@") { return "codex" }
+        if id == "gemini" || id.hasPrefix("gemini@") { return "gemini" }
+        if id == "cline" || id == "roo" { return id }
+        return nil
+    }
+
+    private var todayFact: String {
+        guard let key = Self.logKey(snap.id), let logs = logSnapshot, logs.scannedAt != nil else {
+            return T.t("fact.todayUnknown")
+        }
+        let summary = logs.today[key] ?? .init()
+        var text = Fmt.compact(Double(summary.tokens))
+        if summary.cost > 0 { text += " · " + Fmt.amount(summary.cost, "usd") }
+        return T.t("fact.today", text)
+    }
+
+    private var balanceFact: String {
+        if !creditLines.isEmpty {
+            let text = creditLines.map { T.credit($0.title) + " " + $0.amount }.joined(separator: ", ")
+            return T.t("fact.balance", text)
+        }
+        if case .ok(let windows, _) = snap.state {
+            for w in windows {
+                if case .balance = w.measure, let amount = w.amountText {
+                    return T.t("fact.balance", amount)
+                }
+            }
+        }
+        return T.t("fact.balanceUnknown")
     }
 
     /// Yellow or red pace is a warning mark, not a new color for the bar.

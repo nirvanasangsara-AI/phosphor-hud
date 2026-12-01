@@ -93,11 +93,17 @@ public enum UsageChartModel {
                          totalCost: lines.reduce(0) { $0 + $1.cost })
     }
 
-    /// "11/29". Built from the key, not from a Date, so the label cannot shift a day.
-    public static func shortLabel(_ key: String) -> String {
+    /// "11/29", or "29" when `showMonth` is false. Built from the key, not from a Date.
+    public static func shortLabel(_ key: String, showMonth: Bool = true) -> String {
         let p = key.split(separator: "-")
         guard p.count == 3, let month = Int(p[1]), let day = Int(p[2]) else { return key }
-        return "\(month)/\(day)"
+        return showMonth ? "\(month)/\(day)" : "\(day)"
+    }
+
+    public static func month(of key: String) -> Int? {
+        let p = key.split(separator: "-")
+        guard p.count == 3 else { return nil }
+        return Int(p[1])
     }
 
     public struct AxisLabel: Equatable, Sendable, Identifiable {
@@ -121,9 +127,13 @@ public enum UsageChartModel {
             }
             indexes.append(lastIndex)
         }
+        var previousMonth: Int?
         return indexes.map { i in
             let key = slots[i]
-            return AxisLabel(key: key, text: shortLabel(key), isToday: key == last)
+            let month = Self.month(of: key)
+            let showMonth = previousMonth == nil || previousMonth != month
+            previousMonth = month
+            return AxisLabel(key: key, text: shortLabel(key, showMonth: showMonth), isToday: key == last)
         }
     }
 

@@ -21,7 +21,7 @@ import Testing
         #expect(labels.first?.key == slots.first)
         #expect(labels.last?.key == "2026-11-29")
         #expect(labels.last?.isToday == true)
-        #expect(labels.last?.text == "11/29")
+        #expect(labels.last?.text == "29")
         #expect(labelGaps(slots, labels).allSatisfy { $0 >= 4 })
 
         let totals = [UsageLedger.DayTotal(day: "2026-11-29", source: "claude", tokens: 10, cost: 1, unpricedTokens: 0)]
@@ -68,7 +68,7 @@ import Testing
         #expect(slots.first == "2026-11-17")
         #expect(slots.last == "2026-11-30")
         let labels = UsageChartModel.axisLabels(slots)
-        #expect(labels.map(\.text) == ["11/17", "11/24", "11/30"])
+        #expect(labels.map(\.text) == ["11/17", "24", "30"])
         #expect(labelGaps(slots, labels) == [7, 6])
         #expect(!labels.contains { $0.text == "11/28" || $0.text == "11/29" })
         let letters = slots.map { UsageChartModel.weekdayLetter($0, tz: seoul) }
@@ -83,6 +83,10 @@ import Testing
         ], tz: seoul)
         #expect(detail.weekday == "Mon")
         #expect(detail.dateText == "11/30")
+        let dec1 = cal.date(from: DateComponents(timeZone: seoul, year: 2026, month: 12, day: 1, hour: 9))!
+        let crossed = UsageChartModel.axisLabels(UsageChartModel.slots(now: dec1, tz: seoul))
+        #expect(crossed.map(\.text) == ["11/18", "25", "12/1"])
+        #expect(crossed.last?.isToday == true)
         #expect(detail.lines.map(\.source) == ["claude", "codex"])
         #expect(detail.totalTokens == 140)
         #expect(abs(detail.totalCost - 1.9) < 0.001)
