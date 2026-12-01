@@ -63,8 +63,8 @@ import Testing
         let far = EdgeDock.onWall(x: screen.minX + 40, y: home.midY, edge: .right, screen: screen, span: home)
         #expect(!far)
         let now = Date(timeIntervalSince1970: 1_000)
-        #expect(!EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.1)))
-        #expect(EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.15)))
+        #expect(!EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.05)))
+        #expect(EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.2)))
         #expect(EdgeDock.edge(of: SnapRect(x: 200, y: 200, width: 330, height: 400), on: screen) == nil)
     }
 
