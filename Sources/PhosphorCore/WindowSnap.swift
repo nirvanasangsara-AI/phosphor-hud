@@ -82,6 +82,30 @@ public enum EdgeDock {
     /// How close the pointer must be to the screen edge, outside the strip, before the panel slides out.
     public static let approach: Double = 36
 
+    /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
+    public static let dragMinimum: Double = 6
+
+    public static func isDockDrag(fromX: Double, fromY: Double, toX: Double, toY: Double) -> Bool {
+        let dx = toX - fromX, dy = toY - fromY
+        return (dx * dx + dy * dy) >= dragMinimum * dragMinimum
+    }
+
+    /// A saved frame that fills the visible height (or width) is shortened and centered on that axis
+    /// so it is not sitting on an edge. A panel that only touches one edge is left where it was.
+    public static func restoredFrame(_ frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> SnapRect {
+        var f = frame
+        let margin = tolerance + 1
+        if f.height >= screen.height - tolerance {
+            f.height = max(32, screen.height - margin * 2)
+            f.y = screen.midY - f.height / 2
+        }
+        if f.width >= screen.width - tolerance {
+            f.width = max(32, screen.width - margin * 2)
+            f.x = screen.midX - f.width / 2
+        }
+        return f
+    }
+
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
     public static func edge(of frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> DockEdge? {
         let pairs: [(DockEdge, Double)] = [

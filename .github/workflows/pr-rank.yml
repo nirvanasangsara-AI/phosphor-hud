@@ -1,0 +1,66 @@
+# Counts a week of public pull requests from the free GH Archive hourly files
+# and publishes rank.json. BigQuery is not used. Cloudflare upload runs only
+# when CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, and CLOUDFLARE_R2_BUCKET are set.
+name: pr-rank
+
+on:
+  schedule:
+    - cron: "15 0 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Keep the cached profile locations from the last run
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download rank-data --pattern locations.json --output workers/pr-rank/locations.json || true
+
+      - name: Count the week
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_PROFILE_TOKEN: ${{ secrets.GH_PROFILE_TOKEN }}
+          RANK_HOURS: "168"
+          RANK_OUT: workers/pr-rank/dist
+          LOCATIONS_PATH: workers/pr-rank/locations.json
+        run: node workers/pr-rank/src/build-rank.mjs
+
+      - name: Check the table
+        run: node workers/pr-rank/src/check-rank.mjs workers/pr-rank/dist/rank.json
+
+      - name: Publish on the rank-data release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          notes="Weekly public-PR counts from GH Archive. The date inside rank.json is when this run finished. Korea percentages are included only after cached profiles cover 80% of the week's authors. This job does not query BigQuery."
+          if ! gh release view rank-data >/dev/null 2>&1; then
+            gh release create rank-data --prerelease --title "PR rank table" --notes "$notes" \
+              workers/pr-rank/dist/rank.json workers/pr-rank/dist/locations.json
+          else
+            gh release upload rank-data \
+              workers/pr-rank/dist/rank.json workers/pr-rank/dist/locations.json --clobber
+          fi
+
+      - name: Upload to Cloudflare R2 when secrets are set
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_R2_BUCKET: ${{ secrets.CLOUDFLARE_R2_BUCKET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ] || [ -z "${CLOUDFLARE_R2_BUCKET}" ]; then
+            echo "Cloudflare secrets are not set. The GitHub release asset stays the published URL."
+            exit 0
+          fi
+          npx --yes wrangler@3 r2 object put "${CLOUDFLARE_R2_BUCKET}/rank.json" \
+            --file workers/pr-rank/dist/rank.json --remote

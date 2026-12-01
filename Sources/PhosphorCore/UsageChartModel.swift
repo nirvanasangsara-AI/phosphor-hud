@@ -25,6 +25,15 @@ public enum UsageChartModel {
     /// Share of the tallest bar. A today value above zero but under this is drawn at this height.
     public static let todayMinShare = 0.08
 
+    /// Bar index for an x inside the plot, 0 at the oldest day. Nil when x is outside the plot.
+    /// Bands are equal widths. The right edge belongs to the last day.
+    public static func slotIndex(x: Double, plotWidth: Double, count: Int) -> Int? {
+        guard count > 0, plotWidth > 0, x >= 0, x <= plotWidth else { return nil }
+        if x >= plotWidth { return count - 1 }
+        let i = Int((x / plotWidth) * Double(count))
+        return min(count - 1, max(0, i))
+    }
+
     /// `count` local midnights ending today, oldest first. Calendar days, not 86400-second steps.
     public static func slots(now: Date, tz: TimeZone, count: Int = 14) -> [String] {
         var cal = Calendar(identifier: .gregorian)

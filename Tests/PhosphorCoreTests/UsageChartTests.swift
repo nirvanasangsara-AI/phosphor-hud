@@ -87,9 +87,29 @@ import Testing
         let crossed = UsageChartModel.axisLabels(UsageChartModel.slots(now: dec1, tz: seoul))
         #expect(crossed.map(\.text) == ["11/18", "25", "12/1"])
         #expect(crossed.last?.isToday == true)
+        let decSlots = UsageChartModel.slots(now: dec1, tz: seoul)
+        #expect(decSlots.last == "2026-12-01")
+        #expect(decSlots.last != "2026-11-28")
+        #expect(UsageChartModel.slotIndex(x: 0, plotWidth: 140, count: 14) == 0)
+        #expect(UsageChartModel.slotIndex(x: 10, plotWidth: 140, count: 14) == 1)
+        #expect(UsageChartModel.slotIndex(x: 140, plotWidth: 140, count: 14) == 13)
+        #expect(UsageChartModel.slotIndex(x: -1, plotWidth: 140, count: 14) == nil)
         #expect(detail.lines.map(\.source) == ["claude", "codex"])
         #expect(detail.totalTokens == 140)
         #expect(abs(detail.totalCost - 1.9) < 0.001)
+    }
+
+    @Test func aDayListsModelsAndDoesNotInventAPrice() {
+        var ledger = UsageLedger()
+        ledger.days = ["2026-12-01": [
+            "claude|opus": TokenUsage(input: 10, output: 4, cacheRead: 2, cacheWrite: 1),
+            "codex|gpt": TokenUsage(input: 3, loggedCost: 0.5),
+        ]]
+        let rows = ledger.services(on: "2026-12-01", prices: PriceTable())
+        #expect(rows.map(\.source) == ["claude", "codex"])
+        #expect(rows[0].models[0].usage.output == 4)
+        #expect(rows[0].models[0].cost == nil)
+        #expect(rows[1].models[0].cost == 0.5)
     }
 
     private func labelGaps(_ slots: [String], _ labels: [UsageChartModel.AxisLabel]) -> [Int] {

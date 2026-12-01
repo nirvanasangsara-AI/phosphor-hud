@@ -61,6 +61,18 @@ import Testing
         #expect(!far)
         #expect(EdgeDock.edge(of: SnapRect(x: 200, y: 200, width: 330, height: 400), on: screen) == nil)
     }
+
+    @Test func aFullHeightRestoreDoesNotSitOnAnEdgeAndAClickIsNotADrag() {
+        let tall = SnapRect(x: 0, y: 25, width: 1440, height: 800)
+        let saved = SnapRect(x: 80, y: tall.minY, width: 330, height: 1290)
+        let fitted = EdgeDock.restoredFrame(saved, on: tall)
+        #expect(EdgeDock.edge(of: fitted, on: tall) == nil)
+        #expect(fitted.height < tall.height - 18)
+        let parked = SnapRect(x: tall.maxX - 4 - 330, y: 400, width: 330, height: 512)
+        #expect(EdgeDock.restoredFrame(parked, on: tall) == parked)
+        #expect(!EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 12, toY: 11))
+        #expect(EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 30, toY: 10))
+    }
 }
 
 @Suite struct ProviderVisibilityTests {

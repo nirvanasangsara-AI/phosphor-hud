@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test src/fit.test.mjs"
+    "test": "node --test src/fit.test.mjs src/build-rank.test.mjs"
   }
 }

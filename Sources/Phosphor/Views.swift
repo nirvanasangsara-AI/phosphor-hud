@@ -177,6 +177,7 @@ struct RootView: View {
 struct Header: View {
     let theme: Theme
     @ObservedObject var store: UsageStore
+    @ObservedObject private var updates = AppUpdateCenter.shared
     let now: Date
     let count: Int
 
@@ -199,6 +200,13 @@ struct Header: View {
                 }
                 .buttonStyle(.plain)
                 .help("Show or hide the 14-day usage chart (tokens and API-equivalent cost from local logs)")
+                Button { updates.activate() } label: {
+                    Text(theme.name(T.t("menu.update")))
+                        .font(theme.font(9, .semibold))
+                        .foregroundStyle(theme.dim)
+                }
+                .buttonStyle(.plain)
+                .help(updates.menuTitle)
             }
             .contentShape(Rectangle())
             .modifier(CollapseStripGestures())

@@ -49,6 +49,14 @@ import Testing
         #expect(shares.first { $0.host == "macbook" }?.cost == 0.16)
         #expect(shares.map(\.tokens).reduce(0, +) == 30)
 
+        let id = "46e0c8d5-afc2-4c1e-9b0a-111111111111"
+        let named = HostLedgers.shares(local: local, localHost: id, localName: "Junseok's MacBook Pro",
+                                       peers: [], dayKeys: ["2026-11-29"], prices: PriceTable(), now: now)
+        #expect(named.first?.host == id)
+        #expect(named.first?.name == "Junseok's MacBook Pro")
+        #expect(HostLedgers.computerName(localized: "Studio", hostName: id) == "Studio")
+        #expect(HostLedgers.computerName(localized: "  ", hostName: "Book.local") == "Book")
+
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-ledgers-\(UUID().uuidString)")
         let snap = HostLedgers.snapshot(local, id: "mac-1", name: "MacBook", now: now)
         try HostLedgers.save(snap, directory: dir)

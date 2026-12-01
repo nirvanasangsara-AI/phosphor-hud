@@ -52,7 +52,7 @@ final class UsageLogs: ObservableObject {
         self.loader = loader
         guard load else { return }
         localHost = HostLedgers.installationID(in: Paths.support)
-        localName = HostLedgers.displayName(ProcessInfo.processInfo.hostName)
+        localName = HostLedgers.localComputerName()
         if let d = try? Data(contentsOf: Self.ledgerFile), let l = try? JSONDecoder().decode(UsageLedger.self, from: d) { ledger = l }
         peers = HostLedgers.load(directory: ledgerDirectory())
         loadPrices()
@@ -108,6 +108,10 @@ final class UsageLogs: ObservableObject {
         Task { await updatePricesIfStale(force: true) }
     }
 
+    func services(on day: String) -> [UsageLedger.DayServiceUse] {
+        shown.services(on: day, prices: prices)
+    }
+
     func models(_ source: String, days: Int) -> [(model: String, usage: TokenUsage, cost: Double?)] {
         ledger.modelBreakdown(lastDays: days, source: source).map { ($0.model, $0.usage, prices.cost($0.usage, model: $0.model)) }
     }
@@ -130,14 +134,14 @@ final class UsageLogs: ObservableObject {
         view.scannedAt = ledger.scannedAt
         view.since = ledger.since
         view.days = combined
-            ? HostLedgers.combine(localDays: ledger.days, localHost: localHost, peers: peers, now: Date())
+            ? HostLedgers.combine(localDays: ledger.days, localHost: localHost, localName: localName, peers: peers, now: Date())
             : ledger.days
         shown = view
         if demoDaily == nil {
             daily = view.dailyTotals(prices: prices)
             let keys = Set(UsageChartModel.slots(now: Date(), tz: .current))
             let shares = combined
-                ? HostLedgers.shares(local: ledger, localHost: localHost, peers: peers, dayKeys: keys, prices: prices, now: Date())
+                ? HostLedgers.shares(local: ledger, localHost: localHost, localName: localName, peers: peers, dayKeys: keys, prices: prices, now: Date())
                 : []
             hostShares = shares.count > 1 ? shares : []
         }

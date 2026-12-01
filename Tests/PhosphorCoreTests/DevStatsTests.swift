@@ -56,7 +56,9 @@ import Foundation
     @Test func queriesAndCounts() {
         let now = ISO8601DateFormatter().date(from: "2026-11-27T02:00:00+09:00")!
         let q = GitHubQueries.all(login: "octo", now: now, tz: TimeZone(identifier: "Asia/Seoul")!)
-        #expect(q.count == 18)
+        #expect(q.count == 19)
+        let publicQ = q.first { $0.key == "publicOpened7" }!.q
+        #expect(q.first { $0.key == "privateOpened7" }?.q == publicQ.replacingOccurrences(of: "is:public", with: "is:private"))
         #expect(q.first { $0.key == "merged30" }?.q == "author:octo type:pr is:merged merged:>=2026-10-27")
         #expect(q.first { $0.key == "merged30Prev" }?.q == "author:octo type:pr is:merged merged:\(GitHubQueries.day(now.addingTimeInterval(-60 * 86_400)))..\(GitHubQueries.day(now.addingTimeInterval(-31 * 86_400)))")
         #expect(q.first { $0.key == "mergedToday" }?.q.hasSuffix("merged:>=2026-11-26T15:00:00Z") == true)
@@ -64,6 +66,16 @@ import Foundation
         let c = GitHubQueries.counts(login: "octo", results: ["merged7": 10, "merged30": 73, "mergedW1": 20, "mergedW2": 25, "mergedW3": 15, "merged30Prev": 40])
         #expect(c.mergedWeeks == [10, 20, 25, 15])
         #expect(c.merged30Prev == 40)
+        var rank = DevCounts(login: "octo")
+        rank.publicOpened7 = 11
+        rank.privateOpened7 = 4
+        let pub = rank.rankCount(includePrivate: false)!
+        #expect(pub.count == 11 && pub.privateIncluded == false)
+        let both = rank.rankCount(includePrivate: true)!
+        #expect(both.count == 15 && both.privateIncluded && both.privateMissing == false)
+        rank.privateOpened7 = nil
+        let missing = rank.rankCount(includePrivate: true)!
+        #expect(missing.count == 11 && missing.privateMissing && missing.privateIncluded == false)
         #expect(c.previous30Change()?.delta == 33)
         let wow = c.weekOverWeek()
         #expect(wow?.current == 10 && wow?.previous == 20 && wow?.delta == -10 && wow?.percent == -0.5)

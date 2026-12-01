@@ -15,9 +15,19 @@ public struct DevCounts: Codable, Sendable, Equatable {
     public var localRepos: Int?
     /// Folders actually searched for local repositories (display paths). Optional so older dev-stats.json still decodes.
     public var localRoots: [String]?
-    /// Public pull requests this account opened. Nil until that search has answered. Rank uses only these.
+    /// Public pull requests this account opened. Nil until that search has answered.
     public var publicOpened7: Int?
     public var publicOpened30: Int?
+    /// Private pull requests this account opened, from `gh` on this Mac. Nil until that search has answered.
+    public var privateOpened7: Int?
+
+    /// Count fed to the public-PR table. Private PRs are added only when the toggle is on and that search answered.
+    public func rankCount(includePrivate: Bool) -> (count: Int, privateIncluded: Bool, privateMissing: Bool)? {
+        guard let pub = publicOpened7 else { return nil }
+        guard includePrivate else { return (pub, false, false) }
+        guard let priv = privateOpened7 else { return (pub, false, true) }
+        return (pub + priv, true, false)
+    }
     /// Merged PRs in the previous 30 days (days 31–60). Nil until that query has answered.
     public var merged30Prev: Int?
     /// Merged PRs per day over the last 14 days, oldest first. Nil when the daily sample was incomplete.
@@ -137,6 +147,7 @@ public enum GitHubQueries {
             .init(key: "merged30", endpoint: "search/issues", q: "\(pr) is:merged merged:>=\(day(ago(30)))"),
             .init(key: "merged30Prev", endpoint: "search/issues", q: "\(pr) is:merged merged:\(range(60, 31))"),
             .init(key: "publicOpened7", endpoint: "search/issues", q: "\(pr) is:public created:>=\(day(ago(7)))"),
+            .init(key: "privateOpened7", endpoint: "search/issues", q: "\(pr) is:private created:>=\(day(ago(7)))"),
             .init(key: "publicOpened30", endpoint: "search/issues", q: "\(pr) is:public created:>=\(day(ago(30)))"),
             .init(key: "openedToday", endpoint: "search/issues", q: "\(pr) created:>=\(t)"),
             .init(key: "opened7", endpoint: "search/issues", q: "\(pr) created:>=\(day(ago(7)))"),
@@ -162,6 +173,7 @@ public enum GitHubQueries {
         if let n = results["merged30Prev"] { c.merged30Prev = n }
         if let n = results["publicOpened7"] { c.publicOpened7 = n }
         if let n = results["publicOpened30"] { c.publicOpened30 = n }
+        if let n = results["privateOpened7"] { c.privateOpened7 = n }
         return c
     }
 

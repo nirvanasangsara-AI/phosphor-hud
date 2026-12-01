@@ -10,6 +10,19 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     public var source: String
     public var shares: [Share]
     public var milestones: [Milestone]
+    /// Human authors with at least one public pull request in the window. Nil on the shipped snapshot.
+    public var worldAuthors: Int?
+    /// Korea-profile slice. Nil on the shipped snapshot. A percent is shown only when `ready` is true.
+    public var korea: KoreaBasis?
+
+    public struct KoreaBasis: Codable, Equatable, Sendable {
+        public var authors: Int
+        public var lookedUp: Int
+        public var coverage: Double
+        public var ready: Bool
+        public var shares: [Share]?
+        public var milestones: [Milestone]?
+    }
 
     public struct Share: Codable, Equatable, Sendable {
         public var n: Int
@@ -47,25 +60,47 @@ public struct PRRankTable: Codable, Equatable, Sendable {
         return String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), tenths)
     }
 
-    /// Nil when `publicCount` is 0. 101–117 and 118+ use the fixed phrases, not the table.
-    public func line(publicCount: Int) -> Line? {
+    /// Nil when `publicCount` is 0. Counts above 100 use the 1% milestone: at or past it is
+    /// "inside the top 1%", and the counts in between are "around the top 1%". The shipped
+    /// table's 1% milestone is 118, so 101–117 stay "around" and 118+ stays "inside".
+    public func line(publicCount: Int, shareRows: [Share]? = nil, markRows: [Milestone]? = nil) -> Line? {
         guard publicCount > 0 else { return nil }
-        let next = milestones.first { $0.perWeek > publicCount }
+        let rows = shareRows ?? shares
+        let marks = markRows ?? milestones
+        let next = marks.first { $0.perWeek > publicCount }
         let more = next.map { $0.perWeek - publicCount }
-        if publicCount >= 118 {
-            return Line(label: .withinOne, nextPercent: nil, nextPerWeek: nil, more: nil, builtAt: builtAt)
-        }
-        if publicCount >= 101 {
+        let onePercent = marks.first { $0.topPercent == 1 }?.perWeek ?? 118
+        if publicCount > 100 {
+            if publicCount >= onePercent {
+                return Line(label: .withinOne, nextPercent: nil, nextPerWeek: nil, more: nil, builtAt: builtAt)
+            }
             return Line(label: .aroundOne, nextPercent: next?.topPercent, nextPerWeek: next?.perWeek,
                         more: more, builtAt: builtAt)
         }
-        guard let share = shares.first(where: { $0.n == publicCount }) else { return nil }
+        guard let share = rows.first(where: { $0.n == publicCount }) else { return nil }
         return Line(label: .percent(Self.percentText(share.topShare)),
                     nextPercent: next?.topPercent, nextPerWeek: next?.perWeek, more: more, builtAt: builtAt)
     }
 
     public static func decode(_ data: Data) -> PRRankTable? {
         try? JSONDecoder().decode(PRRankTable.self, from: data)
+    }
+
+    /// The measured table on `main`. An empty preference fetches this. A failed fetch keeps the copy in the app.
+    /// Stable file published by the weekly `pr-rank` Action. An empty preference fetches this.
+    /// A failed fetch keeps the copy shipped in the app. This is not a workers.dev or pages.dev host.
+    public static let publishedURL = "https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/rank-data/rank.json"
+
+    public static func fetchURL(pref: String) -> String {
+        let trimmed = pref.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? publishedURL : trimmed
+    }
+
+    /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
+    public static func asOf(_ builtAt: String) -> String {
+        let p = builtAt.split(separator: "-")
+        guard p.count == 3, let month = Int(p[1]), let day = Int(p[2]) else { return builtAt }
+        return "\(month)/\(day)"
     }
 
     /// Measured 7-day table, window 2026-11-21..27 UTC, built 2026-11-28.
