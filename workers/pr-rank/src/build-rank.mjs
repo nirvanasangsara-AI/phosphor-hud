@@ -112,6 +112,8 @@ async function fetchHour(date, counts) {
     return
   }
   const lines = await readHour(res, counts)
+  globalThis.__rankHoursRead = (globalThis.__rankHoursRead || 0) + 1
+  globalThis.__rankLines = (globalThis.__rankLines || 0) + lines
   console.log(`${stamp} lines ${lines} authors ${counts.size}`)
 }
 
@@ -169,6 +171,21 @@ async function main() {
     if (isBot(login, n)) counts.delete(login)
   }
   const world = sharesFromCounts([...counts.values()])
+  const status = {
+    hoursRequested: hours,
+    hoursRead: globalThis.__rankHoursRead || 0,
+    lines: globalThis.__rankLines || 0,
+    worldAuthors: world.authors,
+  }
+  const complete = status.hoursRead >= Math.floor(hours * 0.9) && status.lines >= 1_000_000
+  if (!complete) {
+    const outDir = process.env.RANK_OUT || "dist"
+    mkdirSync(outDir, { recursive: true })
+    writeFileSync(`${outDir}/status.json`, JSON.stringify({ ...status, publish: false,
+      reason: "GH Archive did not return a full week. The previous rank.json is left in place." }))
+    console.log(JSON.stringify({ ...status, publish: false }))
+    return
+  }
   const profileToken = process.env.GH_PROFILE_TOKEN || ""
   const token = profileToken || process.env.GH_TOKEN || ""
   const cap = lookupCap(Boolean(profileToken))
