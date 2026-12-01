@@ -108,8 +108,6 @@ struct PhosphorMain {
     }
 }
 
-/// Borderless, non-activating, always-on-top panel that follows you across Spaces.
-@MainActor
 /// Session-only edge dock. The panel tucks into a screen edge and peeks when the pointer approaches.
 @MainActor
 final class DockModel: ObservableObject {
@@ -119,6 +117,8 @@ final class DockModel: ObservableObject {
     var tucked: Bool { edge != nil && !open }
 }
 
+/// Borderless, non-activating, always-on-top panel that follows you across Spaces.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let demo = CommandLine.arguments.contains("--demo")
         || ProcessInfo.processInfo.environment["PHOSPHOR_DEMO"] != nil
