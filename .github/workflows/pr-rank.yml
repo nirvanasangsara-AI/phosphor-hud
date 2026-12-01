@@ -43,7 +43,13 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -f workers/pr-rank/dist/rank.json ]; then
-            echo "No complete week. Leaving the previous rank.json on the release."
+            echo "No rank.json. Leaving the previous file on the release."
+            cat workers/pr-rank/dist/status.json || true
+            exit 0
+          fi
+          covered="$(node -e "const t=require('./workers/pr-rank/dist/rank.json'); process.stdout.write(String(t.hoursCovered||0))")"
+          if [ "$covered" -lt 160 ]; then
+            echo "hoursCovered ${covered}/168. Leaving the previous rank.json on the release."
             cat workers/pr-rank/dist/status.json || true
             exit 0
           fi

@@ -77,6 +77,10 @@ export function koreaSlice(counts, locations) {
   }
 }
 
+export const HOURS_IN_WEEK = 168
+export const PERCENT_MIN_HOURS = 160
+export const METHOD = "Empirical count of GH Archive PullRequestEvent action=opened across 168 hourly files. Each opened pull request is counted once per author. Bots are removed. No spline and no BigQuery."
+
 export function hourStamp(date) {
   const iso = date.toISOString()
   const day = iso.slice(0, 10)
@@ -84,40 +88,109 @@ export function hourStamp(date) {
   return `${day}-${hour}`
 }
 
-function countLine(line, counts) {
+export function weekDates(now = new Date(), hours = HOURS_IN_WEEK) {
+  const out = []
+  for (let ago = 1; ago <= hours; ago++) out.push(new Date(now.getTime() - ago * 3600 * 1000))
+  return out
+}
+
+export function percentAllowed(hoursCovered) {
+  return Number(hoursCovered) >= PERCENT_MIN_HOURS
+}
+
+/** Stable id for one opened pull request. The same delivery is not counted twice. */
+export function prKey(ev) {
+  const pr = ev?.payload?.pull_request
+  if (pr?.id != null) return String(pr.id)
+  const repo = ev?.repo?.name
+  if (repo && pr?.number != null) return `${repo}#${pr.number}`
+  if (ev?.id != null) return `event:${ev.id}`
+  return null
+}
+
+export function addOpened(ev, byAuthor) {
+  if (ev?.type !== "PullRequestEvent" || ev?.payload?.action !== "opened") return false
+  const login = ev.actor?.login
+  const key = prKey(ev)
+  if (!login || !key) return false
+  let seen = byAuthor.get(login)
+  if (!seen) {
+    seen = new Set()
+    byAuthor.set(login, seen)
+  }
+  const before = seen.size
+  seen.add(key)
+  return seen.size > before
+}
+
+export function finishCounts(byAuthor) {
+  const counts = new Map()
+  for (const [login, seen] of byAuthor) {
+    const n = seen.size
+    if (!n || isBot(login, n)) continue
+    counts.set(login, n)
+  }
+  return counts
+}
+
+function countLine(line, byAuthor) {
   if (!line.includes('"PullRequestEvent"') || !line.includes('"opened"')) return
   let ev
   try { ev = JSON.parse(line) } catch { return }
-  if (ev.type !== "PullRequestEvent" || ev.payload?.action !== "opened") return
-  const login = ev.actor?.login
-  if (!login) return
-  counts.set(login, (counts.get(login) || 0) + 1)
+  addOpened(ev, byAuthor)
 }
 
-export async function readHour(response, counts) {
+export async function readHour(response, byAuthor) {
   if (!response.ok || !response.body) return 0
   const gunzip = createGunzip()
   const source = Readable.fromWeb(response.body).pipe(gunzip)
   const lines = readline.createInterface({ input: source, crlfDelay: Infinity })
   let n = 0
   for await (const line of lines) {
-    countLine(line, counts)
+    countLine(line, byAuthor)
     n++
   }
   return n
 }
 
-async function fetchHour(date, counts) {
+async function fetchHour(date, byAuthor) {
   const stamp = hourStamp(date)
-  const res = await fetch(`https://data.gharchive.org/${stamp}.json.gz`, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) {
-    console.log(`skip ${stamp} HTTP ${res.status}`)
-    return
+  const url = `https://data.gharchive.org/${stamp}.json.gz`
+  let reason = "error"
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(url, {
+        headers: { "User-Agent": "phosphor-pr-rank" },
+        signal: AbortSignal.timeout(90_000),
+      })
+      if (res.ok) {
+        const lines = await readHour(res, byAuthor)
+        return { stamp, ok: true, lines }
+      }
+      reason = `HTTP ${res.status}`
+    } catch (err) {
+      reason = err?.name || "error"
+    }
+    await new Promise((resolve) => setTimeout(resolve, 1000 * attempt))
   }
-  const lines = await readHour(res, counts)
-  globalThis.__rankHoursRead = (globalThis.__rankHoursRead || 0) + 1
-  globalThis.__rankLines = (globalThis.__rankLines || 0) + lines
-  console.log(`${stamp} lines ${lines} authors ${counts.size}`)
+  return { stamp, ok: false, reason }
+}
+
+async function fetchAll(dates, byAuthor) {
+  const results = new Array(dates.length)
+  let cursor = 0
+  const limit = 4
+  async function worker() {
+    while (cursor < dates.length) {
+      const index = cursor++
+      const result = await fetchHour(dates[index], byAuthor)
+      results[index] = result
+      if (result.ok) console.log(`${result.stamp} lines ${result.lines} authors ${byAuthor.size}`)
+      else console.log(`skip ${result.stamp} ${result.reason}`)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, dates.length) }, () => worker()))
+  return results
 }
 
 async function lookupLocations(logins, locations, token, cap) {
@@ -166,31 +239,16 @@ function loadLocations(path) {
 }
 
 async function main() {
-  const hours = Number(process.env.RANK_HOURS || 168)
+  const hours = Number(process.env.RANK_HOURS || HOURS_IN_WEEK)
   const now = new Date()
-  const counts = new Map()
-  for (let ago = 1; ago <= hours; ago++) {
-    await fetchHour(new Date(now.getTime() - ago * 3600 * 1000), counts)
-  }
-  for (const [login, n] of counts) {
-    if (isBot(login, n)) counts.delete(login)
-  }
+  const dates = weekDates(now, hours)
+  const byAuthor = new Map()
+  const results = await fetchAll(dates, byAuthor)
+  const counts = finishCounts(byAuthor)
+  const covered = results.filter((r) => r.ok)
+  const skipped = results.filter((r) => !r.ok).map((r) => ({ stamp: r.stamp, reason: r.reason }))
   const world = sharesFromCounts([...counts.values()])
-  const status = {
-    hoursRequested: hours,
-    hoursRead: globalThis.__rankHoursRead || 0,
-    lines: globalThis.__rankLines || 0,
-    worldAuthors: world.authors,
-  }
-  const complete = status.hoursRead >= Math.floor(hours * 0.9)
-  if (!complete) {
-    const outDir = process.env.RANK_OUT || "dist"
-    mkdirSync(outDir, { recursive: true })
-    writeFileSync(`${outDir}/status.json`, JSON.stringify({ ...status, publish: false,
-      reason: "GH Archive did not return a full week. The previous rank.json is left in place." }))
-    console.log(JSON.stringify({ ...status, publish: false }))
-    return
-  }
+  const hoursCovered = covered.length
   const profileToken = process.env.GH_PROFILE_TOKEN || ""
   const token = profileToken || process.env.GH_TOKEN || ""
   const cap = lookupCap(Boolean(profileToken))
@@ -198,18 +256,19 @@ async function main() {
   const locations = loadLocations(cachePath)
   const added = await lookupLocations([...counts.keys()].sort(), locations, token, cap)
   const korea = koreaSlice(counts, locations)
-  const end = new Date(now.getTime() - 3600 * 1000)
-  const start = new Date(now.getTime() - hours * 3600 * 1000)
+  const end = dates[0]
+  const start = dates[dates.length - 1]
   const table = {
     window: "7d",
     builtAt: now.toISOString().slice(0, 10),
     period: `${start.toISOString().slice(0, 10)}..${end.toISOString().slice(0, 10)} UTC`,
     bundled: false,
-    // Hour files in this period are not a full GitHub firehose (a 2026-11-30 hour
-    // had no PushEvent and about 500 pull requests opened). Do not compare these
-    // counts with a real weekly total until a complete census sets percentReady.
-    percentReady: false,
-    source: "GH Archive PullRequestEvent opened, bots removed. Not a BigQuery query. Korea uses cached GitHub profile locations and publishes a percent only after 80% of this week's authors have been looked up.",
+    hoursCovered,
+    hoursRequested: hours,
+    skipped,
+    method: METHOD,
+    percentReady: percentAllowed(hoursCovered),
+    source: METHOD,
     shares: world.shares,
     milestones: world.milestones,
     worldAuthors: world.authors,
@@ -219,14 +278,23 @@ async function main() {
   mkdirSync(outDir, { recursive: true })
   writeFileSync(`${outDir}/rank.json`, JSON.stringify(table))
   writeFileSync(`${outDir}/locations.json`, JSON.stringify({ version: 1, locations }))
+  writeFileSync(`${outDir}/status.json`, JSON.stringify({
+    hoursCovered, hoursRequested: hours, skipped, worldAuthors: world.authors,
+    lines: covered.reduce((s, r) => s + (r.lines || 0), 0),
+    percentReady: table.percentReady,
+  }))
   console.log(JSON.stringify({
+    hoursCovered,
+    hoursRequested: hours,
+    skipped: skipped.length,
     worldAuthors: world.authors,
+    milestones: world.milestones,
     koreaAuthors: korea.authors,
     lookedUp: korea.lookedUp,
     coverage: Number(korea.coverage.toFixed(4)),
     ready: korea.ready,
     profilesAdded: added,
-    hours,
+    percentReady: table.percentReady,
   }))
 }
 

@@ -72,11 +72,16 @@ import Testing
         #expect(table.korea?.ready == false)
         #expect(PRRankTable.coveragePercent(table.korea?.coverage ?? 0) == 7)
         #expect(table.showsPersonalPercent == false)
-        let marked = """
-        {"window":"7d","builtAt":"2026-12-01","bundled":false,"source":"measured","percentReady":true,"shares":[{"n":21,"topShare":0.00165}],"milestones":[{"topPercent":1,"perWeek":9}],"worldAuthors":58154}
+        let thin = """
+        {"window":"7d","builtAt":"2026-12-01","bundled":false,"source":"measured","hoursCovered":159,"method":"empirical","shares":[{"n":21,"topShare":0.00165}],"milestones":[{"topPercent":1,"perWeek":9}],"worldAuthors":58154}
         """.data(using: .utf8)!
-        let shown = try #require(PRRankTable.decode(marked))
+        let full = """
+        {"window":"7d","builtAt":"2026-12-01","bundled":false,"source":"measured","hoursCovered":160,"method":"empirical","shares":[{"n":21,"topShare":0.00165}],"milestones":[{"topPercent":10,"perWeek":3},{"topPercent":5,"perWeek":4},{"topPercent":2,"perWeek":7},{"topPercent":1,"perWeek":9}],"worldAuthors":58154}
+        """.data(using: .utf8)!
+        #expect(try #require(PRRankTable.decode(thin)).showsPersonalPercent == false)
+        let shown = try #require(PRRankTable.decode(full))
         #expect(shown.showsPersonalPercent)
+        #expect(shown.hoursCovered == 160)
         #expect(shown.line(publicCount: 21)?.label == .percent("0.2"))
         #expect(PRRankTable.asOf(table.builtAt) == "12/1")
         #expect(RankLoad.outcome(status: 304, body: Data(), cached: live) == .keepCached)

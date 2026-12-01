@@ -15,9 +15,12 @@ public struct PRRankTable: Codable, Equatable, Sendable {
     /// Korea-profile slice. Nil on the shipped snapshot. A percent is shown only when `ready` is true.
     public var korea: KoreaBasis?
     /// True only when this file's shares are a distribution we can compare with a real weekly count.
-    /// Absent means the percent is withheld. The 2026-12-01 file is a raw count of incomplete
-    /// GH Archive hours, and the 2026-11-28 file is a spline, so neither sets this.
+    /// The app shows a percent only from `hoursCovered`, not from this flag.
     public var percentReady: Bool?
+    /// Hourly GH Archive files actually read, out of 168. Nil on older files.
+    public var hoursCovered: Int?
+    /// How the shares were counted. Nil on the shipped spline.
+    public var method: String?
 
     public struct KoreaBasis: Codable, Equatable, Sendable {
         public var authors: Int
@@ -105,9 +108,10 @@ public struct PRRankTable: Codable, Equatable, Sendable {
         Int((coverage * 100).rounded(.toNearestOrAwayFromZero))
     }
 
-    /// The personal percent is shown only when the file says its shares are comparable to a
-    /// full-week count. A missing flag withholds the percent.
-    public var showsPersonalPercent: Bool { percentReady == true }
+    /// A personal percent is shown only after 160 of the 168 hourly files were read.
+    /// Older files have no `hoursCovered`, so they stay withheld.
+    public static let percentMinHours = 160
+    public var showsPersonalPercent: Bool { (hoursCovered ?? 0) >= Self.percentMinHours }
 
     /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
     public static func asOf(_ builtAt: String) -> String {
