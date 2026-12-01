@@ -356,7 +356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         let home = fullDockHome(SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
         let placed = EdgeDock.onScreen(home, edge: edge, screen: screen,
-                                       minimumWidth: HUDPanel.minWidth, minimumHeight: HUDPanel.minHeight)
+                                       minimumWidth: Double(HUDPanel.minWidth), minimumHeight: Double(HUDPanel.minHeight))
         dockHome = placed
         return NSRect(x: placed.x, y: placed.y, width: placed.width, height: placed.height)
     }
@@ -364,13 +364,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A remembered strip is not the panel. Prefer the last full width.
     private func fullDockHome(_ home: SnapRect) -> SnapRect {
         var home = home
-        let widths = [dockHome?.width ?? 0, Double(prefs.hudWidth), expandedSize?.width ?? 0]
-        if let best = widths.filter({ $0 >= HUDPanel.minWidth }).max(), best > home.width {
+        let widths: [Double] = [dockHome?.width ?? 0, Double(prefs.hudWidth), Double(expandedSize?.width ?? 0)]
+        if let best = widths.filter({ $0 >= Double(HUDPanel.minWidth) }).max(), best > home.width {
             home.width = best
         }
         if home.height <= EdgeDock.thickness + 2 {
-            let heights = [dockHome?.height ?? 0, Double(prefs.hudHeight), expandedSize?.height ?? 0]
-            if let best = heights.filter({ $0 >= HUDPanel.minHeight }).max() {
+            let heights: [Double] = [dockHome?.height ?? 0, Double(prefs.hudHeight), Double(expandedSize?.height ?? 0)]
+            if let best = heights.filter({ $0 >= Double(HUDPanel.minHeight) }).max() {
                 home.height = best
             }
         }
@@ -523,7 +523,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let basis = open ? fullDockHome(home) : home
         let target = open
             ? EdgeDock.onScreen(basis, edge: edge, screen: screen,
-                                minimumWidth: HUDPanel.minWidth, minimumHeight: HUDPanel.minHeight)
+                                minimumWidth: Double(HUDPanel.minWidth), minimumHeight: Double(HUDPanel.minHeight))
             : EdgeDock.strip(basis, edge: edge, screen: screen)
         if open { dockHome = target }
         if open {
