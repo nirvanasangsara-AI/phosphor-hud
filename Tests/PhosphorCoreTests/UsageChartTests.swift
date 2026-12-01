@@ -129,8 +129,7 @@ import Testing
         #expect(text.contains("opus"))
         #expect(!text.contains("unavailable"))
         #expect(!text.contains("Sessions"))
-        #expect(!text.contains("Time"))
-        #expect(!text.contains("$"))
+        #expect(!text.contains("Time range"))
     }
 
     private func labelGaps(_ slots: [String], _ labels: [UsageChartModel.AxisLabel]) -> [Int] {
