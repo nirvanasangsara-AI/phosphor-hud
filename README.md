@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.1
 
-Hovering a chart bar shows that day's detail, and the first click is that same day. The detail lists each service and, when you hover a service, the models and token counts the logs actually have. Session count and clock time are marked unavailable. A click no longer docks a tall panel; docking happens when the panel is dragged onto an edge. The personal rank's date is labeled `순위 기준일`, and the number is a soft lime. A menu item can add private pull requests counted by `gh` on this Mac; the percent is marked as a reference because the comparison sample counts public pull requests only. The Mac name under the chart is the computer name. **Update** checks the latest GitHub release.
+Hovering a chart bar shows that day's detail, and the first click is that same day. The detail lists each service and, when you hover a service, the models and token counts the logs actually have. Session count and clock time are marked unavailable. A click no longer docks a tall panel; docking happens when the panel is dragged onto an edge. The personal rank's date is labeled `순위 기준일`, and the number is a soft lime. The rank basis is 전 세계 or 한국. Korea means profiles that list Korea, and the percent stays hidden until cached profiles cover 80% of that week's authors. A menu item can add private pull requests counted by `gh` on this Mac; the percent is marked as a reference because the comparison sample counts public pull requests only. The Mac name under the chart is the computer name. **Update** checks the latest GitHub release.
 
 ## 0.4.0
 
