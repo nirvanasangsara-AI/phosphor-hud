@@ -59,6 +59,12 @@ final class HUDPanel: NSPanel {
     var frameReason: String?
     /// User content width. A frame wider than the strip and narrower than this is widened, then clamped.
     var contentWidth: CGFloat = 0
+    /// Our own setFrame. windowDidMove and windowDidResize ignore those.
+    var suppressDockCheck = false
+    /// Quit is in progress. Frame changes must not animate or wait.
+    var quitting = false
+    /// A click on the tucked strip opens it. The panel does not know the dock model.
+    var onStripClick: (@MainActor () -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -81,10 +87,12 @@ final class HUDPanel: NSPanel {
     /// The only frame change. AppKit calls this from setFrame and setFrameOrigin, including
     /// autosave restore, content resize, and the collapse expand.
     func place(_ rect: NSRect, reason: String, display: Bool = true, animate: Bool = false) {
+        let was = suppressDockCheck
+        suppressDockCheck = true
         frameReason = reason
-        setFrame(rect, display: display, animate: animate)
+        setFrame(rect, display: display, animate: animate && !quitting)
         frameReason = nil
-        onFrame?(reason)
+        suppressDockCheck = was
     }
 
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {
@@ -164,6 +172,10 @@ final class HUDPanel: NSPanel {
             updateResizeCursor(at: event.locationInWindow)
         }
         if event.type == .leftMouseDown {
+            let thin = frame.width <= EdgeDock.thickness + 2 || frame.height <= EdgeDock.thickness + 2
+            if thin {
+                MainActor.assumeIsolated { self.onStripClick?() }
+            }
             let p = event.locationInWindow
             if MainActor.assumeIsolated({ ReorderModel.shared.isGrip(CGPoint(x: p.x, y: frame.height - p.y)) }) {
                 super.sendEvent(event)

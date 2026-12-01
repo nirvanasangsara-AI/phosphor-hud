@@ -113,4 +113,12 @@ import Testing
         }
         #expect(waited < 0.5)
     }
+
+    @Test @MainActor func quitDoesNotWaitOnALedgerRead() {
+        let missing = FileManager.default.temporaryDirectory
+            .appendingPathComponent("phosphor-missing-\(UUID().uuidString).json")
+        let start = Date()
+        #expect(HostLedgers.coordinatedData(at: missing) == nil)
+        #expect(Date().timeIntervalSince(start) < 1)
+    }
 }

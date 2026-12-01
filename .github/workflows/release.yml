@@ -33,7 +33,11 @@ jobs:
           fetch-depth: 0
 
       - name: Test
-        run: swift test
+        run: |
+          set -euo pipefail
+          # PhosphorTests/HUDFlowTests covers edge tuck, strip hover, pinned-card tooltips,
+          # undock width, quit timing, and a dataless ledger. A failure stops the draft build.
+          swift test
 
       - name: Check version
         run: |

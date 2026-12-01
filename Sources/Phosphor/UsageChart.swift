@@ -177,7 +177,8 @@ struct UsageChartView: View {
                     hoverSource = nil
                     scheduleClear()
                 }
-            }, onRow: { hoverSource = $0 })
+            }, onRow: { hoverSource = $0 },
+                      onClick: { if pinnedDay == day { pinnedDay = nil } })
         }
     }
 
@@ -362,68 +363,77 @@ private struct HoverFrameKey: PreferenceKey {
 }
 
 /// One tracking view over the day card. mouseMoved hits a row and a child window shows the note.
-private struct CardHover: NSViewRepresentable {
-    var frames: [String: CGRect]
-    var tips: [String: String]
-    var onInside: (Bool) -> Void
-    var onRow: (String?) -> Void
+/// Internal so the macOS UI harness can re-register regions and deliver a mouse move.
+final class DayCardHoverSurface: NSView {
+    var frames: [String: CGRect] = [:]
+    var tips: [String: String] = [:]
+    var onInside: ((Bool) -> Void)?
+    var onRow: ((String?) -> Void)?
+    var onClick: (() -> Void)?
+    var logDirectory: URL = Paths.support
+    private var shown: String?
+    private var loggedRegions = ""
+    private var loggedTracking = ""
+    private var installing = false
+    private var tipPanel: NSPanel?
+    private var tipLabel: NSTextField?
 
-    func makeNSView(context: Context) -> HoverView {
-        let view = HoverView()
-        view.onInside = onInside
-        view.onRow = onRow
-        view.frames = frames
-        view.tips = tips
-        return view
+    /// Stay in the hit chain so a SwiftUI re-render cannot leave the tracking area with no owner.
+    /// A click is forwarded through `onClick` so the card can still unpin.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        bounds.contains(point) ? self : nil
     }
 
-    func updateNSView(_ view: HoverView, context: Context) {
-        view.onInside = onInside
-        view.onRow = onRow
-        view.frames = frames
-        view.tips = tips
-        view.logRegionsIfNeeded()
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        installTracking()
     }
 
-    final class HoverView: NSView {
-        var frames: [String: CGRect] = [:]
-        var tips: [String: String] = [:]
-        var onInside: ((Bool) -> Void)?
-        var onRow: ((String?) -> Void)?
-        private var shown: String?
-        private var loggedRegions = ""
-        private var tipPanel: NSPanel?
-        private var tipLabel: NSTextField?
+    /// Called after every SwiftUI update, including a ledger re-render that does not change the bounds.
+    func installTracking() {
+        if installing { return }
+        installing = true
+        defer { installing = false }
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(
+            rect: bounds,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil))
+        window?.acceptsMouseMovedEvents = true
+        let mark = String(format: "tracking %.0fx%.0f", bounds.width, bounds.height)
+        guard mark != loggedTracking else { return }
+        loggedTracking = mark
+        _ = HoverLog.write("\(mark) \(regionText())", directory: logDirectory)
+    }
 
-        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    override func layout() {
+        super.layout()
+        installTracking()
+    }
 
-        override func updateTrackingAreas() {
-            super.updateTrackingAreas()
-            trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(
-                rect: bounds,
-                options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                owner: self,
-                userInfo: nil))
-        }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        window?.acceptsMouseMovedEvents = true
+        installTracking()
+        if window == nil { hide(reason: "window") }
+    }
 
-        override func layout() {
-            super.layout()
-            updateTrackingAreas()
-        }
+    func logRegionsIfNeeded() {
+        let parts = regionText()
+        guard parts != loggedRegions else { return }
+        loggedRegions = parts
+        _ = HoverLog.write("regions \(parts)", directory: logDirectory)
+    }
 
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            window?.acceptsMouseMovedEvents = true
-            if window == nil { hide(reason: "window") }
-        }
+    private func regionText() -> String {
+        tips.keys.sorted().map { "\($0):\(tips[$0]?.count ?? 0)" }.joined(separator: " ")
+    }
 
-        func logRegionsIfNeeded() {
-            let parts = tips.keys.sorted().map { "\($0):\(tips[$0]?.count ?? 0)" }.joined(separator: " ")
-            guard parts != loggedRegions else { return }
-            loggedRegions = parts
-            _ = HoverLog.write("regions \(parts)", directory: Paths.support)
-        }
+    override func mouseUp(with event: NSEvent) {
+        onClick?()
+        super.mouseUp(with: event)
+    }
 
         override func mouseEntered(with event: NSEvent) {
             onInside?(true)
@@ -446,13 +456,13 @@ private struct CardHover: NSViewRepresentable {
             let point = CGPoint(x: local.x, y: bounds.height - local.y)
             let hit = frames.first { $0.value.contains(point) }?.key
             let text = hit.flatMap { tips[$0] } ?? ""
-            _ = HoverLog.write("hit id=\(hit ?? "none") len=\(text.count)", directory: Paths.support)
+            _ = HoverLog.write("hit id=\(hit ?? "none") len=\(text.count)", directory: logDirectory)
             guard hit != shown else { return }
             if let hit, !text.isEmpty {
                 shown = hit
                 onRow?(hit)
                 show(text, near: event)
-                _ = HoverLog.write("show id=\(hit) len=\(text.count)", directory: Paths.support)
+                _ = HoverLog.write("show id=\(hit) len=\(text.count)", directory: logDirectory)
             } else {
                 onRow?(nil)
                 hide(reason: "miss")
@@ -485,7 +495,7 @@ private struct CardHover: NSViewRepresentable {
             let id = shown ?? "none"
             shown = nil
             tipPanel?.orderOut(nil)
-            _ = HoverLog.write("hide id=\(id) reason=\(reason)", directory: Paths.support)
+            _ = HoverLog.write("hide id=\(id) reason=\(reason)", directory: logDirectory)
         }
 
         private func makeTip() -> NSPanel {
@@ -511,6 +521,34 @@ private struct CardHover: NSViewRepresentable {
             tipLabel = field
             return panel
         }
+}
+
+/// SwiftUI wrapper. `updateNSView` re-registers tracking after every re-render.
+private struct CardHover: NSViewRepresentable {
+    var frames: [String: CGRect]
+    var tips: [String: String]
+    var onInside: (Bool) -> Void
+    var onRow: (String?) -> Void
+    var onClick: () -> Void
+
+    func makeNSView(context: Context) -> DayCardHoverSurface {
+        let view = DayCardHoverSurface()
+        view.onInside = onInside
+        view.onRow = onRow
+        view.onClick = onClick
+        view.frames = frames
+        view.tips = tips
+        return view
+    }
+
+    func updateNSView(_ view: DayCardHoverSurface, context: Context) {
+        view.onInside = onInside
+        view.onRow = onRow
+        view.onClick = onClick
+        view.frames = frames
+        view.tips = tips
+        view.logRegionsIfNeeded()
+        view.installTracking()
     }
 }
 

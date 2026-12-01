@@ -1,4 +1,6 @@
-Phosphor 0.4.9
+Phosphor 0.4.10
+
+Pinned day-card notes register again after every redraw, so the date, total, and Claude rows show a tooltip. A tucked strip opens when the pointer is on it, or when it is clicked. Moving or resizing that strip off the screen edge drops the dock on that notification and keeps the new width. Quit returns without waiting on a ledger read.
 
 Ledger files are read after the window is on screen. An iCloud file that is not downloaded yet is started and skipped, then added when it arrives. Auto mode tucks a restored window that sits on a screen edge. Dragging or resizing the panel off that edge clears the dock. Main-panel hover hits are written to hover.log.
 

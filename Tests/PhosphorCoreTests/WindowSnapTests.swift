@@ -223,3 +223,32 @@ import Testing
         #expect(long.first == 0 && long.last == 99)
     }
 }
+
+@Suite struct DockMotionTests {
+    private let display = SnapRect(x: 0, y: 0, width: 3200, height: 1800)
+
+    @Test func aStripOpensWhenThePointerIsOnItAndThePanelClampsInsideTheScreen() {
+        let home = SnapRect(x: 2870, y: 80, width: 330, height: 500)
+        #expect(Collapse.dockEdge(of: home, on: display) == .right)
+        let strip = EdgeDock.strip(home, edge: .right, screen: display)
+        #expect(strip.width == 14)
+        #expect(strip.maxX == display.maxX)
+        #expect(EdgeDock.wantsOpen(pointerX: strip.midX, pointerY: strip.midY,
+                                   strip: strip, edge: .right, screen: display, home: home))
+        #expect(EdgeDock.wantsOpen(pointerX: display.maxX - 1, pointerY: strip.midY,
+                                   strip: strip, edge: .right, screen: display, home: home))
+        #expect(EdgeDock.wantsOpen(pointerX: strip.minX - 40, pointerY: strip.midY,
+                                   strip: strip, edge: .right, screen: display, home: home) == false)
+        let opened = EdgeDock.fitted(home, edge: .right, screen: display)
+        #expect(opened.width == 330)
+        #expect(opened.maxX <= display.maxX)
+        #expect(opened.minX >= display.minX)
+    }
+
+    @Test func movingATuckedPanelOffTheEdgeKeepsTheNewWidth() {
+        let moved = SnapRect(x: 1920, y: 80, width: 330, height: 500)
+        #expect(EdgeDock.contentWidthAfterMove(frame: moved, display: display, visible: display) == 330)
+        let strip = SnapRect(x: display.maxX - 14, y: 80, width: 14, height: 500)
+        #expect(EdgeDock.contentWidthAfterMove(frame: strip, display: display, visible: display) == nil)
+    }
+}

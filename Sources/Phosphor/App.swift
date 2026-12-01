@@ -119,7 +119,7 @@ final class DockModel: ObservableObject {
 
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let demo = CommandLine.arguments.contains("--demo")
         || ProcessInfo.processInfo.environment["PHOSPHOR_DEMO"] != nil
     private lazy var store = UsageStore(demo: demo)
@@ -165,10 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.clearDockIfAway(reason: "user-resize")
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
-        panel.onFrame = { [weak self] reason in
-            guard reason != "dock-open", reason != "dock-close", reason != "undock" else { return }
-            self?.clearDockIfAway(reason: reason)
-        }
+        panel.onStripClick = { [weak self] in self?.openTuckedStrip() }
+        panel.delegate = self
         CollapseInput.send = { [weak self] event in
             self?.sendCollapse(event)
         }
@@ -471,10 +469,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.invalidateShadow()
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        HostLedgers.allowReads = false
+        panel?.suppressDockCheck = true
+        panel?.quitting = true
+        return .terminateNow
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        HostLedgers.allowReads = false
+        panel.suppressDockCheck = true
+        panel.quitting = true
         guard !prefs.collapse.expanded else { return }
         restoreExpandedFrame(animate: false)
         panel.saveFrame(usingName: "PhosphorHUD")
+    }
+
+    /// Called on the main thread by AppKit. Isolated work runs before this notification returns.
+    nonisolated func windowDidMove(_ notification: Notification) {
+        MainActor.assumeIsolated { userChangedFrame("windowDidMove") }
+    }
+
+    nonisolated func windowDidResize(_ notification: Notification) {
+        MainActor.assumeIsolated { userChangedFrame("windowDidResize") }
+    }
+
+    /// Accessibility and the user move the window without our place(). Drop the dock on that event.
+    private func userChangedFrame(_ reason: String) {
+        guard let panel, !panel.suppressDockCheck, !panel.quitting, DockModel.shared.edge != nil else { return }
+        guard !stillTouchingEdge() else { return }
+        releaseDockKeepingFrame(reason)
+    }
+
+    /// True when the window is still on the display edge or the visible edge the strip was placed on.
+    private func stillTouchingEdge() -> Bool {
+        if autoDockEdge() != nil { return true }
+        guard let panel, let vis = panel.screen?.visibleFrame else { return false }
+        let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        return EdgeDock.edge(of: frame, on: screen, tolerance: Collapse.edgeBand) != nil
     }
 
     /// The window's width is the content width. A user-sized panel uses hudWidth, then the screen clamp.
@@ -517,14 +550,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A move or resize that leaves every display edge clears the dock. The decision uses the display frame.
     private func clearDockIfAway(reason: String) {
         guard DockModel.shared.edge != nil else { return }
-        guard let choice = autoDockEdge() else {
-            _ = DockLog.write("Phosphor dock clear \(reason): panel left the edge", directory: Paths.support)
-            undock(restoreAt: panel?.frame.origin ?? .zero)
-            return
+        guard autoDockEdge() == nil else { return }
+        releaseDockKeepingFrame(reason)
+    }
+
+    /// Keep the frame the user or Accessibility just set. Do not put the 14-point strip width back.
+    private func releaseDockKeepingFrame(_ reason: String) {
+        guard let panel else { return }
+        let width = panel.frame.width
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        panel.dockEdge = nil
+        panel.dockSize = nil
+        panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
+        panel.maxSize = NSSize(width: 10000, height: 10000)
+        if width >= HUDPanel.minWidth {
+            prefs.hudUserSized = true
+            prefs.hudWidth = width
+            panel.contentWidth = width
         }
-        if choice != DockModel.shared.edge {
-            DockModel.shared.edge = choice
+        if panel.frame.height < HUDPanel.minHeight, width >= HUDPanel.minWidth {
+            var frame = panel.frame
+            let height = max(prefs.hudHeight, HUDPanel.minHeight)
+            let top = frame.maxY
+            frame.size.height = height
+            frame.origin.y = top - height
+            panel.place(frame, reason: "undock-keep")
         }
+        _ = DockLog.write(String(format: "Phosphor dock clear %@: kept frame=(%.0f,%.0f,%.0f,%.0f) hudWidth=%.0f",
+                                reason, panel.frame.minX, panel.frame.minY, panel.frame.width, panel.frame.height, prefs.hudWidth),
+                          directory: Paths.support)
     }
 
     private func refreshDock() {
@@ -548,7 +603,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         DockModel.shared.edge = attached
         DockModel.shared.open = false
-        applyDock(open: false, animate: true)
+        applyDock(open: false, animate: false)
     }
 
     private func pollDock() {
@@ -556,19 +611,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         let mouse = NSEvent.mouseLocation
         let onWall = EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
+        let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
         if DockModel.shared.open {
             if inside || onWall { return }
             wallSince = nil
             DockModel.shared.open = false
-            applyDock(open: false, animate: true)
+            applyDock(open: false, animate: false)
             return
         }
-        guard onWall else { wallSince = nil; return }
+        guard EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home) else {
+            wallSince = nil
+            return
+        }
         if wallSince == nil { wallSince = Date() }
         guard EdgeDock.dwellReady(since: wallSince, now: Date()) else { return }
+        openTuckedStrip()
+    }
+
+    /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.
+    private func openTuckedStrip() {
+        guard DockModel.shared.edge != nil, DockModel.shared.tucked else { return }
         DockModel.shared.open = true
-        applyDock(open: true, animate: true)
+        applyDock(open: true, animate: false)
     }
 
     private func applyDock(open: Bool, animate: Bool) {
@@ -680,7 +745,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dockHome = frame
         DockModel.shared.edge = edge
         DockModel.shared.open = false
-        applyDock(open: false, animate: true)
+        applyDock(open: false, animate: false)
     }
 
     private func undock(restoreAt origin: NSPoint) {

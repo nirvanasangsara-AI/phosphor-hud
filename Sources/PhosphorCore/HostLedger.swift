@@ -138,19 +138,45 @@ public enum HostLedgers {
         return Date().timeIntervalSince(start)
     }
 
-    /// Reads with a file coordinator and gives up after `timeout` so a stuck file cannot hold launch.
+    /// Set false on quit so a file coordinator cannot keep the process alive.
+    public static var allowReads = true
+    /// File coordination never runs on the main queue or the caller's queue.
+    static let readQueue = DispatchQueue(label: "phosphor.ledger.read", qos: .utility)
+
+    /// Reads with a file coordinator and gives up after `timeout`. The main thread never waits.
     public static func coordinatedData(at url: URL, timeout: TimeInterval = 0.4) -> Data? {
+        guard allowReads else { return nil }
+        if Thread.isMainThread {
+            let message = "Phosphor refused a main-thread file read of \(url.lastPathComponent)\n"
+            if let bytes = message.data(using: .utf8) {
+                try? FileHandle.standardError.write(contentsOf: bytes)
+            }
+            fputs(message, stderr)
+            fflush(stderr)
+            return nil
+        }
         let box = CoordinatedBox()
         let done = DispatchSemaphore(value: 0)
-        DispatchQueue.global(qos: .utility).async {
+        // A private queue, not the caller's. coordinate() can message the main thread;
+        // the caller must not be the main thread, and quit must not wait out the timeout.
+        HostLedgers.readQueue.async {
+            guard HostLedgers.allowReads else {
+                done.signal()
+                return
+            }
             var error: NSError?
-            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
+            NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &error) { readURL in
+                guard HostLedgers.allowReads else { return }
                 box.data = try? Data(contentsOf: readURL)
             }
             done.signal()
         }
-        guard done.wait(timeout: .now() + timeout) == .success else { return nil }
-        return box.data
+        let slice = 0.05
+        let deadline = Date().addingTimeInterval(timeout)
+        while HostLedgers.allowReads && Date() < deadline {
+            if done.wait(timeout: .now() + slice) == .success { return box.data }
+        }
+        return nil
     }
 
     public static func load(directory: URL, fileManager: FileManager = .default) -> (ledgers: [HostLedger], pending: [URL]) {

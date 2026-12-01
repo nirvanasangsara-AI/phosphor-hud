@@ -237,6 +237,21 @@ public enum EdgeDock {
         x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY
     }
 
+    /// A moved frame that has left every edge should keep its width when that width is a real panel.
+    /// Nil means the window is still on an edge and the dock stays.
+    public static func contentWidthAfterMove(frame: SnapRect, display: SnapRect, visible: SnapRect, minimumWidth: Double = 240) -> Double? {
+        if Collapse.dockEdge(of: frame, on: display) != nil { return nil }
+        if edge(of: frame, on: visible, tolerance: Collapse.edgeBand) != nil { return nil }
+        guard frame.width >= minimumWidth else { return nil }
+        return frame.width
+    }
+
+    /// Hovering the tucked strip, or the 2-point screen edge, is enough to open it.
+    public static func wantsOpen(pointerX: Double, pointerY: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
+        if contains(x: pointerX, y: pointerY, rect: strip) { return true }
+        return onWall(x: pointerX, y: pointerY, edge: edge, screen: screen, span: home)
+    }
+
     /// True once the pointer has stayed on the wall for `dwell` seconds.
     public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
         guard let since else { return false }
