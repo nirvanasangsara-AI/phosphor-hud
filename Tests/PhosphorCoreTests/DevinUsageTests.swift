@@ -12,7 +12,7 @@ import Testing
     private var now: Date { Date(timeIntervalSince1970: 1_764_547_200) } // 2025-12-01 00:00 UTC
 
     @Test func v3SessionsSumACUAndDropIdentifiers() {
-        let today = now.timeIntervalSince1970 - 3600
+        let today = now.timeIntervalSince1970 + 3600
         let older = now.timeIntervalSince1970 - 5 * 86_400
         let ancient = now.timeIntervalSince1970 - 40 * 86_400
         let sessions: [[String: Any]] = [
