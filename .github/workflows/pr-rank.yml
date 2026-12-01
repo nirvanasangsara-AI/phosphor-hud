@@ -42,6 +42,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          if [ ! -f workers/pr-rank/dist/rank.json ]; then
+            echo "No complete week. Leaving the previous rank.json on the release."
+            cat workers/pr-rank/dist/status.json || true
+            exit 0
+          fi
           notes="Weekly public-PR counts from GH Archive. The date inside rank.json is when this run finished. Korea percentages are included only after cached profiles cover 80% of the week's authors. This job does not query BigQuery."
           if ! gh release view rank-data >/dev/null 2>&1; then
             gh release create rank-data --prerelease --title "PR rank table" --notes "$notes" \
