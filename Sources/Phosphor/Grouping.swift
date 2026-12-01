@@ -133,7 +133,8 @@ struct FamilyGroupView: View {
                     ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
                                 connect: Connect.supported.contains(s.id) ? { store.connect(s.id) } : nil,
                                 note: store.connectNotes[s.id], account: store.accounts[s.id],
-                                health: store.status.health[s.id], logged: nil)
+                                health: store.status.health[s.id], logged: nil,
+                                logSnapshot: store.logs.snapshot)
                         .reorderable(s.id, scope: scope, store: store, theme: theme)
                 }
                 .padding(.leading, 12)
