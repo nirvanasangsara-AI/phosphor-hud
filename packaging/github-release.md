@@ -1,4 +1,8 @@
-Phosphor 0.4.1
+Phosphor 0.4.2
+
+0.4.1 is the first build with Update. If you are still on 0.4.0, install this release from Phosphor.dmg or Phosphor.zip once. After that, Update in the menu replaces the app.
+
+Choosing 한국 before a Korea sample exists shows the sample sentence and the measurement date, not a blank line. A Korea percent appears only after cached profiles cover 80% of that week's authors.
 
 0.4.0 does not have an Update item. Install this release once: open Phosphor.dmg and drag Phosphor to Applications, or use Phosphor.zip if a disk image does not open. From 0.4.1 on, Update in the menu bar menu and on the panel checks the latest GitHub release, downloads Phosphor.zip, replaces the app, clears quarantine, and opens it again. If GitHub cannot be reached or the app folder cannot be written, Phosphor says so and opens the release page.
 
