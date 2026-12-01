@@ -153,6 +153,12 @@ import Testing
         #expect(DayCardNotes.sharePercent(dayTokens: 140, fourteenDayAverage: 100) == 140)
         #expect(DayCardNotes.sharePercent(dayTokens: 10, fourteenDayAverage: 0) == nil)
         #expect(DayCardNotes.tokenParts(input: 0, output: 4, cache: 0, text: { "\($0)" }) == "out 4")
+        let regions = HoverRegion.card(rows)
+        for id in ["title", "claude", "total"] {
+            let region = regions.first { $0.id == id }
+            #expect(region != nil)
+            #expect(!(region?.text.isEmpty ?? true))
+        }
     }
 
     @Test func aPinnedServiceNoteOmitsUnknownSessionAndTime() {

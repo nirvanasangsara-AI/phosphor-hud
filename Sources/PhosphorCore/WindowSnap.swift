@@ -108,14 +108,33 @@ public enum EdgeDock {
         return f
     }
 
+    public struct EdgeDistances: Equatable, Sendable {
+        public var left: Double
+        public var right: Double
+        public var bottom: Double
+        public var top: Double
+        public init(left: Double, right: Double, bottom: Double, top: Double) {
+            self.left = left
+            self.right = right
+            self.bottom = bottom
+            self.top = top
+        }
+    }
+
+    /// Absolute distance from each side of `frame` to the same side of `screen`.
+    /// Pass the display's full frame, not its visibleFrame: a Dock inset makes the right
+    /// distance look large even when the window is flush with the display edge.
+    public static func edgeDistances(_ frame: SnapRect, on screen: SnapRect) -> EdgeDistances {
+        EdgeDistances(left: abs(frame.minX - screen.minX),
+                      right: abs(frame.maxX - screen.maxX),
+                      bottom: abs(frame.minY - screen.minY),
+                      top: abs(frame.maxY - screen.maxY))
+    }
+
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
     public static func edge(of frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> DockEdge? {
-        let pairs: [(DockEdge, Double)] = [
-            (.left, abs(frame.minX - screen.minX)),
-            (.right, abs(frame.maxX - screen.maxX)),
-            (.bottom, abs(frame.minY - screen.minY)),
-            (.top, abs(frame.maxY - screen.maxY)),
-        ]
+        let d = edgeDistances(frame, on: screen)
+        let pairs: [(DockEdge, Double)] = [(.left, d.left), (.right, d.right), (.bottom, d.bottom), (.top, d.top)]
         guard let best = pairs.min(by: { $0.1 < $1.1 }), best.1 <= tolerance else { return nil }
         return best.0
     }

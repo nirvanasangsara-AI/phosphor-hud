@@ -56,6 +56,8 @@ final class HUDPanel: NSPanel {
     var dockSize: NSSize?
     /// Why the next setFrame is happening. Logged with the proposed frame and the clamped result.
     var frameReason: String?
+    /// User content width. A frame wider than the strip and narrower than this is widened, then clamped.
+    var contentWidth: CGFloat = 0
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -106,6 +108,9 @@ final class HUDPanel: NSPanel {
             return frameRect
         }
         var proposed = SnapRect(x: frameRect.minX, y: frameRect.minY, width: frameRect.width, height: frameRect.height)
+        if contentWidth >= Self.minWidth, proposed.width > EdgeDock.thickness + 20, contentWidth > proposed.width {
+            proposed.width = contentWidth
+        }
         if let edge = dockEdge, let saved = dockSize {
             switch edge {
             case .left, .right:

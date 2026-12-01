@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 placeTopRight()
             }
             panel.setFrameAutosaveName("PhosphorHUD")
+            syncContentWidth()
             panel.place(panel.frame, reason: "launch")
             clampRestoredFrame()
         }
@@ -467,7 +468,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.saveFrame(usingName: "PhosphorHUD")
     }
 
+    /// The window's width is the content width. A user-sized panel uses hudWidth, then the screen clamp.
+    private func syncContentWidth() {
+        guard let panel else { return }
+        let width = prefs.hudUserSized && prefs.hudWidth >= HUDPanel.minWidth ? prefs.hudWidth : 0
+        panel.contentWidth = width
+        guard width >= HUDPanel.minWidth, !DockModel.shared.tucked, abs(panel.frame.width - width) > 0.5 else { return }
+        var frame = panel.frame
+        frame.size.width = width
+        panel.place(frame, reason: "content-width")
+    }
+
     private func applyPrefs() {
+        syncContentWidth()
         panel.alphaValue = prefs.opacity
         updateMouseThrough()
         if statusItem != nil { updateStatusIcon(store.snapshots) }
@@ -612,12 +625,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    /// Screen edge the open panel is touching, within `Collapse.edgeBand`.
+    /// Screen edge the open panel is touching, within `Collapse.edgeBand` of the display edge.
+    /// The display frame is used, not visibleFrame: a Dock inset would make a flush window look 80pt away.
     private func autoDockEdge() -> DockEdge? {
-        guard let panel, DockModel.shared.edge == nil, let vis = panel.screen?.visibleFrame else { return nil }
+        guard let panel, let host = panel.screen else {
+            _ = DockLog.write("Phosphor dock auto-collapse: no screen", directory: Paths.support)
+            return nil
+        }
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        return Collapse.dockEdge(of: frame, on: screen)
+        let full = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
+        let vis = host.visibleFrame
+        let visible = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let onDisplay = EdgeDock.edgeDistances(frame, on: full)
+        let onVisible = EdgeDock.edgeDistances(frame, on: visible)
+        let choice = Collapse.dockEdge(of: frame, on: full)
+        let line = String(format: "Phosphor dock auto-collapse: frame=(%.0f,%.0f,%.0f,%.0f) screen=(%.0f,%.0f,%.0f,%.0f) visible=(%.0f,%.0f,%.0f,%.0f) dist screen L=%.0f R=%.0f B=%.0f T=%.0f visible L=%.0f R=%.0f B=%.0f T=%.0f choice=%@ docked=%@",
+                          frame.x, frame.y, frame.width, frame.height,
+                          full.x, full.y, full.width, full.height,
+                          visible.x, visible.y, visible.width, visible.height,
+                          onDisplay.left, onDisplay.right, onDisplay.bottom, onDisplay.top,
+                          onVisible.left, onVisible.right, onVisible.bottom, onVisible.top,
+                          choice?.rawValue ?? "none",
+                          DockModel.shared.edge?.rawValue ?? "none")
+        _ = DockLog.write(line, directory: Paths.support)
+        NSLog("%@", line)
+        return choice
     }
 
     /// Auto-collapse for a panel already on a screen edge: the thin strip, not a shorter window.

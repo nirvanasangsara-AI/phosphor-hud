@@ -11,6 +11,7 @@ struct UsageChartView: View {
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
     @State private var hoverSource: String?
+    @State private var hoverFrames: [String: CGRect] = [:]
     @State private var chartInside = false
     @State private var cardInside = false
 
@@ -86,13 +87,6 @@ struct UsageChartView: View {
             chart.frame(height: chartHeight)
             if let day = shownDay {
                 dayCard(day)
-                    .background(RowTracker(onChange: { inside in
-                        cardInside = inside
-                        if !inside {
-                            hoverSource = nil
-                            scheduleClear()
-                        }
-                    }))
                     .onTapGesture {
                         if pinnedDay == day { pinnedDay = nil }
                     }
@@ -151,7 +145,7 @@ struct UsageChartView: View {
         let byID = Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0) })
         return VStack(alignment: .leading, spacing: 6) {
             if let title = byID["title"] {
-                dayRow(id: title.id, tip: title.tip) {
+                dayRow(id: title.id) {
                     Text(theme.name(title.label))
                         .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
                 }
@@ -160,10 +154,10 @@ struct UsageChartView: View {
                 Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
             }
             ForEach(services, id: \.source) { service in
-                serviceBlock(service, tip: byID[service.source]?.tip ?? "")
+                serviceBlock(service)
             }
             if let total = byID["total"] {
-                dayRow(id: total.id, tip: total.tip) {
+                dayRow(id: total.id) {
                     Text(theme.name(total.label))
                         .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
                 }
@@ -173,33 +167,33 @@ struct UsageChartView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.dim.opacity(0.35), lineWidth: 1))
+        .coordinateSpace(name: "dayCard")
+        .onPreferenceChange(HoverFrameKey.self) { hoverFrames = $0 }
+        .overlay {
+            CardHover(frames: hoverFrames, tips: Dictionary(uniqueKeysWithValues: notes.map { ($0.id, $0.tip) }),
+                      onInside: { inside in
+                cardInside = inside
+                if !inside {
+                    hoverSource = nil
+                    scheduleClear()
+                }
+            }, onRow: { hoverSource = $0 })
+        }
     }
 
-    /// A row in the pinned day card. The note is a view under the row, not a `.help` tooltip.
-    private func dayRow<V: View>(id: String, tip: String, @ViewBuilder content: () -> V) -> some View {
+    /// The row's frame is reported for the card-level tracking view. The note itself is a child window.
+    private func dayRow<V: View>(id: String, @ViewBuilder content: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             content()
-            if pinnedDay != nil, hoverSource == id, !tip.isEmpty {
-                Text(theme.name(tip))
-                    .font(theme.font(11))
-                    .foregroundStyle(theme.fg)
-                    .padding(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(theme.fg.opacity(0.14), in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(RoundedRectangle(cornerRadius: 4).stroke(theme.dim.opacity(0.45), lineWidth: 1))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .background(RowTracker(onChange: { inside in
-            cardInside = inside || cardInside
-            if inside {
-                hoverSource = id
-            } else if hoverSource == id {
-                hoverSource = nil
+        .background {
+            GeometryReader { geo in
+                Color.clear.preference(key: HoverFrameKey.self,
+                                       value: [id: geo.frame(in: .named("dayCard"))])
             }
-        }))
+        }
     }
 
     private func dayNotes(day: String, detail: UsageChartModel.DayDetail, services: [UsageLedger.DayServiceUse]) -> [DayCardNotes.Row] {
@@ -248,9 +242,9 @@ struct UsageChartView: View {
             share: share)
     }
 
-    private func serviceBlock(_ service: UsageLedger.DayServiceUse, tip: String) -> some View {
+    private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {
         let info = ProviderInfo.lookup(service.source)
-        return dayRow(id: service.source, tip: tip) {
+        return dayRow(id: service.source) {
             Text(theme.name("\(info.name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"))
                 .font(theme.font(13, .semibold)).foregroundStyle(theme.tint(info)).lineLimit(1)
         }
@@ -360,42 +354,162 @@ struct UsageChartView: View {
     }
 }
 
-/// Per-row tracking. `.activeAlways` fires while the panel is not key. `.help` does not.
-private struct RowTracker: NSViewRepresentable {
-    var onChange: (Bool) -> Void
+private struct HoverFrameKey: PreferenceKey {
+    static var defaultValue: [String: CGRect] = [:]
+    static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
 
-    func makeNSView(context: Context) -> TrackerView {
-        let view = TrackerView()
-        view.onChange = onChange
+/// One tracking view over the day card. mouseMoved hits a row and a child window shows the note.
+private struct CardHover: NSViewRepresentable {
+    var frames: [String: CGRect]
+    var tips: [String: String]
+    var onInside: (Bool) -> Void
+    var onRow: (String?) -> Void
+
+    func makeNSView(context: Context) -> HoverView {
+        let view = HoverView()
+        view.onInside = onInside
+        view.onRow = onRow
+        view.frames = frames
+        view.tips = tips
         return view
     }
 
-    func updateNSView(_ view: TrackerView, context: Context) {
-        view.onChange = onChange
+    func updateNSView(_ view: HoverView, context: Context) {
+        view.onInside = onInside
+        view.onRow = onRow
+        view.frames = frames
+        view.tips = tips
+        view.logRegionsIfNeeded()
     }
 
-    final class TrackerView: NSView {
-        var onChange: ((Bool) -> Void)?
+    final class HoverView: NSView {
+        var frames: [String: CGRect] = [:]
+        var tips: [String: String] = [:]
+        var onInside: ((Bool) -> Void)?
+        var onRow: ((String?) -> Void)?
+        private var shown: String?
+        private var loggedRegions = ""
+        private var tipPanel: NSPanel?
+        private var tipLabel: NSTextField?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
         override func updateTrackingAreas() {
             super.updateTrackingAreas()
             trackingAreas.forEach(removeTrackingArea)
-            addTrackingArea(NSTrackingArea(rect: bounds,
-                                           options: [.activeAlways, .mouseEnteredAndExited, .inVisibleRect],
-                                           owner: self, userInfo: nil))
+            addTrackingArea(NSTrackingArea(
+                rect: bounds,
+                options: [.mouseMoved, .mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil))
+        }
+
+        override func layout() {
+            super.layout()
+            updateTrackingAreas()
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             window?.acceptsMouseMovedEvents = true
+            if window == nil { hide(reason: "window") }
         }
 
-        override func mouseEntered(with event: NSEvent) { onChange?(true) }
-        override func mouseExited(with event: NSEvent) { onChange?(false) }
+        func logRegionsIfNeeded() {
+            let parts = tips.keys.sorted().map { "\($0):\(tips[$0]?.count ?? 0)" }.joined(separator: " ")
+            guard parts != loggedRegions else { return }
+            loggedRegions = parts
+            _ = HoverLog.write("regions \(parts)", directory: Paths.support)
+        }
 
-        override func layout() {
-            super.layout()
-            updateTrackingAreas()
+        override func mouseEntered(with event: NSEvent) {
+            onInside?(true)
+            move(event)
+        }
+
+        override func mouseMoved(with event: NSEvent) {
+            onInside?(true)
+            move(event)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onInside?(false)
+            onRow?(nil)
+            hide(reason: "exit")
+        }
+
+        private func move(_ event: NSEvent) {
+            let local = convert(event.locationInWindow, from: nil)
+            let point = CGPoint(x: local.x, y: bounds.height - local.y)
+            let hit = frames.first { $0.value.contains(point) }?.key
+            let text = hit.flatMap { tips[$0] } ?? ""
+            _ = HoverLog.write("hit id=\(hit ?? "none") len=\(text.count)", directory: Paths.support)
+            guard hit != shown else { return }
+            if let hit, !text.isEmpty {
+                shown = hit
+                onRow?(hit)
+                show(text, near: event)
+                _ = HoverLog.write("show id=\(hit) len=\(text.count)", directory: Paths.support)
+            } else {
+                onRow?(nil)
+                hide(reason: "miss")
+            }
+        }
+
+        private func show(_ text: String, near event: NSEvent) {
+            guard let window else { return }
+            let panel = tipPanel ?? makeTip()
+            let field = tipLabel!
+            field.stringValue = text
+            let width: CGFloat = 280
+            let measured = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 16, height: 400))
+                ?? NSSize(width: width - 16, height: 16)
+            let height = min(220, max(28, ceil(measured.height) + 12))
+            field.frame = NSRect(x: 8, y: 6, width: width - 16, height: height - 12)
+            let screenPoint = window.convertPoint(toScreen: event.locationInWindow)
+            var origin = NSPoint(x: screenPoint.x + 12, y: screenPoint.y + 12)
+            if let vis = window.screen?.visibleFrame {
+                if origin.x + width > vis.maxX { origin.x = vis.maxX - width - 4 }
+                if origin.x < vis.minX { origin.x = vis.minX + 4 }
+                if origin.y + height > vis.maxY { origin.y = screenPoint.y - height - 8 }
+            }
+            panel.setFrame(NSRect(x: origin.x, y: origin.y, width: width, height: height), display: true)
+            panel.orderFrontRegardless()
+        }
+
+        private func hide(reason: String) {
+            guard shown != nil || tipPanel?.isVisible == true else { return }
+            let id = shown ?? "none"
+            shown = nil
+            tipPanel?.orderOut(nil)
+            _ = HoverLog.write("hide id=\(id) reason=\(reason)", directory: Paths.support)
+        }
+
+        private func makeTip() -> NSPanel {
+            let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 36),
+                                styleMask: [.borderless, .nonactivatingPanel],
+                                backing: .buffered, defer: false)
+            panel.isFloatingPanel = true
+            panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 2)
+            panel.backgroundColor = NSColor(white: 0.12, alpha: 0.96)
+            panel.isOpaque = false
+            panel.hasShadow = true
+            panel.ignoresMouseEvents = true
+            panel.hidesOnDeactivate = false
+            let field = NSTextField(wrappingLabelWithString: "")
+            field.textColor = .white
+            field.font = .systemFont(ofSize: 11)
+            field.drawsBackground = false
+            field.isBezeled = false
+            field.isEditable = false
+            field.isSelectable = false
+            panel.contentView?.addSubview(field)
+            tipPanel = panel
+            tipLabel = field
+            return panel
         }
     }
 }
