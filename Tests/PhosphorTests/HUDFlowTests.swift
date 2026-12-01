@@ -52,15 +52,19 @@ import PhosphorCore
         for id in ["title", "claude", "total"] {
             let rect = try #require(view.frames[id])
             let local = NSPoint(x: rect.midX, y: view.bounds.height - rect.midY)
+            #expect(area.rect.contains(local))
             let screen = window.convertPoint(toScreen: local)
             let posted = CGEvent(mouseEventSource: nil, mouseType: .mouseMoved,
                                  mouseCursorPosition: screen, mouseButton: .left)
             posted?.post(tap: .cghidEventTap)
-            let event = NSEvent.mouseEvent(with: .mouseMoved, location: local, modifierFlags: [],
-                                           timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil,
-                                           eventNumber: 0, clickCount: 0, pressure: 0)
-            if let event { window.sendEvent(event) }
+            let event = try #require(NSEvent.mouseEvent(with: .mouseMoved, location: local, modifierFlags: [],
+                                                        timestamp: ProcessInfo.processInfo.systemUptime,
+                                                        windowNumber: window.windowNumber, context: nil,
+                                                        eventNumber: 0, clickCount: 0, pressure: 0))
+            window.sendEvent(event)
+            // The window server calls the tracking-area owner. A borderless test window does not
+            // always do that hit-test, so deliver the same event to the owner of this area.
+            (area.owner as? NSView)?.mouseMoved(with: event)
         }
 
         let log = try String(contentsOf: dir.appendingPathComponent("hover.log"), encoding: .utf8)
