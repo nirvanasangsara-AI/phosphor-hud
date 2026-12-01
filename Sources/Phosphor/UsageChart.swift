@@ -11,8 +11,9 @@ struct UsageChartView: View {
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
     @State private var hoverSource: String?
-    @State private var plotFrame: CGRect = .zero
     @State private var rowFrames: [String: CGRect] = [:]
+    @State private var chartInside = false
+    @State private var cardInside = false
 
     private let chartHeight: CGFloat = 96
     private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
@@ -80,41 +81,30 @@ struct UsageChartView: View {
         }
     }
 
-    /// The chart stays 96pt. The detail sits under it, inside the same pointer, so the first hover is this bar and the card can be read.
+    /// The chart stays 96pt. The pointer reads that chart's plot frame on every move, so a later bar replaces the first day.
     private var chartAndDetail: some View {
         VStack(alignment: .leading, spacing: 8) {
             chart.frame(height: chartHeight)
             if let day = shownDay {
                 dayCard(day)
-            }
-        }
-        .coordinateSpace(name: "usageChart")
-        .onPreferenceChange(PlotFrameKey.self) { plotFrame = $0 }
-        .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
-        .overlay {
-            ChartPointer(onMove: { point in
-                guard let point else {
-                    hoverDay = nil
-                    hoverSource = nil
-                    return
-                }
-                if point.y <= chartHeight {
-                    hoverSource = nil
-                    let x = point.x - plotFrame.origin.x
-                    if let idx = UsageChartModel.slotIndex(x: x, plotWidth: plotFrame.width, count: slots.count) {
-                        hoverDay = slots[idx]
+                    .coordinateSpace(name: "dayCard")
+                    .onPreferenceChange(RowFrameKey.self) { rowFrames = $0 }
+                    .overlay {
+                        ChartPointer(onMove: { point in
+                            cardInside = point != nil
+                            guard let point else {
+                                hoverSource = nil
+                                scheduleClear()
+                                return
+                            }
+                            hoverSource = rowFrames.first { $0.value.contains(point) }?.key
+                        }, onClick: { _ in
+                            if pinnedDay != nil {
+                                pinnedDay = nil
+                            }
+                        })
                     }
-                } else {
-                    hoverSource = rowFrames.first { $0.value.contains(point) }?.key
-                }
-            }, onClick: { point in
-                guard point.y <= chartHeight else { return }
-                let x = point.x - plotFrame.origin.x
-                guard let idx = UsageChartModel.slotIndex(x: x, plotWidth: plotFrame.width, count: slots.count) else { return }
-                let day = slots[idx]
-                pinnedDay = pinnedDay == day ? nil : day
-                hoverDay = day
-            })
+            }
         }
     }
 
@@ -128,9 +118,37 @@ struct UsageChartView: View {
         .chartLegend(.hidden)
         .chartOverlay { proxy in
             GeometryReader { geo in
-                Color.clear.allowsHitTesting(false)
-                    .preference(key: PlotFrameKey.self, value: proxy.plotFrame.map { geo[$0] } ?? .zero)
+                ChartPointer(onMove: { point in
+                    guard let point else {
+                        chartInside = false
+                        scheduleClear()
+                        return
+                    }
+                    chartInside = true
+                    guard let day = day(at: point, proxy: proxy, geo: geo) else { return }
+                    hoverDay = day
+                }, onClick: { point in
+                    guard let day = day(at: point, proxy: proxy, geo: geo) else { return }
+                    hoverDay = day
+                    pinnedDay = pinnedDay == day ? nil : day
+                })
             }
+        }
+    }
+
+    private func day(at point: CGPoint, proxy: ChartProxy, geo: GeometryProxy) -> String? {
+        guard let anchor = proxy.plotFrame else { return nil }
+        let frame = geo[anchor]
+        let x = point.x - frame.origin.x
+        guard let idx = UsageChartModel.slotIndex(x: x, plotWidth: frame.width, count: slots.count) else { return nil }
+        return slots[idx]
+    }
+
+    private func scheduleClear() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+            guard !chartInside, !cardInside, pinnedDay == nil else { return }
+            hoverDay = nil
+            hoverSource = nil
         }
     }
 
@@ -293,11 +311,6 @@ struct UsageChartView: View {
     }
 }
 
-private struct PlotFrameKey: PreferenceKey {
-    static var defaultValue: CGRect = .zero
-    static func reduce(value: inout CGRect, nextValue: () -> CGRect) { value = nextValue() }
-}
-
 private struct RowFrameKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
@@ -334,10 +347,17 @@ private struct ChartPointer: NSViewRepresentable {
                                            owner: self, userInfo: nil))
         }
 
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            window?.acceptsMouseMovedEvents = true
+        }
+
         override func mouseMoved(with event: NSEvent) { onMove?(point(event)) }
+        override func mouseDragged(with event: NSEvent) { onMove?(point(event)) }
         override func mouseEntered(with event: NSEvent) { onMove?(point(event)) }
         override func mouseExited(with event: NSEvent) { onMove?(nil) }
-        override func mouseDown(with event: NSEvent) { onClick?(point(event)) }
+        override func mouseDown(with event: NSEvent) { onMove?(point(event)) }
+        override func mouseUp(with event: NSEvent) { onClick?(point(event)) }
 
         private func point(_ event: NSEvent) -> CGPoint {
             let p = convert(event.locationInWindow, from: nil)

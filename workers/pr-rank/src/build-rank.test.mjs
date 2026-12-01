@@ -1,6 +1,6 @@
 import test from "node:test"
 import assert from "node:assert/strict"
-import { isKoreaLocation, sharesFromCounts, koreaSlice, lookupCap } from "./build-rank.mjs"
+import { isKoreaLocation, sharesFromCounts, koreaSlice, lookupCap, hourStamp } from "./build-rank.mjs"
 
 test("korea locations match the profile text and skip the north", () => {
   assert.equal(isKoreaLocation("Seoul, South Korea"), true)
@@ -47,6 +47,12 @@ test("eighty percent coverage with enough matches publishes korea shares", () =>
   assert.equal(slice.ready, true)
   assert.equal(slice.shares.length, 100)
   assert.equal(slice.shares[0].topShare, 1)
+})
+
+test("hours before 10 are not zero-padded", () => {
+  assert.equal(hourStamp(new Date("2026-11-30T09:00:00Z")), "2026-11-30-9")
+  assert.equal(hourStamp(new Date("2026-11-30T00:00:00Z")), "2026-11-30-0")
+  assert.equal(hourStamp(new Date("2026-11-30T10:00:00Z")), "2026-11-30-10")
 })
 
 test("the default lookup cap stays under the actions token limit", () => {

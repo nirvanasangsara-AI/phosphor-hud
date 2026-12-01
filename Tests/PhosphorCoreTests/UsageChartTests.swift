@@ -94,6 +94,12 @@ import Testing
         #expect(UsageChartModel.slotIndex(x: 10, plotWidth: 140, count: 14) == 1)
         #expect(UsageChartModel.slotIndex(x: 140, plotWidth: 140, count: 14) == 13)
         #expect(UsageChartModel.slotIndex(x: -1, plotWidth: 140, count: 14) == nil)
+        let band = 140.0 / 14.0
+        let monday = UsageChartModel.slotIndex(x: band * 12 + 0.5, plotWidth: 140, count: 14)
+        let tuesday = UsageChartModel.slotIndex(x: band * 13 + 0.5, plotWidth: 140, count: 14)
+        #expect(monday == 12)
+        #expect(tuesday == 13)
+        #expect(monday != tuesday)
         #expect(detail.lines.map(\.source) == ["claude", "codex"])
         #expect(detail.totalTokens == 140)
         #expect(abs(detail.totalCost - 1.9) < 0.001)

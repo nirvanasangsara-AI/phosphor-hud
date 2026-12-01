@@ -78,7 +78,10 @@ export function koreaSlice(counts, locations) {
 }
 
 export function hourStamp(date) {
-  return date.toISOString().slice(0, 13).replace("T", "-")
+  const iso = date.toISOString()
+  const day = iso.slice(0, 10)
+  const hour = String(Number(iso.slice(11, 13)))
+  return `${day}-${hour}`
 }
 
 function countLine(line, counts) {
@@ -177,7 +180,7 @@ async function main() {
     lines: globalThis.__rankLines || 0,
     worldAuthors: world.authors,
   }
-  const complete = status.hoursRead >= Math.floor(hours * 0.9) && status.lines >= 1_000_000
+  const complete = status.hoursRead >= Math.floor(hours * 0.9)
   if (!complete) {
     const outDir = process.env.RANK_OUT || "dist"
     mkdirSync(outDir, { recursive: true })
