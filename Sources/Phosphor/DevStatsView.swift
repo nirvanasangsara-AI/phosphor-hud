@@ -98,7 +98,7 @@ struct DevStatsView: View {
                         .layoutPriority(1)
                 }
                 .help(rankHelp)
-            } else if dev.rankTable != nil {
+            } else if let covered = dev.rankTable?.hoursCovered, covered < PRRankTable.percentMinHours {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(theme.name(T.t("dev.rankCollecting")))
                         .font(theme.font(15, .semibold))
@@ -106,7 +106,7 @@ struct DevStatsView: View {
                         .lineLimit(1)
                         .fixedSize(horizontal: true, vertical: false)
                     Spacer(minLength: 4)
-                    if let built = dev.rankTable?.builtAt {
+                    if let built = dev.rankTable?.builtAt, dev.rankTable?.bundled != true {
                         Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(built))))
                             .font(theme.font(9))
                             .foregroundStyle(theme.dim)

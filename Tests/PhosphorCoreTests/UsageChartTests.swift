@@ -118,6 +118,21 @@ import Testing
         #expect(rows[1].models[0].cost == 0.5)
     }
 
+    @Test func aPinnedServiceNoteOmitsUnknownSessionAndTime() {
+        let lines = UsageChartModel.serviceLines(
+            name: "Claude",
+            summary: "12k · $1.20",
+            models: [("opus", "in 10 · out 4 · cache 3", nil)]
+        )
+        let text = lines.joined(separator: "\n")
+        #expect(text.contains("Claude"))
+        #expect(text.contains("opus"))
+        #expect(!text.contains("unavailable"))
+        #expect(!text.contains("Sessions"))
+        #expect(!text.contains("Time"))
+        #expect(!text.contains("$"))
+    }
+
     private func labelGaps(_ slots: [String], _ labels: [UsageChartModel.AxisLabel]) -> [Int] {
         let indexes = labels.compactMap { slots.firstIndex(of: $0.key) }
         return zip(indexes, indexes.dropFirst()).map { $1 - $0 }

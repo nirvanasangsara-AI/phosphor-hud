@@ -50,7 +50,7 @@ final class DevStatsService: ObservableObject {
             counts = try? dec.decode(DevCounts.self, from: d)
         }
         loadFX()
-        rankTable = .bundled
+        rankTable = Self.cachedRank()
         timer = Timer.scheduledTimer(withTimeInterval: DevStatsSchedule.interval, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.refreshIfDue() }
         }
@@ -172,10 +172,7 @@ final class DevStatsService: ObservableObject {
     /// with ETag. A failed fetch keeps a cached file, and only then the table shipped in the app.
     func loadRank() async {
         let raw = PRRankTable.fetchURL(pref: Prefs.shared.prRankURL)
-        guard let url = URL(string: raw) else {
-            rankTable = .bundled
-            return
-        }
+        guard let url = URL(string: raw) else { return }
         let cache = Self.rankCache
         let cached = try? Data(contentsOf: cache)
         if let cached, let table = PRRankTable.decode(cached) {
@@ -201,8 +198,14 @@ final class DevStatsService: ObservableObject {
         case .keepCached:
             break
         case .bundled:
-            rankTable = .bundled
+            break
         }
+    }
+
+    /// The last fetched table, read before the first frame so the bundled 11/28 snapshot is not shown.
+    static func cachedRank() -> PRRankTable? {
+        guard let data = try? Data(contentsOf: rankCache) else { return nil }
+        return PRRankTable.decode(data)
     }
 
     private static var rankCache: URL { Paths.support.appendingPathComponent("pr-rank.json") }

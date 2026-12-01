@@ -80,6 +80,39 @@ import Testing
         #expect(EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 30, toY: 10))
     }
 
+    @Test func theMeasuredSliversSlideInsideAndAnOnScreenMacBookStays() {
+        let mini = SnapRect(x: 0, y: 0, width: 3200, height: 1800)
+        let miniOpen = PanelFrame.inside(SnapRect(x: 3186, y: 80, width: 240, height: 1621), screen: mini)
+        #expect(miniOpen.x <= 2960)
+        #expect(miniOpen.y == 80)
+        #expect(miniOpen.width == 240)
+        #expect(miniOpen.height == 1621)
+        #expect(miniOpen.maxX <= mini.maxX + 0.01)
+        #expect(miniOpen.minX >= mini.minX)
+
+        let studio = SnapRect(x: 0, y: 0, width: 1920, height: 1080)
+        let studioOpen = PanelFrame.inside(SnapRect(x: 1906, y: 334, width: 240, height: 509), screen: studio)
+        #expect(studioOpen.x <= 1680)
+        #expect(studioOpen.y == 334)
+        #expect(studioOpen.maxX <= studio.maxX + 0.01)
+
+        let macBook = SnapRect(x: 0, y: 0, width: 1728, height: 1117)
+        let passed = SnapRect(x: 1312, y: 709, width: 240, height: 140)
+        #expect(PanelFrame.inside(passed, screen: macBook) == passed)
+    }
+
+    @Test func dockLogCreatesTheFileAndReportsAFailure() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-dock-\(UUID().uuidString)")
+        let dir = root.appendingPathComponent("Library/Application Support/Phosphor")
+        #expect(DockLog.write("launch frame=(1680,334,240,509)", directory: dir) == nil)
+        let text = try String(contentsOf: dir.appendingPathComponent("dock.log"), encoding: .utf8)
+        #expect(text.contains("launch frame=(1680,334,240,509)"))
+        let blocker = root.appendingPathComponent("not-a-directory")
+        try Data("x".utf8).write(to: blocker)
+        let failure = DockLog.write("nope", directory: blocker.appendingPathComponent("Phosphor"))
+        #expect(failure != nil)
+    }
+
     @Test func measuredFramesFromTheThreeMacsLandInsideTheScreen() {
         let mini = SnapRect(x: 1920, y: 0, width: 1280, height: 1800)
         let miniSliver = EdgeDock.fitted(SnapRect(x: 3186, y: 80, width: 240, height: 1621), edge: .right, screen: mini)

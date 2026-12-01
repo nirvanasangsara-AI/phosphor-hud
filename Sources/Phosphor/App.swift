@@ -170,7 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if self.prefs.hudUserSized, self.prefs.hudWidth >= HUDPanel.minWidth, self.prefs.hudHeight >= HUDPanel.minHeight {
             var f = panel.frame
             f.size = NSSize(width: self.prefs.hudWidth, height: self.prefs.hudHeight)
-            panel.setFrame(f, display: false)
+            panel.place(f, reason: "saved-size", display: false)
         }
         let host = NSHostingView(rootView: RootView(store: store) { [weak self] size in
             self?.resize(to: size)
@@ -186,6 +186,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 placeTopRight()
             }
             panel.setFrameAutosaveName("PhosphorHUD")
+            panel.place(panel.frame, reason: "launch")
             clampRestoredFrame()
         }
         applyPrefs()
@@ -284,7 +285,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let fitted = EdgeDock.restoredFrame(frame, on: screen)
         guard fitted != frame else { return }
-        panel.setFrame(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height), display: false)
+        panel.place(NSRect(x: fitted.x, y: fitted.y, width: fitted.width, height: fitted.height),
+                    reason: "launch-fit", display: false)
         if prefs.hudUserSized {
             prefs.hudWidth = fitted.width
             prefs.hudHeight = fitted.height
@@ -319,7 +321,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
             f = placedOpenDock(f)
-            panel.setFrame(f, display: true, animate: false)
+            panel.place(f, reason: "resize")
             panel.invalidateShadow()
             rememberExpanded(f.size)
             if DockModel.shared.edge != nil { settleOpenDock() }
@@ -338,7 +340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         f.size = NSSize(width: width, height: height)
         f.origin.y = top - height
         f = placedOpenDock(f)
-        panel.setFrame(f, display: true, animate: false)
+        panel.place(f, reason: "resize")
         panel.invalidateShadow()
         if DockModel.shared.edge != nil { settleOpenDock() }
     }
@@ -347,7 +349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func slideOpenDock(_ frame: NSRect) {
         let pinned = placedOpenDock(frame)
         if pinned != frame {
-            panel.setFrame(pinned, display: true, animate: false)
+            panel.place(pinned, reason: "resize")
             panel.invalidateShadow()
         }
         if DockModel.shared.edge != nil, !DockModel.shared.tucked { settleOpenDock() }
@@ -442,7 +444,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let top = f.maxY
         f.size = size
         f.origin.y = top - size.height
-        panel.setFrame(f, display: true, animate: animate)
+        panel.place(f, reason: "expand", animate: false)
         panel.invalidateShadow()
     }
 
@@ -536,9 +538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.maxSize = NSSize(width: 10000, height: 10000)
             let target = EdgeDock.fitted(basis, edge: edge, screen: screen)
             dockHome = target
-            panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
-                           display: true, animate: false)
-            logDockFrame("open")
+            panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                        reason: "dock-open")
             settleOpenDock()
         } else {
             panel.dockEdge = nil
@@ -546,9 +547,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             panel.minSize = NSSize(width: 8, height: 8)
             panel.maxSize = NSSize(width: 10000, height: 10000)
             let target = EdgeDock.strip(home, edge: edge, screen: screen)
-            panel.setFrame(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
-                           display: true, animate: animate)
-            logDockFrame("close")
+            panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
+                        reason: "dock-close", animate: animate)
         }
         panel.invalidateShadow()
     }
@@ -571,7 +571,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let fitted = panel.constrainFrameRect(before, to: panel.screen)
             if abs(fitted.minX - before.minX) > 0.5 || abs(fitted.minY - before.minY) > 0.5
                 || abs(fitted.width - before.width) > 0.5 || abs(fitted.height - before.height) > 0.5 {
-                panel.setFrame(fitted, display: true, animate: false)
+                panel.place(fitted, reason: "settled")
             }
             self.logDockFrame("settled")
         }
@@ -608,8 +608,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel?.dockSize = nil
         guard let home, let panel else { return }
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
-        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),
-                       display: true, animate: true)
+        panel.place(NSRect(x: origin.x, y: origin.y, width: home.width, height: home.height),
+                    reason: "undock")
     }
 
     /// Auto-collapse watches the pointer against the window, including while another app is key.

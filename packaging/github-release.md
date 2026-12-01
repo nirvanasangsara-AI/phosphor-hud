@@ -1,4 +1,4 @@
-Phosphor 0.4.5
+Phosphor 0.4.6
 
 Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
 

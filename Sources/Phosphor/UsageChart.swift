@@ -148,7 +148,7 @@ struct UsageChartView: View {
         let detail = UsageChartModel.detail(day: day, totals: logs.daily, tz: .current)
         let services = logs.services(on: day)
         return VStack(alignment: .leading, spacing: 6) {
-            dayRow(id: "title", tip: "\(detail.weekday) \(detail.dateText)") {
+            dayRow(id: "title", tip: "") {
                 Text(theme.name("\(detail.weekday) \(detail.dateText)"))
                     .font(theme.font(14, .semibold)).foregroundStyle(theme.fg)
             }
@@ -158,7 +158,7 @@ struct UsageChartView: View {
             ForEach(services, id: \.source) { service in
                 serviceBlock(service)
             }
-            dayRow(id: "total", tip: "Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))") {
+            dayRow(id: "total", tip: "") {
                 Text(theme.name("Total \(Fmt.compact(Double(detail.totalTokens))) · \(Fmt.amount(detail.totalCost, "usd"))"))
                     .font(theme.font(13, .semibold)).foregroundStyle(theme.fg)
             }
@@ -173,7 +173,7 @@ struct UsageChartView: View {
     private func dayRow<V: View>(id: String, tip: String, @ViewBuilder content: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             content()
-            if pinnedDay != nil, hoverSource == id {
+            if pinnedDay != nil, hoverSource == id, !tip.isEmpty {
                 Text(theme.name(tip))
                     .font(theme.font(11))
                     .foregroundStyle(theme.fg)
@@ -199,18 +199,19 @@ struct UsageChartView: View {
     /// Facts already on the ledger. Shown while the pointer is on a service inside a pinned day card.
     private func serviceTip(_ service: UsageLedger.DayServiceUse) -> String {
         let name = ProviderInfo.lookup(service.source).name
-        var lines = ["\(name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"]
-        for model in service.models {
-            let tokens = T.t("chart.tokens",
-                             Fmt.compact(Double(model.usage.input)),
-                             Fmt.compact(Double(model.usage.output)),
-                             Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite)))
-            let cost = model.cost.map { Fmt.amount($0, "usd") } ?? T.t("chart.costUnknown")
-            lines.append("\(model.model) · \(tokens) · \(cost)")
+        let models = service.models.map { model in
+            (name: model.model,
+             detail: T.t("chart.tokens",
+                         Fmt.compact(Double(model.usage.input)),
+                         Fmt.compact(Double(model.usage.output)),
+                         Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite))),
+             cost: model.cost.map { Fmt.amount($0, "usd") })
         }
-        lines.append(T.t("chart.sessionsUnknown"))
-        lines.append(T.t("chart.timeUnknown"))
-        return lines.joined(separator: "\n")
+        return UsageChartModel.serviceLines(
+            name: name,
+            summary: "\(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))",
+            models: models
+        ).joined(separator: "\n")
     }
 
     private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {

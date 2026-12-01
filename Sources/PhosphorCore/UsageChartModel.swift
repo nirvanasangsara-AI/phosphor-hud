@@ -185,4 +185,18 @@ public enum UsageChartModel {
         }
         return bars
     }
+
+    /// Model lines for a pinned day-card note. A missing cost is left out. Session count and
+    /// time of day are not in the ledger, so they are not listed.
+    public static func serviceLines(name: String, summary: String, models: [(name: String, detail: String, cost: String?)]) -> [String] {
+        var lines = ["\(name)  \(summary)"]
+        for model in models {
+            if let cost = model.cost, !cost.isEmpty {
+                lines.append("\(model.name) · \(model.detail) · \(cost)")
+            } else {
+                lines.append("\(model.name) · \(model.detail)")
+            }
+        }
+        return lines
+    }
 }

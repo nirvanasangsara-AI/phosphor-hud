@@ -120,7 +120,11 @@ struct RootView: View {
                     .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
             }
             if prefs.showDevStats && theme.layout != .raid { DevStatsView(store: store, dev: store.dev, theme: theme) }
-            if items.isEmpty {
+            if !store.loadedOnce {
+                Text(theme.name(T.t("hud.loading")))
+                    .font(theme.font(10))
+                    .foregroundStyle(theme.dim)
+            } else if items.isEmpty {
                 Text(theme.name("No providers yet. Log in to claude / codex / gemini, or add ~/.config/phosphor/providers.json"))
                     .font(theme.font(10))
                     .foregroundStyle(theme.dim)
