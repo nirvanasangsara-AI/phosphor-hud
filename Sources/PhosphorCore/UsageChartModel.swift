@@ -214,7 +214,7 @@ public enum DayCardNotes {
         }
     }
 
-    public struct Service: Equatable, Sendable {
+    public struct Service: Sendable {
         public var id: String
         public var label: String
         public var name: String
