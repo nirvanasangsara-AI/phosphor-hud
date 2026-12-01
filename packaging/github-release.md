@@ -4,6 +4,8 @@ Phosphor 0.4.2
 
 Choosing 한국 before a Korea sample exists shows the sample sentence and the measurement date, not a blank line. A Korea percent appears only after cached profiles cover 80% of that week's authors.
 
+A tucked panel opens only when the pointer stays on the screen edge itself for a moment. Hover cards for a service and for GitHub stats stay open after a click, and close on a second click or a click outside. While a card is pinned, each line has a tooltip with the extra detail Phosphor actually has.
+
 0.4.0 does not have an Update item. Install this release once: open Phosphor.dmg and drag Phosphor to Applications, or use Phosphor.zip if a disk image does not open. From 0.4.1 on, Update in the menu bar menu and on the panel checks the latest GitHub release, downloads Phosphor.zip, replaces the app, clears quarantine, and opens it again. If GitHub cannot be reached or the app folder cannot be written, Phosphor says so and opens the release page.
 
 Changes since 0.2.1:

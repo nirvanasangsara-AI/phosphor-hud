@@ -55,10 +55,15 @@ import Testing
         let open = EdgeDock.expanded(home, edge: .right, screen: screen)
         #expect(abs(open.maxX - screen.maxX) < 0.01)
         #expect(open.width == 330)
-        let outside = EdgeDock.shouldPeek(x: screen.maxX - 10, y: home.midY, edge: .right, screen: screen, expanded: home)
-        #expect(outside)
-        let far = EdgeDock.shouldPeek(x: screen.minX + 40, y: home.midY, edge: .right, screen: screen, expanded: home)
+        let near = EdgeDock.onWall(x: screen.maxX - 10, y: home.midY, edge: .right, screen: screen, span: home)
+        #expect(!near)
+        let wall = EdgeDock.onWall(x: screen.maxX - 1, y: home.midY, edge: .right, screen: screen, span: home)
+        #expect(wall)
+        let far = EdgeDock.onWall(x: screen.minX + 40, y: home.midY, edge: .right, screen: screen, span: home)
         #expect(!far)
+        let now = Date(timeIntervalSince1970: 1_000)
+        #expect(!EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.1)))
+        #expect(EdgeDock.dwellReady(since: now, now: now.addingTimeInterval(0.15)))
         #expect(EdgeDock.edge(of: SnapRect(x: 200, y: 200, width: 330, height: 400), on: screen) == nil)
     }
 

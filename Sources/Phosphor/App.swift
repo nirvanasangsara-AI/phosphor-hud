@@ -108,7 +108,7 @@ struct PhosphorMain {
     }
 }
 
-/// Session-only edge dock. The panel tucks into a screen edge and peeks when the pointer approaches.
+/// Session-only edge dock. The panel tucks into a screen edge and opens when the pointer stays on that edge.
 @MainActor
 final class DockModel: ObservableObject {
     static let shared = DockModel()
@@ -134,6 +134,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var hoverPoll: Timer?
     private var dockPoll: Timer?
     private var dockHome: SnapRect?
+    /// When the pointer first touched the screen edge. Opening waits for `EdgeDock.wallDwell`.
+    private var wallSince: Date?
     private var hoverInside = false
     private var armedTask: Task<Void, Never>?
     /// Expanded frame, remembered before a fold so the top-left corner can grow back.
@@ -452,10 +454,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
         let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         let mouse = NSEvent.mouseLocation
-        let peek = EdgeDock.shouldPeek(x: mouse.x, y: mouse.y, edge: edge, screen: screen, expanded: home)
-        guard peek != DockModel.shared.open else { return }
-        DockModel.shared.open = peek
-        applyDock(open: peek, animate: true)
+        let onWall = EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
+        let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
+        if DockModel.shared.open {
+            if inside || onWall { return }
+            wallSince = nil
+            DockModel.shared.open = false
+            applyDock(open: false, animate: true)
+            return
+        }
+        guard onWall else { wallSince = nil; return }
+        if wallSince == nil { wallSince = Date() }
+        guard EdgeDock.dwellReady(since: wallSince, now: Date()) else { return }
+        DockModel.shared.open = true
+        applyDock(open: true, animate: true)
     }
 
     private func applyDock(open: Bool, animate: Bool) {

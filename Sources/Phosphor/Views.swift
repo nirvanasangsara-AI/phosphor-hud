@@ -338,29 +338,22 @@ struct ProviderRow: View {
             if compact { compactRow } else { fullRow }
         }
         .contentShape(Rectangle())
-        .onHover { inside in
-            let h = hover
-            h.inside = inside
-            if inside {
-                let ready = account != nil || logged != nil
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if h.inside && ready { h.showCard = true } }
-            } else {
-                h.showCard = false
+        .onHover { hover.hover($0, ready: account != nil || logged != nil) }
+        .popover(isPresented: hover.presented, arrowEdge: .leading) {
+            Group {
+                if let account {
+                    AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged, pinned: hover.pinned)
+                } else if let logged {
+                    Text(logged)
+                        .font(.system(size: 11))
+                        .padding(12)
+                        .frame(width: 280, alignment: .leading)
+                        .help(hover.pinned ? "Token totals counted from this Mac's local logs." : "")
+                }
             }
-        }
-        .popover(isPresented: $hover.showCard, arrowEdge: .leading) {
-            if let account {
-                AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged)
-                    .environment(\.colorScheme, .dark)
-                    .presentationBackground(Color(white: 0.11))
-            } else if let logged {
-                Text(logged)
-                    .font(.system(size: 11))
-                    .padding(12)
-                    .frame(width: 280, alignment: .leading)
-                    .environment(\.colorScheme, .dark)
-                    .presentationBackground(Color(white: 0.11))
-            }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
+            .onTapGesture { hover.togglePin() }
         }
         .contextMenu {
             Button(T.t("hide.button")) { Prefs.shared.hideProvider(snap.id) }
@@ -988,6 +981,37 @@ struct CombatLog: View {
 final class HoverState: ObservableObject {
     @Published var inside = false
     @Published var showCard = false
+    @Published var pinned = false
+
+    var presented: Binding<Bool> {
+        Binding(get: { self.showCard }, set: { show in
+            self.showCard = show
+            if !show { self.pinned = false }
+        })
+    }
+
+    func hover(_ inside: Bool, ready: Bool = true) {
+        self.inside = inside
+        if inside {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.inside, ready else { return }
+                self.showCard = true
+            }
+        } else if !pinned {
+            showCard = false
+        }
+    }
+
+    /// First click keeps the card open. The next click, or a click outside, closes it.
+    func togglePin() {
+        if pinned {
+            pinned = false
+            showCard = false
+        } else {
+            pinned = true
+            showCard = true
+        }
+    }
 }
 
 struct AccountCard: View {
@@ -996,10 +1020,12 @@ struct AccountCard: View {
     let theme: Theme
     var health: ProviderHealth? = nil
     var logged: String? = nil
+    var pinned = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(name).font(.system(size: 13, weight: .semibold))
+                .help(pinned ? "Click again to close. Click outside the card to close it too." : "Click the card to keep it open.")
             if let stale = account.staleText {
                 Text("⚠︎ \(stale). Re-read the billing screen to update billing-screens.json.")
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
@@ -1020,6 +1046,7 @@ struct AccountCard: View {
                 ForEach(account.credits, id: \.self) { c in
                     Text("\(T.credit(c.title)) \(c.amount)" + (c.expires.map { " · expires \(Fmt.shortDate($0))" } ?? ""))
                         .font(.system(size: 12))
+                        .help(pinned ? creditDetail(c) : "")
                 }
                 if let note = account.creditsNote {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -1032,6 +1059,7 @@ struct AccountCard: View {
             if let logged {
                 Text(logged).font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                    .help(pinned ? "Counted from local session logs on this Mac. This is not a balance the provider reported." : "")
             }
             Divider()
             Text("Read from: \(account.source)").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -1046,8 +1074,17 @@ struct AccountCard: View {
 
     private func mark(_ f: String) -> String { account.fromScreen.contains(f) ? " *" : "" }
 
+    private func creditDetail(_ c: CreditInfo) -> String {
+        var text = "\(T.credit(c.title)): \(c.amount). From \(account.source)."
+        if let expires = c.expires { text += " Expires \(Fmt.shortDate(expires))." }
+        return text
+    }
+
     @ViewBuilder
     private func field(_ label: String, _ value: String?, _ note: String?) -> some View {
+        let detail = note ?? (value == nil
+            ? "\(label) was not in the reading from \(account.source)."
+            : "\(label) from \(account.source).")
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
             if let value {
@@ -1057,6 +1094,7 @@ struct AccountCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
+        .help(pinned ? detail : "")
     }
 }
 

@@ -79,8 +79,10 @@ public enum DockEdge: String, Equatable, Sendable {
 
 public enum EdgeDock {
     public static let thickness: Double = 14
-    /// How close the pointer must be to the screen edge, outside the strip, before the panel slides out.
-    public static let approach: Double = 36
+    /// The pointer must be this close to the screen edge itself before a tucked panel can open.
+    public static let wallBand: Double = 2
+    /// How long the pointer must stay on that edge before the panel opens.
+    public static let wallDwell: Double = 0.15
 
     /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
     public static let dragMinimum: Double = 6
@@ -146,20 +148,29 @@ public enum EdgeDock {
         }
     }
 
-    /// True when the pointer is inside the open panel, or within `approach` of the docked screen edge
-    /// along the panel's span. The pointer does not have to be inside the thin strip.
-    public static func shouldPeek(x: Double, y: Double, edge: DockEdge, screen: SnapRect, expanded home: SnapRect) -> Bool {
-        if x >= home.minX && x <= home.maxX && y >= home.minY && y <= home.maxY { return true }
+    /// True when the pointer is within `wallBand` of the screen edge, along the tucked panel's span.
+    /// Ten points away is not enough. The open panel is not included; that check is `contains`.
+    public static func onWall(x: Double, y: Double, edge: DockEdge, screen: SnapRect, span home: SnapRect, band: Double = wallBand) -> Bool {
         let pad = 24.0
         switch edge {
         case .left:
-            return x <= screen.minX + approach && y >= home.minY - pad && y <= home.maxY + pad
+            return x >= screen.minX && x <= screen.minX + band && y >= home.minY - pad && y <= home.maxY + pad
         case .right:
-            return x >= screen.maxX - approach && y >= home.minY - pad && y <= home.maxY + pad
+            return x <= screen.maxX && x >= screen.maxX - band && y >= home.minY - pad && y <= home.maxY + pad
         case .bottom:
-            return y <= screen.minY + approach && x >= home.minX - pad && x <= home.maxX + pad
+            return y >= screen.minY && y <= screen.minY + band && x >= home.minX - pad && x <= home.maxX + pad
         case .top:
-            return y >= screen.maxY - approach && x >= home.minX - pad && x <= home.maxX + pad
+            return y <= screen.maxY && y >= screen.maxY - band && x >= home.minX - pad && x <= home.maxX + pad
         }
+    }
+
+    public static func contains(x: Double, y: Double, rect: SnapRect) -> Bool {
+        x >= rect.minX && x <= rect.maxX && y >= rect.minY && y <= rect.maxY
+    }
+
+    /// True once the pointer has stayed on the wall for `dwell` seconds.
+    public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
+        guard let since else { return false }
+        return now.timeIntervalSince(since) >= dwell
     }
 }

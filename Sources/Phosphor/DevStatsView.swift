@@ -25,17 +25,13 @@ struct DevStatsView: View {
         .contentShape(Rectangle())
         .onTapGesture { dev.refreshIfDue(force: true) }
         .help(T.t("dev.clickRefresh"))
-        .onHover { inside in
-            let h = hover
-            h.inside = inside
-            if inside { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if h.inside { h.showCard = true } } }
-            else { h.showCard = false }
-        }
-        .popover(isPresented: $hover.showCard, arrowEdge: .leading) {
+        .onHover { hover.hover($0) }
+        .popover(isPresented: hover.presented, arrowEdge: .leading) {
             if let e = Efficiency(store: store, dev: dev) {
-                DevStatsDetail(e: e, store: store, dev: dev, theme: theme)
+                DevStatsDetail(e: e, store: store, dev: dev, theme: theme, pinned: hover.pinned)
                     .environment(\.colorScheme, .dark)
                     .presentationBackground(Color(white: 0.11))
+                    .onTapGesture { hover.togglePin() }
             }
         }
     }
@@ -216,11 +212,13 @@ struct DevStatsDetail: View {
     let store: UsageStore
     let dev: DevStatsService
     let theme: Theme
+    var pinned = false
 
     var body: some View {
         let c = e.counts
         VStack(alignment: .leading, spacing: 6) {
             Text(theme.name("GitHub · \(c.login)")).font(theme.font(12, .bold)).foregroundStyle(theme.fg)
+                .help(pinned ? "Click again to close this card, or click outside it." : "Click the card to keep it open.")
             grid([("", "today", "7D", "30D"),
                   ("PRs merged", "\(c.mergedToday)", "\(c.merged7)", "\(c.merged30)"),
                   ("PRs opened", "\(c.openedToday)", "\(c.opened7)", "\(c.opened30)"),
@@ -260,6 +258,26 @@ struct DevStatsDetail: View {
             Text(theme.name(v)).foregroundStyle(theme.fg).multilineTextAlignment(.trailing)
         }
         .font(theme.font(9)).monospacedDigit()
+        .help(pinned ? lineDetail(k, v) : "")
+    }
+
+    private func lineDetail(_ k: String, _ v: String) -> String {
+        switch k {
+        case "API-equivalent value":
+            return "\(v). Tokens from local logs on this Mac, priced with the public list-price table. A subscription does not bill this amount."
+        case "Subscriptions / month":
+            return "\(v). Sum of the monthly prices each connected service reported. A missing price is left out."
+        case "Subscription ROI":
+            return "\(v). API-equivalent value divided by the part of the monthly subscription prices that falls in this window."
+        case "Cost per merged PR":
+            return "\(v). Monthly subscription total divided by merged pull requests in 30 days."
+        case "API value per PR":
+            return "\(v). API-equivalent value divided by merged pull requests in this window."
+        case "Tokens per PR":
+            return "\(v). Local-log tokens divided by merged pull requests in this window."
+        default:
+            return "\(k): \(v)"
+        }
     }
 
     private func grid(_ rows: [(String, String, String, String)]) -> some View {
@@ -271,9 +289,23 @@ struct DevStatsDetail: View {
                     Text(r.1); Text(r.2); Text(r.3)
                 }
                 .foregroundStyle(i == 0 ? theme.dim : theme.fg)
+                .help(pinned && i > 0 ? gridDetail(r.0) : "")
             }
         }
         .font(theme.font(9)).monospacedDigit()
+    }
+
+    private func gridDetail(_ name: String) -> String {
+        switch name {
+        case "PRs merged":
+            return "Pull requests GitHub search says this login merged. Columns are today, 7 days, and 30 days. Private repositories your gh login can see are included."
+        case "PRs opened":
+            return "Pull requests this login opened. The personal rank uses the public 7-day count unless Include private PRs is on."
+        case "Commits (GitHub)":
+            return "Commits GitHub search attributes to this login. Local git commits are counted separately and are not in these numbers."
+        default:
+            return name
+        }
     }
 
     private func weekly(_ title: String, _ weeks: [Int]) -> some View {
@@ -290,6 +322,7 @@ struct DevStatsDetail: View {
                 }
             }
         }
+        .help(pinned ? "\(title). Four weeks, oldest on the left. Each number is that week's GitHub search count." : "")
     }
 }
 
