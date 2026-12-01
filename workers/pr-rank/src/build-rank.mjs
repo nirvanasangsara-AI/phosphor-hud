@@ -109,7 +109,7 @@ export async function readHour(response, counts) {
 
 async function fetchHour(date, counts) {
   const stamp = hourStamp(date)
-  const res = await fetch(`https://data.gharchive.org/${stamp}.json.gz`)
+  const res = await fetch(`https://data.gharchive.org/${stamp}.json.gz`, { signal: AbortSignal.timeout(60_000) })
   if (!res.ok) {
     console.log(`skip ${stamp} HTTP ${res.status}`)
     return
@@ -132,6 +132,7 @@ async function lookupLocations(logins, locations, token, cap) {
         "User-Agent": "phosphor-pr-rank",
         Accept: "application/vnd.github+json",
       },
+      signal: AbortSignal.timeout(15_000),
     })
     const remaining = Number(res.headers.get("x-ratelimit-remaining") || "999")
     if (res.status === 403 || res.status === 429 || remaining < 50) {
@@ -150,6 +151,7 @@ async function lookupLocations(logins, locations, token, cap) {
     const body = await res.json()
     locations[login] = typeof body.location === "string" ? body.location : ""
     added++
+    if (added % 100 === 0) console.log(`profiles ${added}`)
   }
   return added
 }
