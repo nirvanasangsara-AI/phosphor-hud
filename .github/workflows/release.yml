@@ -201,9 +201,13 @@ jobs:
           set -euo pipefail
           VERSION="$(tr -d '[:space:]' < VERSION)"
           {
-            echo "Phosphor ${VERSION}"
-            echo
-            echo "Open **Phosphor.dmg** and drag Phosphor to Applications. **Phosphor.zip** is the same app if a disk image does not open."
+            if [[ -f packaging/github-release.md ]]; then
+              cat packaging/github-release.md
+            else
+              echo "Phosphor ${VERSION}"
+              echo
+              echo "Open **Phosphor.dmg** and drag Phosphor to Applications. **Phosphor.zip** is the same app if a disk image does not open."
+            fi
             echo
             if [[ "${NOTARIZED:-}" == "true" ]]; then
               echo "This build is signed with a Developer ID and notarized."
