@@ -60,7 +60,7 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-ledgers-\(UUID().uuidString)")
         let snap = HostLedgers.snapshot(local, id: "mac-1", name: "MacBook", now: now)
         try HostLedgers.save(snap, directory: dir)
-        let loaded = HostLedgers.load(directory: dir)
+        let loaded = HostLedgers.load(directory: dir).ledgers
         #expect(loaded.count == 1)
         #expect(loaded[0].host == "mac-1")
         #expect(loaded[0].name == "MacBook")
@@ -91,12 +91,26 @@ import Testing
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-rename-\(UUID().uuidString)")
         try HostLedgers.save(before, directory: dir)
         try HostLedgers.save(after, directory: dir)
-        let loaded = HostLedgers.load(directory: dir)
+        let loaded = HostLedgers.load(directory: dir).ledgers
         #expect(loaded.count == 1)
         #expect(loaded[0].name == "Mac Studio")
         let merged = HostLedgers.combine(localDays: days(110), localHost: first, peers: [before, after], now: now)
         #expect(merged["2026-11-29"]?["claude|opus"]?.input == 110)
         try? FileManager.default.removeItem(at: support)
-        try? FileManager.default.removeItem(at: dir)
+    }
+
+    @Test func aDatalessLedgerIsSkippedAndLaunchDoesNotWaitForIt() {
+        let ready = URL(fileURLWithPath: "/tmp/ready.json")
+        let stuck = URL(fileURLWithPath: "/tmp/icloud.json")
+        #expect(HostLedgers.presence(isUbiquitous: false, isCurrent: false) == .ready)
+        #expect(HostLedgers.presence(isUbiquitous: true, isCurrent: true) == .ready)
+        #expect(HostLedgers.presence(isUbiquitous: true, isCurrent: false) == .dataless)
+        let split = HostLedgers.plan([(ready, .ready), (stuck, .dataless)])
+        #expect(split.read == [ready])
+        #expect(split.download == [stuck])
+        let waited = HostLedgers.deferOffCaller {
+            Thread.sleep(forTimeInterval: 1)
+        }
+        #expect(waited < 0.5)
     }
 }

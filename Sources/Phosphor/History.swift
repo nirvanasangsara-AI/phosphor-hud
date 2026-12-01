@@ -35,7 +35,12 @@ final class History {
 
     init(persist: Bool) {
         self.persist = persist
-        if persist { load() }
+        guard persist else { return }
+        let file = Self.file
+        Task.detached(priority: .utility) { [weak self] in
+            let data = HostLedgers.coordinatedData(at: file)
+            await MainActor.run { self?.apply(data) }
+        }
     }
 
     // MARK: Recording
@@ -130,8 +135,8 @@ final class History {
 
     // MARK: Disk
 
-    private func load() {
-        guard let data = try? Data(contentsOf: Self.file), !data.isEmpty else { return }
+    private func apply(_ data: Data?) {
+        guard let data, !data.isEmpty else { return }
         let now = Date()
         let dec = JSONDecoder()
         var all: [UsageSample] = []

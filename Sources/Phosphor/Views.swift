@@ -342,7 +342,16 @@ struct ProviderRow: View {
             if compact { compactRow } else { fullRow }
         }
         .contentShape(Rectangle())
-        .onHover { hover.hover($0, ready: account != nil || logged != nil) }
+        .onHover { inside in
+            hover.hover(inside, ready: account != nil || logged != nil)
+            let text = logged ?? snap.info.name
+            if inside {
+                _ = HoverLog.write("hit id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
+                _ = HoverLog.write("show id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
+            } else {
+                _ = HoverLog.write("hide id=\(snap.id) reason=exit surface=panel", directory: Paths.support)
+            }
+        }
         .popover(isPresented: hover.presented, arrowEdge: .leading) {
             Group {
                 if let account {

@@ -1,4 +1,6 @@
-Phosphor 0.4.8
+Phosphor 0.4.9
+
+Ledger files are read after the window is on screen. An iCloud file that is not downloaded yet is started and skipped, then added when it arrives. Auto mode tucks a restored window that sits on a screen edge. Dragging or resizing the panel off that edge clears the dock. Main-panel hover hits are written to hover.log.
 
 A pinned day card shows a note on the date, on each service, and on the total. The date note names the weekday, the Macs in the ledger, and when the ledger was read. The total note splits tokens by service and by input, output, and cache, and compares the day with the 14-day average.
 

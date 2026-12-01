@@ -155,14 +155,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     UserDefaults.standard.set(Double(saved.width), forKey: "hudExpandedWidth")
                 }
                 if self.prefs.hudUserSized { self.prefs.hudWidth = width }
+                self.clearDockIfAway(reason: "user-resize")
                 return
             }
             self.prefs.hudUserSized = true
             self.prefs.hudWidth = size.width
             self.prefs.hudHeight = size.height
             self.rememberExpanded(size)
+            self.clearDockIfAway(reason: "user-resize")
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
+        panel.onFrame = { [weak self] reason in
+            guard reason != "dock-open", reason != "dock-close", reason != "undock" else { return }
+            self?.clearDockIfAway(reason: reason)
+        }
         CollapseInput.send = { [weak self] event in
             self?.sendCollapse(event)
         }
@@ -189,6 +195,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             syncContentWidth()
             panel.place(panel.frame, reason: "launch")
             clampRestoredFrame()
+            if prefs.collapse.mode == .auto, let edge = autoDockEdge() {
+                tuckIntoEdge(edge)
+            }
         }
         applyPrefs()
         panel.orderFrontRegardless()
@@ -505,13 +514,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// After a drag, tuck the panel into the screen edge it landed on. Dragging it off that edge undocks it.
+    /// A move or resize that leaves every display edge clears the dock. The decision uses the display frame.
+    private func clearDockIfAway(reason: String) {
+        guard DockModel.shared.edge != nil else { return }
+        guard let choice = autoDockEdge() else {
+            _ = DockLog.write("Phosphor dock clear \(reason): panel left the edge", directory: Paths.support)
+            undock(restoreAt: panel?.frame.origin ?? .zero)
+            return
+        }
+        if choice != DockModel.shared.edge {
+            DockModel.shared.edge = choice
+        }
+    }
+
     private func refreshDock() {
-        guard let panel, let vis = panel.screen?.visibleFrame else { return }
+        guard let panel, let host = panel.screen else { return }
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let attached = EdgeDock.edge(of: frame, on: screen, tolerance: DockModel.shared.tucked ? 40 : 18)
-        guard let attached else {
-            undock(restoreAt: panel.frame.origin)
+        let screen = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
+        guard let attached = Collapse.dockEdge(of: frame, on: screen) else {
+            if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
             return
         }
         if frame.width > EdgeDock.thickness + 20 && frame.height > EdgeDock.thickness + 20 {

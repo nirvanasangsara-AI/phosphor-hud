@@ -49,6 +49,7 @@ final class HUDPanel: NSPanel {
     static let minHeight: CGFloat = 140
     var onUserResize: ((CGSize) -> Void)?
     var onDragEnd: (() -> Void)?
+    var onFrame: ((String) -> Void)?
     var lastRightClick: NSPoint?
     /// While the edge dock is open, the panel is pinned to this edge. Nil still clamps inside the screen.
     var dockEdge: DockEdge?
@@ -83,6 +84,7 @@ final class HUDPanel: NSPanel {
         frameReason = reason
         setFrame(rect, display: display, animate: animate)
         frameReason = nil
+        onFrame?(reason)
     }
 
     override func setFrame(_ frameRect: NSRect, display displayFlag: Bool, animate animateFlag: Bool) {

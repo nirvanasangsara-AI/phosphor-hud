@@ -107,14 +107,78 @@ public enum HostLedgers {
         try data.write(to: directory.appendingPathComponent("\(ledger.host).json"), options: .atomic)
     }
 
-    public static func load(directory: URL, fileManager: FileManager = .default) -> [HostLedger] {
-        guard let names = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil) else { return [] }
+    /// A ubiquitous file that is not the current copy is dataless. Reading it on the main thread
+    /// downloads it and can leave the window at 0×0. Those files are started and skipped.
+    public enum Presence: Equatable, Sendable {
+        case ready
+        case dataless
+    }
+
+    public static func presence(isUbiquitous: Bool, isCurrent: Bool) -> Presence {
+        if !isUbiquitous || isCurrent { return .ready }
+        return .dataless
+    }
+
+    public static func plan(_ files: [(url: URL, presence: Presence)]) -> (read: [URL], download: [URL]) {
+        var read: [URL] = []
+        var download: [URL] = []
+        for file in files {
+            switch file.presence {
+            case .ready: read.append(file.url)
+            case .dataless: download.append(file.url)
+            }
+        }
+        return (read, download)
+    }
+
+    /// Schedules `body` off the caller. The caller returns as soon as the work is queued.
+    public static func deferOffCaller(queue: DispatchQueue = .global(qos: .utility), _ body: @escaping () -> Void) -> TimeInterval {
+        let start = Date()
+        queue.async(execute: body)
+        return Date().timeIntervalSince(start)
+    }
+
+    /// Reads with a file coordinator and gives up after `timeout` so a stuck file cannot hold launch.
+    public static func coordinatedData(at url: URL, timeout: TimeInterval = 0.4) -> Data? {
+        let box = CoordinatedBox()
+        let done = DispatchSemaphore(value: 0)
+        DispatchQueue.global(qos: .utility).async {
+            var error: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &error) { readURL in
+                box.data = try? Data(contentsOf: readURL)
+            }
+            done.signal()
+        }
+        guard done.wait(timeout: .now() + timeout) == .success else { return nil }
+        return box.data
+    }
+
+    public static func load(directory: URL, fileManager: FileManager = .default) -> (ledgers: [HostLedger], pending: [URL]) {
+        let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey]
+        guard let names = try? fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: Array(keys)) else {
+            return ([], [])
+        }
+        let classified: [(url: URL, presence: Presence)] = names.filter { $0.pathExtension == "json" }.map { url in
+            let values = try? url.resourceValues(forKeys: keys)
+            let ubiquitous = values?.isUbiquitousItem == true
+            let current = values?.ubiquitousItemDownloadingStatus == .current
+            return (url, presence(isUbiquitous: ubiquitous, isCurrent: current))
+        }
+        let split = plan(classified)
+        for url in split.download {
+            try? fileManager.startDownloadingUbiquitousItem(at: url)
+        }
         let dec = JSONDecoder()
         dec.dateDecodingStrategy = .iso8601
-        return names.filter { $0.pathExtension == "json" }.compactMap { url in
-            guard let data = try? Data(contentsOf: url) else { return nil }
+        let ledgers = split.read.compactMap { url -> HostLedger? in
+            guard let data = coordinatedData(at: url) else { return nil }
             return try? dec.decode(HostLedger.self, from: data)
         }
+        return (ledgers, split.download)
+    }
+
+    public static func loadReady(directory: URL, fileManager: FileManager = .default) -> [HostLedger] {
+        load(directory: directory, fileManager: fileManager).ledgers
     }
 
     /// This Mac's live days, plus one ledger per other host. Same host twice keeps the newer `updatedAt`.
@@ -186,4 +250,8 @@ public enum HostLedgers {
             return HostShare(name: host.name, host: host.host, tokens: tokens, cost: cost)
         }
     }
+}
+
+private final class CoordinatedBox: @unchecked Sendable {
+    var data: Data?
 }
