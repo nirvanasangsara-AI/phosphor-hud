@@ -37,13 +37,14 @@ final class AppUpdateCenter: ObservableObject {
     }
 
     func checkIfStale() {
-        if phase == .installing || phase == .checking { return }
+        if phase == .checking { return }
+        if case .installing = phase { return }
         if let lastCheck, Date().timeIntervalSince(lastCheck) < 600 { return }
         check()
     }
 
     func check() {
-        guard phase != .installing else { return }
+        if case .installing = phase { return }
         phase = .checking
         task?.cancel()
         task = Task { await self.fetch(alertOnFailure: false) }

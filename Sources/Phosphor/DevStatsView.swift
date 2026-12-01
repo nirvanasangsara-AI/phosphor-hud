@@ -141,9 +141,9 @@ struct DevStatsView: View {
     /// Pastel lime on a dark panel. A deeper lime when the theme's ink is dark.
     private var rankColor: Color {
         let ns = NSColor(theme.fg).usingColorSpace(.sRGB)
-        let light = RankAccent.foregroundIsLight(r: ns?.redComponent ?? 1,
-                                                 g: ns?.greenComponent ?? 1,
-                                                 b: ns?.blueComponent ?? 1)
+        let light = RankAccent.foregroundIsLight(r: Double(ns?.redComponent ?? 1),
+                                                 g: Double(ns?.greenComponent ?? 1),
+                                                 b: Double(ns?.blueComponent ?? 1))
         let c = RankAccent.components(foregroundIsLight: light)
         return Color(red: c.r, green: c.g, blue: c.b)
     }
