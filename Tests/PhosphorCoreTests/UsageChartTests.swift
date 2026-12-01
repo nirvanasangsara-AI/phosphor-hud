@@ -71,6 +71,21 @@ import Testing
         #expect(labels.map(\.text) == ["11/17", "11/24", "11/30"])
         #expect(labelGaps(slots, labels) == [7, 6])
         #expect(!labels.contains { $0.text == "11/28" || $0.text == "11/29" })
+        let letters = slots.map { UsageChartModel.weekdayLetter($0, tz: seoul) }
+        #expect(letters.count == 14)
+        #expect(letters.allSatisfy { $0.count == 1 })
+        #expect(UsageChartModel.weekdayName("2026-11-30", tz: seoul) == "Mon")
+        #expect(letters.last == "M")
+        let detail = UsageChartModel.detail(day: "2026-11-30", totals: [
+            UsageLedger.DayTotal(day: "2026-11-30", source: "claude", tokens: 100, cost: 1.5, unpricedTokens: 0),
+            UsageLedger.DayTotal(day: "2026-11-30", source: "codex", tokens: 40, cost: 0.4, unpricedTokens: 0),
+            UsageLedger.DayTotal(day: "2026-11-29", source: "claude", tokens: 9, cost: 0.1, unpricedTokens: 0),
+        ], tz: seoul)
+        #expect(detail.weekday == "Mon")
+        #expect(detail.dateText == "11/30")
+        #expect(detail.lines.map(\.source) == ["claude", "codex"])
+        #expect(detail.totalTokens == 140)
+        #expect(abs(detail.totalCost - 1.9) < 0.001)
     }
 
     private func labelGaps(_ slots: [String], _ labels: [UsageChartModel.AxisLabel]) -> [Int] {

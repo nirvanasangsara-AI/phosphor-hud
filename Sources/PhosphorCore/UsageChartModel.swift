@@ -36,6 +36,63 @@ public enum UsageChartModel {
         }
     }
 
+    /// One letter, Sunday through Saturday: S M T W T F S. From the local calendar, not UTC.
+    public static func weekdayLetter(_ key: String, tz: TimeZone) -> String {
+        let names = ["S", "M", "T", "W", "T", "F", "S"]
+        return names[weekdayIndex(key, tz: tz)]
+    }
+
+    /// "Mon", from the same local calendar as the bar.
+    public static func weekdayName(_ key: String, tz: TimeZone) -> String {
+        let names = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+        return names[weekdayIndex(key, tz: tz)]
+    }
+
+    private static func weekdayIndex(_ key: String, tz: TimeZone) -> Int {
+        guard let date = DayKey.date(key, in: tz) else { return 0 }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = tz
+        let weekday = cal.component(.weekday, from: date)
+        return min(6, max(0, weekday - 1))
+    }
+
+    public struct DayLine: Equatable, Sendable {
+        public var source: String
+        public var tokens: Int
+        public var cost: Double
+        public init(source: String, tokens: Int, cost: Double) {
+            self.source = source
+            self.tokens = tokens
+            self.cost = cost
+        }
+    }
+
+    public struct DayDetail: Equatable, Sendable {
+        public var key: String
+        public var weekday: String
+        public var dateText: String
+        public var lines: [DayLine]
+        public var totalTokens: Int
+        public var totalCost: Double
+        public init(key: String, weekday: String, dateText: String, lines: [DayLine], totalTokens: Int, totalCost: Double) {
+            self.key = key
+            self.weekday = weekday
+            self.dateText = dateText
+            self.lines = lines
+            self.totalTokens = totalTokens
+            self.totalCost = totalCost
+        }
+    }
+
+    public static func detail(day: String, totals: [UsageLedger.DayTotal], tz: TimeZone) -> DayDetail {
+        let rows = totals.filter { $0.day == day }.sorted { $0.source < $1.source }
+        let lines = rows.map { DayLine(source: $0.source, tokens: $0.tokens, cost: $0.cost) }
+        return DayDetail(key: day, weekday: weekdayName(day, tz: tz), dateText: shortLabel(day),
+                         lines: lines,
+                         totalTokens: lines.reduce(0) { $0 + $1.tokens },
+                         totalCost: lines.reduce(0) { $0 + $1.cost })
+    }
+
     /// "11/29". Built from the key, not from a Date, so the label cannot shift a day.
     public static func shortLabel(_ key: String) -> String {
         let p = key.split(separator: "-")
