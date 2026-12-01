@@ -66,8 +66,7 @@ struct DevStatsView: View {
                     .help(PRBenchmark.source + " " + T.t("dev.teamMark"))
             }
             if prefs.rankBasis == "korea", dev.rankTable?.korea?.ready != true {
-                let korea = dev.rankTable?.korea
-                Text(theme.name(T.t("dev.rankKoreaPending", "\(korea?.authors ?? 0)", "\(korea?.lookedUp ?? 0)", "\(dev.rankTable?.worldAuthors ?? 0)")))
+                Text(theme.name(koreaPending))
                     .font(theme.font(11))
                     .foregroundStyle(theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -82,16 +81,21 @@ struct DevStatsView: View {
                         .font(theme.font(15, .semibold))
                         .foregroundStyle(rankColor)
                         .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .layoutPriority(2)
                     if let percent = hit.nextPercent, let perWeek = hit.nextPerWeek, let more = hit.more {
                         Text(theme.name(T.t("dev.rankNext", "\(percent)", "\(perWeek)", "\(more)")))
                             .font(theme.font(9))
                             .foregroundStyle(theme.dim)
                             .lineLimit(1)
+                            .layoutPriority(0)
                     }
                     Spacer(minLength: 4)
                     Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(hit.builtAt))))
                         .font(theme.font(9))
                         .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                        .layoutPriority(1)
                 }
                 .help(rankHelp)
                 if prefs.rankBasis == "korea", let authors = dev.rankTable?.korea?.authors {
@@ -121,6 +125,18 @@ struct DevStatsView: View {
             }
             .font(theme.font(10)).monospacedDigit().lineLimit(1)
         }
+    }
+
+    /// Korean mode uses the Korean sentence. English mode uses the English sentence. Zeros are not
+    /// filled in when the file has no Korea sample.
+    private var koreaPending: String {
+        guard let korea = dev.rankTable?.korea else { return T.t("dev.rankKoreaPendingEmpty") }
+        let world = dev.rankTable?.worldAuthors ?? 0
+        return T.t("dev.rankKoreaPending",
+                   "\(korea.authors)",
+                   "\(korea.lookedUp)",
+                   "\(world)",
+                   "\(PRRankTable.coveragePercent(korea.coverage))")
     }
 
     /// Public count, or public plus private when that menu item is on. Nil hides the line.
@@ -218,7 +234,7 @@ struct DevStatsDetail: View {
         let c = e.counts
         VStack(alignment: .leading, spacing: 6) {
             Text(theme.name("GitHub · \(c.login)")).font(theme.font(12, .bold)).foregroundStyle(theme.fg)
-                .help(pinned ? "Click again to close this card, or click outside it." : "Click the card to keep it open.")
+                .background(HoverTipAnchor(text: pinned ? "Click again to close this card, or click outside it." : "Click the card to keep it open."))
             grid([("", "today", "7D", "30D"),
                   ("PRs merged", "\(c.mergedToday)", "\(c.merged7)", "\(c.merged30)"),
                   ("PRs opened", "\(c.openedToday)", "\(c.opened7)", "\(c.opened30)"),
@@ -258,7 +274,7 @@ struct DevStatsDetail: View {
             Text(theme.name(v)).foregroundStyle(theme.fg).multilineTextAlignment(.trailing)
         }
         .font(theme.font(9)).monospacedDigit()
-        .help(pinned ? lineDetail(k, v) : "")
+        .background(HoverTipAnchor(text: pinned ? lineDetail(k, v) : ""))
     }
 
     private func lineDetail(_ k: String, _ v: String) -> String {
@@ -289,7 +305,7 @@ struct DevStatsDetail: View {
                     Text(r.1); Text(r.2); Text(r.3)
                 }
                 .foregroundStyle(i == 0 ? theme.dim : theme.fg)
-                .help(pinned && i > 0 ? gridDetail(r.0) : "")
+                .background(HoverTipAnchor(text: pinned && i > 0 ? gridDetail(r.0) : ""))
             }
         }
         .font(theme.font(9)).monospacedDigit()
@@ -322,7 +338,7 @@ struct DevStatsDetail: View {
                 }
             }
         }
-        .help(pinned ? "\(title). Four weeks, oldest on the left. Each number is that week's GitHub search count." : "")
+        .background(HoverTipAnchor(text: pinned ? "\(title). Four weeks, oldest on the left. Each number is that week's GitHub search count." : ""))
     }
 }
 

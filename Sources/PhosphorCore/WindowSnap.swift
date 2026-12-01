@@ -134,6 +134,35 @@ public enum EdgeDock {
         }
     }
 
+    /// Open panel, flush with `edge` and fully inside `screen`. A remembered strip width is widened
+    /// so the panel is not left as a sliver on a multi-monitor desktop.
+    public static func onScreen(_ home: SnapRect, edge: DockEdge, screen: SnapRect,
+                                minimumWidth: Double = 240, minimumHeight: Double = 32) -> SnapRect {
+        var width = home.width
+        var height = home.height
+        switch edge {
+        case .left, .right:
+            if width < minimumWidth { width = minimumWidth }
+        case .top, .bottom:
+            if height < minimumHeight { height = minimumHeight }
+        }
+        width = min(width, max(screen.width, 1))
+        height = min(height, max(screen.height, 1))
+        var x = home.x
+        var y = home.y
+        switch edge {
+        case .left: x = screen.minX
+        case .right: x = screen.maxX - width
+        case .bottom: y = screen.minY
+        case .top: y = screen.maxY - height
+        }
+        if x < screen.minX { x = screen.minX }
+        if x + width > screen.maxX { x = screen.maxX - width }
+        if y < screen.minY { y = screen.minY }
+        if y + height > screen.maxY { y = screen.maxY - height }
+        return SnapRect(x: x, y: y, width: width, height: height)
+    }
+
     /// Full panel, pinned to the same edge it tucked into.
     public static func expanded(_ home: SnapRect, edge: DockEdge, screen: SnapRect) -> SnapRect {
         switch edge {

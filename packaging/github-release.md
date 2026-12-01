@@ -1,4 +1,8 @@
-Phosphor 0.4.2
+Phosphor 0.4.3
+
+Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
+
+An open edge dock slides the whole panel inside the screen it is on, then back to the strip on close. The rank line loads the weekly rank-data file on launch and on refresh, and shows that file's Korea coverage. The personal percent stays on one line. A pinned card draws its own note for each line. Korean mode uses the Korean sentence for a Korea sample that is not ready yet.
 
 0.4.1 is the first build with Update. If you are still on 0.4.0, install this release from Phosphor.dmg or Phosphor.zip once. After that, Update in the menu replaces the app.
 

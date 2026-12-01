@@ -79,6 +79,31 @@ import Testing
         #expect(!EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 12, toY: 11))
         #expect(EdgeDock.isDockDrag(fromX: 10, fromY: 10, toX: 30, toY: 10))
     }
+
+    @Test func aFourteenPointStripSlidesFullyOntoEachScreen() {
+        let mini = SnapRect(x: 1920, y: 0, width: 1280, height: 800)
+        let miniStrip = SnapRect(x: 3186, y: 120, width: 14, height: 480)
+        let miniOpen = EdgeDock.onScreen(miniStrip, edge: .right, screen: mini)
+        #expect(abs(miniOpen.maxX - mini.maxX) < 0.01)
+        #expect(miniOpen.minX >= mini.minX)
+        #expect(miniOpen.width >= 240)
+        #expect(miniOpen.maxX <= mini.maxX)
+        let miniBack = EdgeDock.strip(SnapRect(x: miniOpen.x, y: miniOpen.y, width: 440, height: miniOpen.height),
+                                      edge: .right, screen: mini)
+        #expect(abs(miniBack.minX - 3186) < 0.01)
+        #expect(miniBack.width == EdgeDock.thickness)
+
+        let studio = SnapRect(x: 0, y: 0, width: 1920, height: 1080)
+        let studioStrip = SnapRect(x: 1906, y: 80, width: 14, height: 500)
+        let studioOpen = EdgeDock.onScreen(studioStrip, edge: .right, screen: studio)
+        #expect(abs(studioOpen.maxX - studio.maxX) < 0.01)
+        #expect(studioOpen.minX >= 0)
+        #expect(studioOpen.width >= 240)
+        let wide = EdgeDock.onScreen(SnapRect(x: 1906, y: 80, width: 440, height: 640), edge: .right, screen: studio)
+        #expect(abs(wide.minX - (1920 - 440)) < 0.01)
+        #expect(wide.width == 440)
+        #expect(wide.maxX <= studio.maxX)
+    }
 }
 
 @Suite struct ProviderVisibilityTests {

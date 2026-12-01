@@ -1025,7 +1025,7 @@ struct AccountCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(name).font(.system(size: 13, weight: .semibold))
-                .help(pinned ? "Click again to close. Click outside the card to close it too." : "Click the card to keep it open.")
+                .background(HoverTipAnchor(text: pinned ? "Click again to close. Click outside the card to close it too." : "Click the card to keep it open."))
             if let stale = account.staleText {
                 Text("⚠︎ \(stale). Re-read the billing screen to update billing-screens.json.")
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
@@ -1046,7 +1046,7 @@ struct AccountCard: View {
                 ForEach(account.credits, id: \.self) { c in
                     Text("\(T.credit(c.title)) \(c.amount)" + (c.expires.map { " · expires \(Fmt.shortDate($0))" } ?? ""))
                         .font(.system(size: 12))
-                        .help(pinned ? creditDetail(c) : "")
+                        .background(HoverTipAnchor(text: pinned ? creditDetail(c) : ""))
                 }
                 if let note = account.creditsNote {
                     Text(note).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -1059,7 +1059,7 @@ struct AccountCard: View {
             if let logged {
                 Text(logged).font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .help(pinned ? "Counted from local session logs on this Mac. This is not a balance the provider reported." : "")
+                    .background(HoverTipAnchor(text: pinned ? "Counted from local session logs on this Mac. This is not a balance the provider reported." : ""))
             }
             Divider()
             Text("Read from: \(account.source)").font(.system(size: 10)).foregroundStyle(.secondary)
@@ -1094,8 +1094,102 @@ struct AccountCard: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .help(pinned ? detail : "")
+        .background(HoverTipAnchor(text: pinned ? detail : ""))
     }
+}
+
+/// `.help` does not appear inside a SwiftUI popover. This tracking area does, including on a
+/// non-key panel, and draws its own note above the card.
+struct HoverTipAnchor: NSViewRepresentable {
+    var text: String
+
+    func makeNSView(context: Context) -> HoverTipHost {
+        let view = HoverTipHost()
+        view.text = text
+        return view
+    }
+
+    func updateNSView(_ view: HoverTipHost, context: Context) {
+        view.text = text
+    }
+}
+
+final class HoverTipHost: NSView {
+    var text: String = "" {
+        didSet {
+            guard text != oldValue else { return }
+            updateTrackingAreas()
+            if text.isEmpty { hide() }
+        }
+    }
+
+    private var tip: NSPanel?
+    private var label: NSTextField?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        guard !text.isEmpty else { return }
+        addTrackingArea(NSTrackingArea(rect: bounds,
+                                       options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { show() }
+    override func mouseExited(with event: NSEvent) { hide() }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if window == nil { hide() }
+    }
+
+    private func show() {
+        guard !text.isEmpty, let window else { return }
+        let panel = tip ?? makeTip()
+        let field = label!
+        field.stringValue = text
+        let width: CGFloat = 280
+        let measured = field.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: width - 16, height: 400))
+            ?? NSSize(width: width - 16, height: 16)
+        let height = min(180, max(28, ceil(measured.height) + 12))
+        field.frame = NSRect(x: 8, y: 6, width: width - 16, height: height - 12)
+        let local = convert(NSPoint(x: bounds.midX - width / 2, y: bounds.maxY + 4), to: nil)
+        var origin = window.convertPoint(toScreen: local)
+        if let vis = window.screen?.visibleFrame ?? NSScreen.main?.visibleFrame {
+            if origin.x + width > vis.maxX { origin.x = vis.maxX - width - 4 }
+            if origin.x < vis.minX { origin.x = vis.minX + 4 }
+            if origin.y + height > vis.maxY { origin.y = window.convertPoint(toScreen: convert(NSPoint(x: 0, y: bounds.minY - height - 4), to: nil)).y }
+        }
+        panel.setFrame(NSRect(x: origin.x, y: origin.y, width: width, height: height), display: true)
+        panel.orderFrontRegardless()
+    }
+
+    private func hide() { tip?.orderOut(nil) }
+
+    private func makeTip() -> NSPanel {
+        let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 36),
+                            styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        panel.isFloatingPanel = true
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.popUpMenu.rawValue + 2)
+        panel.backgroundColor = NSColor(white: 0.12, alpha: 0.96)
+        panel.isOpaque = false
+        panel.hasShadow = true
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        let field = NSTextField(wrappingLabelWithString: "")
+        field.textColor = .white
+        field.font = .systemFont(ofSize: 11)
+        field.drawsBackground = false
+        field.isBezeled = false
+        field.isEditable = false
+        field.isSelectable = false
+        panel.contentView?.addSubview(field)
+        tip = panel
+        label = field
+        return panel
+    }
+
+    deinit { tip?.orderOut(nil) }
 }
 
 // MARK: - Badge (monogram, or user-supplied icon)

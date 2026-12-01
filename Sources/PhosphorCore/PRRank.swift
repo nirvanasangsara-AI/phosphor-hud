@@ -96,6 +96,11 @@ public struct PRRankTable: Codable, Equatable, Sendable {
         return trimmed.isEmpty ? publishedURL : trimmed
     }
 
+    /// Whole percent for the Korea coverage sentence. 0.0688 is 7.
+    public static func coveragePercent(_ coverage: Double) -> Int {
+        Int((coverage * 100).rounded(.toNearestOrAwayFromZero))
+    }
+
     /// "2026-11-28" becomes "11/28". The rank cell shows this as the measurement date, not as the chart's today.
     public static func asOf(_ builtAt: String) -> String {
         let p = builtAt.split(separator: "-")
@@ -129,5 +134,28 @@ public struct PRRankTable: Codable, Equatable, Sendable {
             }
         }
         return Bundle.module.url(forResource: "PRRankSnapshot", withExtension: "json")
+    }
+}
+
+/// What a rank refresh should show. A 200 body wins. A 304 keeps the cache. A failure uses a
+/// decodable cache, and only then the table shipped in the app.
+public enum RankLoad {
+    public enum Outcome: Equatable, Sendable {
+        case use(PRRankTable, store: Bool)
+        case keepCached
+        case bundled
+    }
+
+    public static func outcome(status: Int?, body: Data?, cached: Data?) -> Outcome {
+        if status == 304, let cached, PRRankTable.decode(cached) != nil {
+            return .keepCached
+        }
+        if status == 200, let body, let table = PRRankTable.decode(body) {
+            return .use(table, store: true)
+        }
+        if let cached, let table = PRRankTable.decode(cached) {
+            return .use(table, store: false)
+        }
+        return .bundled
     }
 }

@@ -171,6 +171,37 @@ struct UsageChartView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.track.opacity(0.95), in: RoundedRectangle(cornerRadius: 8))
         .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.dim.opacity(0.35), lineWidth: 1))
+        .overlay(alignment: .topTrailing) {
+            if pinnedDay == day, let source = hoverSource,
+               let service = services.first(where: { $0.source == source }) {
+                Text(theme.name(serviceTip(service)))
+                    .font(theme.font(11))
+                    .foregroundStyle(theme.fg)
+                    .padding(8)
+                    .frame(maxWidth: 240, alignment: .leading)
+                    .background(theme.track, in: RoundedRectangle(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.dim.opacity(0.45), lineWidth: 1))
+                    .padding(6)
+                    .allowsHitTesting(false)
+            }
+        }
+    }
+
+    /// Facts already on the ledger. Shown while the pointer is on a service inside a pinned day card.
+    private func serviceTip(_ service: UsageLedger.DayServiceUse) -> String {
+        let name = ProviderInfo.lookup(service.source).name
+        var lines = ["\(name)  \(Fmt.compact(Double(service.tokens))) · \(Fmt.amount(service.cost, "usd"))"]
+        for model in service.models {
+            let tokens = T.t("chart.tokens",
+                             Fmt.compact(Double(model.usage.input)),
+                             Fmt.compact(Double(model.usage.output)),
+                             Fmt.compact(Double(model.usage.cacheRead + model.usage.cacheWrite)))
+            let cost = model.cost.map { Fmt.amount($0, "usd") } ?? T.t("chart.costUnknown")
+            lines.append("\(model.model) · \(tokens) · \(cost)")
+        }
+        lines.append(T.t("chart.sessionsUnknown"))
+        lines.append(T.t("chart.timeUnknown"))
+        return lines.joined(separator: "\n")
     }
 
     private func serviceBlock(_ service: UsageLedger.DayServiceUse) -> some View {
@@ -202,7 +233,7 @@ struct UsageChartView: View {
         .background {
             GeometryReader { geo in
                 Color.clear.preference(key: RowFrameKey.self,
-                                       value: [service.source: geo.frame(in: .named("usageChart"))])
+                                       value: [service.source: geo.frame(in: .named("dayCard"))])
             }
         }
     }

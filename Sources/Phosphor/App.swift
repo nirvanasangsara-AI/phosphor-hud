@@ -304,14 +304,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let animate = animateNextResize
         animateNextResize = false
         if prefs.collapse.expanded {
-            guard !prefs.hudUserSized else { return }
+            if prefs.hudUserSized {
+                slideOpenDock(panel.frame, animate: false)
+                return
+            }
             var f = panel.frame
-            guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else { return }
+            guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else {
+                slideOpenDock(f, animate: false)
+                return
+            }
             let top = f.maxY
             f.size = size
             f.origin.y = top - size.height
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
+            f = placedOpenDock(f)
             panel.setFrame(f, display: true, animate: animate)
             panel.invalidateShadow()
             rememberExpanded(f.size)
@@ -320,14 +327,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         var f = panel.frame
         let width = max(size.width, HUDPanel.minWidth)
         let height = max(size.height, 32)
-        guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else { return }
+        guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else {
+            slideOpenDock(f, animate: false)
+            return
+        }
         let top = f.maxY
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: height)
         panel.maxSize = NSSize(width: 4000, height: height)
         f.size = NSSize(width: width, height: height)
         f.origin.y = top - height
+        f = placedOpenDock(f)
         panel.setFrame(f, display: true, animate: animate)
         panel.invalidateShadow()
+    }
+
+    /// A content resize must not leave an open dock as a sliver past the screen edge.
+    private func slideOpenDock(_ frame: NSRect, animate: Bool) {
+        let pinned = placedOpenDock(frame)
+        guard pinned != frame else { return }
+        panel.setFrame(pinned, display: true, animate: animate)
+        panel.invalidateShadow()
+    }
+
+    /// While the edge dock is open, keep the whole panel inside the screen it is on.
+    private func placedOpenDock(_ frame: NSRect) -> NSRect {
+        guard let edge = DockModel.shared.edge, !DockModel.shared.tucked,
+              let vis = panel.screen?.visibleFrame else { return frame }
+        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        let home = fullDockHome(SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height))
+        let placed = EdgeDock.onScreen(home, edge: edge, screen: screen,
+                                       minimumWidth: HUDPanel.minWidth, minimumHeight: HUDPanel.minHeight)
+        dockHome = placed
+        return NSRect(x: placed.x, y: placed.y, width: placed.width, height: placed.height)
+    }
+
+    /// A remembered strip is not the panel. Prefer the last full width.
+    private func fullDockHome(_ home: SnapRect) -> SnapRect {
+        var home = home
+        let widths = [dockHome?.width ?? 0, Double(prefs.hudWidth), expandedSize?.width ?? 0]
+        if let best = widths.filter({ $0 >= HUDPanel.minWidth }).max(), best > home.width {
+            home.width = best
+        }
+        if home.height <= EdgeDock.thickness + 2 {
+            let heights = [dockHome?.height ?? 0, Double(prefs.hudHeight), expandedSize?.height ?? 0]
+            if let best = heights.filter({ $0 >= HUDPanel.minHeight }).max() {
+                home.height = best
+            }
+        }
+        return home
     }
 
     private func sendCollapse(_ event: CollapseEvent) {
@@ -360,7 +407,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func rememberExpanded(_ size: NSSize) {
-        guard size.height >= HUDPanel.minHeight else { return }
+        guard size.width >= HUDPanel.minWidth, size.height >= HUDPanel.minHeight else { return }
         expandedSize = size
         UserDefaults.standard.set(Double(size.width), forKey: "hudExpandedWidth")
         UserDefaults.standard.set(Double(size.height), forKey: "hudExpandedHeight")
@@ -473,7 +520,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func applyDock(open: Bool, animate: Bool) {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
         let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
-        let target = open ? EdgeDock.expanded(home, edge: edge, screen: screen) : EdgeDock.strip(home, edge: edge, screen: screen)
+        let basis = open ? fullDockHome(home) : home
+        let target = open
+            ? EdgeDock.onScreen(basis, edge: edge, screen: screen,
+                                minimumWidth: HUDPanel.minWidth, minimumHeight: HUDPanel.minHeight)
+            : EdgeDock.strip(basis, edge: edge, screen: screen)
+        if open { dockHome = target }
         if open {
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)

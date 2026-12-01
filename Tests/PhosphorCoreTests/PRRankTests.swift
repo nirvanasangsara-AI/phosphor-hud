@@ -51,6 +51,38 @@ import Testing
         #expect(table.line(publicCount: 1)?.label == .percent("100"))
     }
 
+    @Test func aLiveFileReplacesTheBundledDateAndKeepsKoreaCoverage() throws {
+        let live = """
+        {"window":"7d","builtAt":"2026-12-01","bundled":false,"source":"gharchive","shares":[{"n":1,"topShare":1}],"milestones":[{"topPercent":10,"perWeek":3},{"topPercent":1,"perWeek":9}],"worldAuthors":58154,"korea":{"authors":29,"lookedUp":4000,"coverage":0.0688,"ready":false}}
+        """.data(using: .utf8)!
+        let stale = """
+        {"window":"7d","builtAt":"2026-11-28","bundled":true,"source":"bundled","shares":[{"n":1,"topShare":1}],"milestones":[{"topPercent":1,"perWeek":118}]}
+        """.data(using: .utf8)!
+        let picked = RankLoad.outcome(status: 200, body: live, cached: stale)
+        guard case .use(let table, let store) = picked else {
+            Issue.record("expected the live table")
+            return
+        }
+        #expect(store)
+        #expect(table.builtAt == "2026-12-01")
+        #expect(table.worldAuthors == 58154)
+        #expect(table.korea?.authors == 29)
+        #expect(table.korea?.lookedUp == 4000)
+        #expect(table.korea?.ready == false)
+        #expect(PRRankTable.coveragePercent(table.korea?.coverage ?? 0) == 7)
+        #expect(PRRankTable.asOf(table.builtAt) == "12/1")
+        #expect(RankLoad.outcome(status: 304, body: Data(), cached: live) == .keepCached)
+        #expect(RankLoad.outcome(status: nil, body: nil, cached: nil) == .bundled)
+        let fallback = RankLoad.outcome(status: 500, body: nil, cached: stale)
+        guard case .use(let cached, let write) = fallback else {
+            Issue.record("expected the cached table")
+            return
+        }
+        #expect(!write)
+        #expect(cached.builtAt == "2026-11-28")
+        #expect(cached.korea == nil)
+    }
+
     @Test func workerSnapshotMatchesTheBundledTable() throws {
         let url = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent()

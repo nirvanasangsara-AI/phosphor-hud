@@ -168,7 +168,8 @@ final class DevStatsService: ObservableObject {
         try? enc.encode(c).write(to: Self.cacheFile, options: .atomic)
     }
 
-    /// Empty preference fetches the weekly GitHub release file. A failed fetch keeps the shipped table.
+    /// Empty preference fetches the weekly GitHub release file. Launch and every refresh revalidate
+    /// with ETag. A failed fetch keeps a cached file, and only then the table shipped in the app.
     func loadRank() async {
         let raw = PRRankTable.fetchURL(pref: Prefs.shared.prRankURL)
         guard let url = URL(string: raw) else {
@@ -176,28 +177,36 @@ final class DevStatsService: ObservableObject {
             return
         }
         let cache = Self.rankCache
-        if let attrs = try? FileManager.default.attributesOfItem(atPath: cache.path),
-           let modified = attrs[.modificationDate] as? Date,
-           Date().timeIntervalSince(modified) < 86_400,
-           let data = try? Data(contentsOf: cache),
-           let table = PRRankTable.decode(data) {
+        let cached = try? Data(contentsOf: cache)
+        if let cached, let table = PRRankTable.decode(cached) {
             rankTable = table
-            return
         }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
         request.setValue("Phosphor", forHTTPHeaderField: "User-Agent")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200,
-              let table = PRRankTable.decode(data) else {
-            if rankTable == nil { rankTable = .bundled }
-            return
+        if let etag = try? String(contentsOf: Self.rankETag, encoding: .utf8), !etag.isEmpty {
+            request.setValue(etag, forHTTPHeaderField: "If-None-Match")
         }
-        try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
-        try? data.write(to: cache, options: .atomic)
-        rankTable = table
+        let fetched = try? await URLSession.shared.data(for: request)
+        let status = (fetched?.1 as? HTTPURLResponse)?.statusCode
+        let body = fetched?.0
+        switch RankLoad.outcome(status: status, body: body, cached: cached) {
+        case .use(let table, let store):
+            rankTable = table
+            if store, let body {
+                try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+                try? body.write(to: cache, options: .atomic)
+                let etag = (fetched?.1 as? HTTPURLResponse)?.value(forHTTPHeaderField: "ETag") ?? ""
+                try? etag.write(to: Self.rankETag, atomically: true, encoding: .utf8)
+            }
+        case .keepCached:
+            break
+        case .bundled:
+            rankTable = .bundled
+        }
     }
 
     private static var rankCache: URL { Paths.support.appendingPathComponent("pr-rank.json") }
+    private static var rankETag: URL { Paths.support.appendingPathComponent("pr-rank.etag") }
 
     /// Commits by your git email. Roots default to Projects, Developer, code, src, and workspace, two levels deep, 30 newest repos.
     static func localCommits() async -> (d7: Int, d30: Int, repos: Int, roots: [String]) {
