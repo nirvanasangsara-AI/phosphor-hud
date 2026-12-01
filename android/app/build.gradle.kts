@@ -30,14 +30,17 @@ android {
         versionName = phosphorVersion
     }
 
+    fun secret(name: String, fallback: String) =
+        System.getenv(name)?.takeIf { it.isNotBlank() } ?: fallback
+
     val keystore = rootProject.file("phosphor-release.jks")
     if (keystore.exists()) {
         signingConfigs {
             create("release") {
                 storeFile = keystore
-                storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "phosphor-ci"
-                keyAlias = System.getenv("ANDROID_KEY_ALIAS") ?: "phosphor"
-                keyPassword = System.getenv("ANDROID_KEY_PASSWORD") ?: "phosphor-ci"
+                storePassword = secret("ANDROID_KEYSTORE_PASSWORD", "phosphor-ci")
+                keyAlias = secret("ANDROID_KEY_ALIAS", "phosphor")
+                keyPassword = secret("ANDROID_KEY_PASSWORD", "phosphor-ci")
             }
         }
     }
