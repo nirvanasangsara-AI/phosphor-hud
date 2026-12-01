@@ -149,10 +149,10 @@ import Testing
         #expect(Collapse.dockEdge(of: away, on: screen) == nil)
         #expect(Collapse.edgeBand == 8)
         let mini = SnapRect(x: 0, y: 0, width: 3200, height: 1800)
-        let flush = SnapRect(x: 2870, y: 80, width: 330, height: 600)
-        let distances = EdgeDock.edgeDistances(flush, on: mini)
-        #expect(flush.maxX == 3200)
+        let miniPanel = SnapRect(x: 2870, y: 80, width: 330, height: 600)
+        let distances = EdgeDock.edgeDistances(miniPanel, on: mini)
+        #expect(miniPanel.maxX == 3200)
         #expect(distances.right == 0)
-        #expect(Collapse.dockEdge(of: flush, on: mini) == .right)
+        #expect(Collapse.dockEdge(of: miniPanel, on: mini) == .right)
     }
 }
