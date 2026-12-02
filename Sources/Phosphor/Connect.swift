@@ -68,6 +68,8 @@ enum Connect {
     static var front: NSAlert?
     /// Title of the button the last Return or Escape click activated.
     static var lastClickedTitle = ""
+    /// Titles seen on the window when that click was chosen.
+    static var buttonDump = ""
 
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
@@ -148,7 +150,12 @@ enum Connect {
     @discardableResult
     static func clickDefault(in window: NSWindow) -> Bool {
         let found = allButtons(window)
-        if let button = found.first(where: { $0.tag == 1000 }) ?? found.first(where: { $0.keyEquivalent == "\r" }) {
+        buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
+        let tagged = found.filter { $0.tag == 1000 }
+        let button = tagged.first { !isCancelTitle($0.title) }
+            ?? tagged.first
+            ?? found.first { $0.keyEquivalent == "\r" }
+        if let button {
             lastClickedTitle = button.title
             button.performClick(nil)
             return true
@@ -164,6 +171,7 @@ enum Connect {
     @discardableResult
     static func clickEscape(in window: NSWindow) -> Bool {
         let found = allButtons(window)
+        buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
             lastClickedTitle = cancel.title

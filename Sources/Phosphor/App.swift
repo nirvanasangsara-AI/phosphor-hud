@@ -232,10 +232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let save {
                 if KeyChord.isEscape(flags, code) {
                     save.cancel(nil)
+                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .cancel) }
                     return nil
                 }
                 if code == 36, flags.intersection([.command, .control, .option]).isEmpty {
                     save.ok(nil)
+                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .OK) }
                     return nil
                 }
                 return event

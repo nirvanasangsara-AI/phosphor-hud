@@ -106,7 +106,8 @@ enum DialogAudit {
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the dialog" }
         if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
-            return "clicked \(Connect.lastClickedTitle), expected \(title)"
+            let armed = alert.buttons.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
+            return "clicked \(Connect.lastClickedTitle), expected \(title) armed=[\(armed)] live=[\(Connect.buttonDump)]"
         }
         if NSApp.modalWindow != nil { return "modal session still up" }
         return nil
