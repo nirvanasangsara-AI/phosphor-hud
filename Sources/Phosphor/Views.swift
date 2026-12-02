@@ -403,7 +403,7 @@ struct ProviderRow: View {
                         .font(.system(size: 11))
                         .padding(12)
                         .frame(width: 280, alignment: .leading)
-                        .help(hover.pinned ? "Token totals counted from this Mac's local logs." : "")
+                        .help(hover.pinned ? T.t("card.localLogs") : "")
                 }
             }
             .environment(\.colorScheme, .dark)
@@ -617,7 +617,7 @@ struct WindowLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text(theme.name(ProviderCard.shownLabel(w.label)))
+                Text(theme.name(ProviderRow.shownLabel(w.label)))
                     .font(theme.font(10, .medium))
                     .foregroundStyle(tint)
                     .lineLimit(1)
