@@ -393,8 +393,7 @@ enum Receipt {
         panel.prompt = T.t("menu.githubSave")
         panel.nameFieldStringValue = "phosphor-\(f.string(from: Date())).png"
         panel.allowedContentTypes = [.png]
-        NSApp.activate(ignoringOtherApps: true)
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard Connect.run(panel) == .OK, let url = panel.url else { return }
         try? png.write(to: url, options: .atomic)
         let pb = NSPasteboard.general
         pb.clearContents()

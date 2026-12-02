@@ -5,33 +5,42 @@ import ServiceManagement
 import PhosphorCore
 
 /// Menu shortcuts. None of them is Control-Space, and none uses the system Hide (⌘H) or Copy (⌘C) keys.
+/// Matches use the ANSI key code. Korean 2-Set types a different character on the same key, so a
+/// character comparison misses Command-W, Command-Shift-M, Command-Shift-J, and Command-Q.
 enum KeyChord {
+    static let q: UInt16 = 12
+    static let w: UInt16 = 13
+    static let j: UInt16 = 38
+    static let comma: UInt16 = 43
+    static let m: UInt16 = 46
+    static let escape: UInt16 = 53
+
     static func normalized(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
         flags.intersection(.deviceIndependentFlagsMask)
     }
 
-    static func isSimpleView(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags) == [.command, .shift] && characters?.lowercased() == "j"
+    static func isSimpleView(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags) == [.command, .shift] && keyCode == j
     }
 
-    static func isMenu(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags) == [.command, .shift] && characters?.lowercased() == "m"
+    static func isMenu(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags) == [.command, .shift] && keyCode == m
     }
 
-    static func isSettings(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags) == .command && characters == ","
+    static func isSettings(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags) == .command && keyCode == comma
     }
 
-    static func isClose(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags) == .command && characters?.lowercased() == "w"
+    static func isClose(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags) == .command && keyCode == w
     }
 
-    static func isQuit(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags) == .command && characters?.lowercased() == "q"
+    static func isQuit(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags) == .command && keyCode == q
     }
 
-    static func isEscape(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        normalized(flags).isEmpty && characters == "\u{1b}"
+    static func isEscape(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
+        normalized(flags).isEmpty && keyCode == escape
     }
 }
 
@@ -130,7 +139,7 @@ struct PhosphorMain {
             }
             RunLoop.main.run()
         }
-        UserDefaults.standard.set(0.3, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         let app = NSApplication.shared
         let delegate = AppDelegate()
         PhosphorMain.delegate = delegate
@@ -215,13 +224,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             let flags = event.modifierFlags
-            let chars = event.charactersIgnoringModifiers
-            if KeyChord.isEscape(flags, event.characters) || KeyChord.isClose(flags, chars) {
+            let code = event.keyCode
+            // A save or open panel handles Return and Escape once it is key.
+            // Swallowing Escape here leaves the panel grey until the first click.
+            if let modal = NSApp.modalWindow, modal is NSSavePanel { return event }
+            if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {
+                return event
+            }
+            if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
                 if NSApp.modalWindow != nil {
                     self.cancelModal()
                     return nil
                 }
-                if KeyChord.isClose(flags, chars) {
+                if KeyChord.isClose(flags, code) {
                     if let key = NSApp.keyWindow, key !== self.panel, key.isVisible {
                         key.performClose(nil)
                     } else {
@@ -231,26 +246,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
             }
             guard NSApp.modalWindow == nil else { return event }
-            if KeyChord.isMenu(flags, chars) {
+            if KeyChord.isMenu(flags, code) {
                 self.revealPanel()
                 return nil
             }
-            if KeyChord.isSettings(flags, chars) {
+            if KeyChord.isSettings(flags, code) {
                 self.openSettingsWindow()
                 return nil
             }
-            if KeyChord.isSimpleView(flags, chars) {
+            if KeyChord.isSimpleView(flags, code) {
                 self.toggleSimpleView()
                 return nil
             }
-            if KeyChord.isQuit(flags, chars) {
+            if KeyChord.isQuit(flags, code) {
                 NSApp.terminate(nil)
                 return nil
             }
             return event
         }
         NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard KeyChord.isMenu(event.modifierFlags, event.charactersIgnoringModifiers) else { return }
+            guard KeyChord.isMenu(event.modifierFlags, event.keyCode) else { return }
             Task { @MainActor in self?.revealPanel() }
         }
         panel.onGripEnd = { [weak self] key in
@@ -317,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.async { self?.applyPrefs() }
         }.store(in: &bag)
 
-        UserDefaults.standard.set(HUDTips.delay, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         HUDTips.install()
         store.start()
         AppUpdateCenter.shared.check()
@@ -340,7 +355,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         a.addButton(withTitle: T.t("menu.logoKeep"))
         Connect.armConfirmDefault(a)
         NSApp.activate(ignoringOtherApps: true)
-        let yes = a.runModal() == .alertFirstButtonReturn
+        let yes = Connect.run(a) == .alertFirstButtonReturn
         UserDefaults.standard.set(true, forKey: "logoPromptAnswered")
         if yes { downloadLogos() }
     }
@@ -1400,7 +1415,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.informativeText = T.t("menu.hideHint")
             alert.addButton(withTitle: T.t("menu.ok"))
             Connect.focus(alert)
-            alert.runModal()
+            Connect.run(alert)
         }
         NSApp.setActivationPolicy(.regular)
         panel.orderOut(nil)
@@ -1434,7 +1449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.popUp(positioning: nil, at: NSPoint(x: panel.frame.midX, y: panel.frame.maxY), in: nil)
     }
     @objc private func toggleHUD() {
-        if panel.isVisible { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
+        if panel.isVisible { hidePanel() } else { revealPanel() }
     }
     @objc private func refreshNow() { store.refresh(); store.refreshAccounts() }
     @objc private func checkForUpdate() { AppUpdateCenter.shared.activate() }
@@ -1488,7 +1503,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             alert.addButton(withTitle: T.t("menu.githubCancel"))
             Connect.armCancelDefault(alert)
-            alert.runModal()
+            Connect.run(alert)
         }
     }
     @objc private func toggleProvider(_ s: NSMenuItem) {
@@ -1541,7 +1556,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         Connect.armConfirmDefault(alert)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard Connect.run(alert) == .alertFirstButtonReturn else { return }
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let sample = """
         [
@@ -1609,7 +1624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         alert.addButton(withTitle: T.t("connect.continue"))
         Connect.armCancelDefault(alert)
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard Connect.run(alert) == .alertSecondButtonReturn else { return }
         let dir = ThemeRegistry.userDir
         if !FileManager.default.fileExists(atPath: dir.path) {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -1652,7 +1667,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.devAccount
         field.placeholderString = "login"
         alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard Connect.run(alert) == .alertFirstButtonReturn else { return }
         store.dev.useAccount(field.stringValue)
     }
     @objc private func pickRepoRoots() {
@@ -1665,7 +1680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
         panel.prompt = T.t("menu.githubSave")
-        guard panel.runModal() == .OK else { return }
+        guard Connect.run(panel) == .OK else { return }
         store.dev.useRepoRoots(panel.urls.map(\.path))
     }
     @objc private func resetRepoRoots() {
@@ -1696,7 +1711,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.resetFeedURL
         field.placeholderString = ResetFeed.feedURLPlaceholder
         alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard Connect.run(alert) == .alertFirstButtonReturn else { return }
         prefs.resetFeedURL = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         store.resetNews.refreshIfDue(force: true)
     }
@@ -1747,7 +1762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         alert.accessoryView = box
         Connect.armCancelDefault(alert)
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard Connect.run(alert) == .alertSecondButtonReturn else { return }
         var next = current
         next.warnAt = Double(warn.stringValue) ?? current.warnAt
         next.criticalAt = Double(critical.stringValue) ?? current.criticalAt
@@ -1781,7 +1796,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         scroll.hasVerticalScroller = true
         alert.accessoryView = scroll
         Connect.armCancelDefault(alert)
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard Connect.run(alert) == .alertSecondButtonReturn else { return }
         let body = text.string
         guard body.data(using: .utf8) != nil else { store.note(T.t("hud.accountsUnreadable")); return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -1801,13 +1816,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             alert.informativeText = T.t("menu.exportEmpty")
             alert.addButton(withTitle: T.t("menu.githubCancel"))
             Connect.armCancelDefault(alert)
-            alert.runModal()
+            Connect.run(alert)
             return
         }
         let panel = NSSavePanel()
         panel.prompt = T.t("menu.githubSave")
         panel.nameFieldStringValue = EventsExport.fileName
-        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        guard Connect.run(panel) == .OK, let dest = panel.url else { return }
         try? data.write(to: dest, options: .atomic)
     }
     @objc private func quit() { NSApp.terminate(nil) }

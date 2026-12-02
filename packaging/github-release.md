@@ -1,3 +1,17 @@
+Phosphor 0.4.26
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The app no longer crashes a few seconds after launch. The logo bundle is inside the zip and the disk image.
+
+Tooltips open at about 0.3 seconds.
+
+Return works on a dialog opened from the menu, and the save panel is key so Escape and Cancel work.
+
+Command-W, Command-Shift-M, Command-Shift-J, and Command-Q work while the Korean 2-Set keyboard is active.
+
+Hide HUD uses the same path as Command-W, including the hint and the Dock icon.
+
 Phosphor 0.4.25
 
 Test build. Not the public latest. The public latest stays 0.4.15.

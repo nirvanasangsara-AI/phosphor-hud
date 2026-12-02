@@ -15,23 +15,31 @@ import Testing
     }
 
     @Test func shortcutIsCommandShiftJ() {
-        #expect(KeyChord.isSimpleView([.command, .shift], "j"))
-        #expect(KeyChord.isSimpleView([.command, .shift], "J"))
-        #expect(!KeyChord.isSimpleView([.control], " "))
-        #expect(!KeyChord.isSimpleView([.command, .shift], "m"))
-        #expect(!KeyChord.isSimpleView([.command], "j"))
+        #expect(KeyChord.isSimpleView([.command, .shift], KeyChord.j))
+        #expect(!KeyChord.isSimpleView([.control], KeyChord.j))
+        #expect(!KeyChord.isSimpleView([.command, .shift], KeyChord.m))
+        #expect(!KeyChord.isSimpleView([.command], KeyChord.j))
     }
 
     @Test func standardShortcutsDoNotUseControlSpaceOrSystemHide() {
-        #expect(KeyChord.isMenu([.command, .shift], "m"))
-        #expect(KeyChord.isSettings(.command, ","))
-        #expect(KeyChord.isClose(.command, "w"))
-        #expect(KeyChord.isQuit(.command, "q"))
-        #expect(KeyChord.isEscape([], "\u{1b}"))
-        #expect(!KeyChord.isClose(.command, "h"))
-        #expect(!KeyChord.isSettings([.control], " "))
-        #expect(!KeyChord.isMenu([.control], " "))
-        #expect(!KeyChord.isQuit([.control], " "))
+        #expect(KeyChord.isMenu([.command, .shift], KeyChord.m))
+        #expect(KeyChord.isSettings(.command, KeyChord.comma))
+        #expect(KeyChord.isClose(.command, KeyChord.w))
+        #expect(KeyChord.isQuit(.command, KeyChord.q))
+        #expect(KeyChord.isEscape([], KeyChord.escape))
+        #expect(!KeyChord.isClose(.command, KeyChord.q))
+        #expect(!KeyChord.isSettings([.control], KeyChord.comma))
+        #expect(!KeyChord.isMenu([.control], KeyChord.m))
+        #expect(!KeyChord.isQuit([.control], KeyChord.q))
+    }
+
+    @Test func koreanInputStillMatchesThePhysicalKey() {
+        // 2-Set types ㅈ on the W key. The shortcut follows the key code.
+        #expect(KeyChord.isClose(.command, KeyChord.w))
+        #expect(KeyChord.isMenu([.command, .shift], KeyChord.m))
+        #expect(KeyChord.isSimpleView([.command, .shift], KeyChord.j))
+        #expect(KeyChord.isQuit(.command, KeyChord.q))
+        #expect(!KeyChord.isClose(.command, KeyChord.m))
     }
 
     @Test func soonestQuotaIsTheLineAndLiveIsIgnored() {

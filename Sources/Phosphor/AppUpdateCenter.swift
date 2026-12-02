@@ -145,7 +145,7 @@ final class AppUpdateCenter: ObservableObject {
         box.addButton(withTitle: T.t("update.openPage"))
         box.addButton(withTitle: T.t("menu.githubCancel"))
         Connect.armConfirmDefault(box)
-        if box.runModal() == .alertFirstButtonReturn {
+        if Connect.run(box) == .alertFirstButtonReturn {
             NSWorkspace.shared.open(page)
         }
     }

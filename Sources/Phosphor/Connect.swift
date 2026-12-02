@@ -51,14 +51,37 @@ enum Connect {
         focus(alert)
     }
 
-    /// The default button or the text field is key before the dialog runs, so Return and Escape work.
+    /// The default button or the text field is key and main before the dialog runs.
+    /// An accessory app's alert stays grey, and Return does nothing, until this happens.
     static func focus(_ alert: NSAlert) {
-        _ = alert.window
+        let window = alert.window
+        NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        let field = firstTextField(in: alert.window.contentView)
+        window.orderFrontRegardless()
+        window.makeKeyAndOrderFront(nil)
+        window.makeMain()
+        let field = firstTextField(in: window.contentView)
         let initial = field ?? alert.buttons.first
-        alert.window.initialFirstResponder = initial
-        alert.window.makeFirstResponder(initial)
+        window.initialFirstResponder = initial
+        if let initial { window.makeFirstResponder(initial) }
+    }
+
+    /// Focus after the accessory view exists, then run the alert.
+    @discardableResult
+    static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        focus(alert)
+        return alert.runModal()
+    }
+
+    /// A save or open panel from a menu-bar app opens grey unless the app is active and the panel is key.
+    @discardableResult
+    static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
+        panel.makeKeyAndOrderFront(nil)
+        panel.makeMain()
+        return panel.runModal()
     }
 
     private static func firstTextField(in view: NSView?) -> NSTextField? {
@@ -92,7 +115,7 @@ enum Connect {
             alert.addButton(withTitle: T.t("connect.continue"))
             NSApp.activate(ignoringOtherApps: true)
             armCancelDefault(alert)
-            return alert.runModal() == .alertSecondButtonReturn ? .proceed : .cancel
+            return run(alert) == .alertSecondButtonReturn ? .proceed : .cancel
         }
         if step.id == "grok" {
             alert.informativeText = T.t("connect.grokMissing")
@@ -108,7 +131,7 @@ enum Connect {
         if step.installCommand != nil { alert.addButton(withTitle: T.t("connect.copyCommand")) }
         NSApp.activate(ignoringOtherApps: true)
         armCancelDefault(alert)
-        let response = alert.runModal()
+        let response = run(alert)
         let openedPage = step.page != nil && response == .alertSecondButtonReturn
         let copyIndex: NSApplication.ModalResponse = step.page != nil ? .alertThirdButtonReturn : .alertSecondButtonReturn
         if openedPage, let page = step.page, let url = URL(string: page) {
@@ -234,7 +257,7 @@ enum Connect {
         ask.addButton(withTitle: T.t("connect.continue"))
         NSApp.activate(ignoringOtherApps: true)
         armCancelDefault(ask)
-        guard ask.runModal() == .alertSecondButtonReturn else { return }
+        guard run(ask) == .alertSecondButtonReturn else { return }
         if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
         alert.messageText = spec.name
@@ -245,7 +268,7 @@ enum Connect {
         armConfirmDefault(alert)
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard run(alert) == .alertFirstButtonReturn else { return }
         let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         field.stringValue = ""
         guard !secret.isEmpty else { return }
@@ -287,7 +310,7 @@ enum Connect {
         box.addSubview(plan)
         box.addSubview(renewal)
         alert.accessoryView = box
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard run(alert) == .alertFirstButtonReturn else { return }
         Prefs.shared.setSubscription(id: id, plan: plan.stringValue, renewal: renewal.stringValue)
         Prefs.shared.setDisplay(id, .always)
         saved()
@@ -299,6 +322,6 @@ enum Connect {
         alert.messageText = T.surface(message)
         alert.informativeText = T.t("connect.keyRejected")
         alert.addButton(withTitle: T.t("menu.githubCancel"))
-        alert.runModal()
+        run(alert)
     }
 }

@@ -1465,15 +1465,16 @@ struct AccountCard: View {
     }
 }
 
-/// HUD tooltips. The measured wait tracks NSInitialToolTipDelay, so that value is 0.3s.
+/// HUD tooltips. NSInitialToolTipDelay is milliseconds. 0.3 was about a tenth of a second.
 enum HUDTips {
     static let delay: TimeInterval = 0.3
+    static let tooltipMilliseconds = 300
     /// The popover animation adds about a tenth, so the card is on screen at 0.3s.
     static let cardDelay: TimeInterval = 0.2
     static let hideAnchors = Notification.Name("phosphor-hide-tips")
 
     static func install() {
-        UserDefaults.standard.set(delay, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         let center = NotificationCenter.default
         center.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { _ in dismiss() }
     }
@@ -1625,16 +1626,36 @@ enum ServiceIcon {
 }
 
 enum BundledMark {
+    /// SwiftPM's Bundle.module traps when Phosphor_Phosphor.bundle is missing.
+    /// Look the bundle up by path, then the logos copied next to the app executable.
     static func image(_ id: String) -> NSImage? {
         let base = String(id.split(separator: "@").first ?? Substring(id))
         for ext in ["png", "svg"] {
-            let url = Bundle.module.url(forResource: base, withExtension: ext, subdirectory: "BundledLogos")
+            let url = bundledURL(base, ext: ext)
                 ?? Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Logos")
             guard let url else { continue }
             if ext == "svg", let data = try? Data(contentsOf: url), let img = Logos.image(data, svg: true) {
                 return img
             }
             if let img = NSImage(contentsOf: url) { return img }
+        }
+        return nil
+    }
+
+    private static func bundledURL(_ name: String, ext: String) -> URL? {
+        let roots = [Bundle.main.resourceURL, Bundle.main.bundleURL].compactMap { $0 }
+        let relative = [
+            "BundledLogos/\(name).\(ext)",
+            "\(name).\(ext)",
+            "Contents/Resources/BundledLogos/\(name).\(ext)",
+            "Contents/Resources/\(name).\(ext)",
+        ]
+        for root in roots {
+            let bundle = root.appendingPathComponent("Phosphor_Phosphor.bundle")
+            for path in relative {
+                let file = bundle.appendingPathComponent(path)
+                if FileManager.default.fileExists(atPath: file.path) { return file }
+            }
         }
         return nil
     }
