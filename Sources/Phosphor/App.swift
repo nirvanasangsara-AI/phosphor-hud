@@ -847,18 +847,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             wallSince = nil
             panel.place(NSRect(x: origin.x, y: origin.y, width: 320, height: 360), reason: "audit-place")
             tuckIntoEdge(edge)
-            let away = NSPoint(x: vis.midX, y: vis.midY)
-            warpMouse(away)
-            RunLoop.current.run(until: Date().addingTimeInterval(EdgeDock.reopenHold + 0.05))
+            warpMouse(NSPoint(x: vis.midX, y: vis.midY))
+            let hold = Date().addingTimeInterval(EdgeDock.reopenHold + 0.04)
+            while Date() < hold { pollDock() }
             let strip = panel.frame
             let hit = NSPoint(x: strip.midX, y: min(max(strip.midY, vis.minY + 2), vis.maxY - 2))
             warpMouse(hit)
-            let deadline = Date().addingTimeInterval(0.45)
-            var opened = false
-            while Date() < deadline {
+            var opened = !DockModel.shared.tucked
+            let deadline = Date().addingTimeInterval(0.35)
+            while !opened && Date() < deadline {
                 pollDock()
-                if !DockModel.shared.tucked { opened = true; break }
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                opened = !DockModel.shared.tucked
             }
             if opened {
                 print("PASS edge \(name)")

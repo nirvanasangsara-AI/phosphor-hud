@@ -62,28 +62,26 @@ launch_for_15s() {
 
 audit_dialogs() {
   local app="$1"
-  local log="$WORK/audit.log"
-  : > "$log"
-  "$app/Contents/MacOS/Phosphor" --dialog-audit >"$log" 2>&1 &
+  "$app/Contents/MacOS/Phosphor" --dialog-audit &
   PID=$!
   local second
   for second in $(seq 1 120); do
     if ! kill -0 "$PID" >/dev/null 2>&1; then
+      set +e
       wait "$PID"
       local code=$?
+      set -e
+      PID=""
       if [[ "$code" != 0 ]]; then
-        echo "error: dialog audit failed" >&2
-        cat "$log" >&2 || true
+        echo "error: dialog audit exited $code" >&2
         exit 1
       fi
-      PID=""
       echo "• dialog audit passed"
       return
     fi
     sleep 1
   done
   echo "error: dialog audit did not finish" >&2
-  cat "$log" >&2 || true
   kill "$PID" >/dev/null 2>&1 || true
   exit 1
 }

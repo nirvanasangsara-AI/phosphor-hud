@@ -12,6 +12,7 @@ enum DialogAudit {
     @MainActor
     static func run(_ app: AppDelegate) -> Int32 {
         print("AUDIT start")
+        fflush(stdout)
         var failures: [String] = []
         func record(_ name: String, _ problem: String?) {
             if let problem {
@@ -20,6 +21,7 @@ enum DialogAudit {
             } else {
                 print("PASS \(name)")
             }
+            fflush(stdout)
         }
 
         record("thresholds return", exercise(thresholds(), key: 36, expect: .alertFirstButtonReturn))
@@ -64,6 +66,8 @@ enum DialogAudit {
             return window
         })
         record("hover card", hoverCard())
+        print("AUDIT edges")
+        fflush(stdout)
 
         for item in app.edgeAudit() {
             failures.append(item)
