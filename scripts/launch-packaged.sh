@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
-# Confirms the zip and the DMG both contain Phosphor_Phosphor.bundle, then
-# launches each packaged app for 15 seconds. Bundle.module traps when that
-# bundle is missing, which killed 0.4.25 a few seconds after launch.
+# Confirms the zip and the DMG both contain Phosphor_Phosphor.bundle, runs the
+# dialog audit, then launches each packaged app for 15 seconds.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
