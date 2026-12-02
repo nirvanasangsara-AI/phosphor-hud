@@ -2,7 +2,7 @@ import AppKit
 import Testing
 @testable import Phosphor
 
-@Suite struct AlertDefaultTests {
+@Suite @MainActor struct AlertDefaultTests {
     @Test func cancelIsTheReturnButton() {
         let alert = NSAlert()
         alert.addButton(withTitle: "Cancel")
