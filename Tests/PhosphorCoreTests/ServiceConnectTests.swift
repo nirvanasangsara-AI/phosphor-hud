@@ -33,6 +33,12 @@ import Testing
                 Issue.record("missing \(id)"); continue
             }
             #expect(url.hasPrefix("https://"))
+            if id == "openai-api" {
+                #expect(url == "https://platform.openai.com/settings/organization/admin-keys")
+            }
+            if id == "anthropic-api" {
+                #expect(url == "https://console.anthropic.com/settings/admin-keys")
+            }
         }
     }
 }

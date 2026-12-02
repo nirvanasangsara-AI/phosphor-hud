@@ -255,7 +255,7 @@ struct UsageChartView: View {
     private var weekdayRow: some View {
         HStack(spacing: 0) {
             ForEach(slots, id: \.self) { key in
-                Text(UsageChartModel.weekdayLetter(key, tz: .current))
+                Text(UsageChartModel.weekdayLetter(key, tz: .current, korean: T.language.resolve() == .korean))
                     .font(theme.font(8))
                     .foregroundStyle(key == slots.last ? theme.fg : theme.dim)
                     .frame(maxWidth: .infinity)

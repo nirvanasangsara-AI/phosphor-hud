@@ -126,26 +126,44 @@ public enum L10n {
             let item = trimQuotes(String(raw.dropFirst("Set Keychain item ".count)))
             return "키체인 \(item) 설정"
         }
+        if raw.hasSuffix(" not logged in") {
+            return String(raw.dropLast(" not logged in".count)) + " 로그인 안 됨"
+        }
+        if raw.hasSuffix(" not signed in") {
+            return String(raw.dropLast(" not signed in".count)) + " 로그인 안 됨"
+        }
+        if raw.hasPrefix("Web only · read "), raw.hasSuffix(" into billing-screens.json") {
+            let mid = raw.dropFirst("Web only · read ".count).dropLast(" into billing-screens.json".count)
+            return "웹 전용 · \(mid) 내용을 billing-screens.json에 넣으세요"
+        }
+        if raw.hasPrefix("Installed ("), let end = raw.range(of: ")") {
+            let inner = raw[raw.index(after: raw.firstIndex(of: "(")!)..<end.lowerBound]
+            if raw.contains("no usage API") {
+                return "설치됨 (\(inner)) · 사용량 API 없음. 결제 화면은 마우스를 올리면 보입니다"
+            }
+        }
         if let label = windowLabel(raw) { return label }
         return raw
     }
 
-    /// "5H" -> "5시간", "7D" -> "7일", "30D TOK" -> "30일 토큰". Other labels stay put.
+    /// "5H" -> "5시간", "7D FABLE" -> "7일 FABLE". The model name after the window stays as written.
     private static func windowLabel(_ raw: String) -> String? {
-        func leadingNumber(_ s: String) -> (String, String)? {
-            let digits = s.prefix(while: { $0.isNumber })
-            guard !digits.isEmpty else { return nil }
-            return (String(digits), String(s.dropFirst(digits.count)))
-        }
-        guard let (n, rest) = leadingNumber(raw) else { return nil }
-        switch rest {
-        case "H": return n + "시간"
-        case "D": return n + "일"
-        case "M": return n + "분"
-        case "D TOK": return n + "일 토큰"
-        case "D EST": return n + "일 추정"
-        default: return nil
-        }
+        let words = ["CHAT": "채팅", "COMPL": "완성", "LIVE": "실시간", "RENEW": "갱신",
+                     "PREMIUM": "프리미엄", "MONTH": "월", "SESS": "세션", "USAGE": "사용량",
+                     "CREDITS": "크레딧", "LEFT": "잔여"]
+        if let hit = words[raw] { return hit }
+        let digits = raw.prefix(while: { $0.isNumber })
+        guard !digits.isEmpty else { return nil }
+        let n = String(digits)
+        let rest = String(raw.dropFirst(digits.count))
+        if rest == "H" { return n + "시간" }
+        if rest == "D" { return n + "일" }
+        if rest == "M" { return n + "분" }
+        if rest == "D TOK" { return n + "일 토큰" }
+        if rest == "D EST" { return n + "일 추정" }
+        if rest.hasPrefix("H ") { return n + "시간 " + String(rest.dropFirst(2)) }
+        if rest.hasPrefix("D ") { return n + "일 " + String(rest.dropFirst(2)) }
+        return nil
     }
 
     private static func trimQuotes(_ raw: String) -> String {
@@ -199,6 +217,17 @@ private let koSurface: [String: String] = [
     "subscription note": "구독 메모",
     "Grok Bot app not installed": "Grok Bot 앱 설치 안 됨",
     "GitHub CLI (gh) not installed": "GitHub CLI (gh) 설치 안 됨",
+    "Gemini app (web)": "Gemini 앱 (웹)",
+    "Google AI credits (Flow/Whisk/Veo)": "Google AI 크레딧 (Flow/Whisk/Veo)",
+    "Installed · no token usage in its logs (30 days)": "설치됨 · 로그에 30일 토큰 사용이 없습니다",
+    "Scanning local logs…": "로컬 로그를 살펴보는 중…",
+    "No usage API · plan/price from its billing screen (hover)": "사용량 API 없음 · 요금제와 가격은 결제 화면에서 읽습니다",
+    "Turned on · not found on this Mac": "켬 · 이 Mac에서 찾지 못함",
+    "local logs": "로컬 로그",
+    "API · this month": "API · 이번 달",
+    "Free tier": "무료 구간",
+    "Pay as you go": "쓴 만큼 결제",
+    "This key cannot read cost. Paste an admin key.": "이 키로는 비용을 읽을 수 없습니다. 관리자 키를 붙여 넣으세요.",
 ]
 
 private let table: [ResolvedLanguage: [String: String]] = [
@@ -500,6 +529,24 @@ private let en: [String: String] = [
     "connect.continue": "Continue",
     "connect.keyConfirm": "Open this key page, then paste the key. Phosphor stores it in the Keychain and never shows it.\n\n{0}",
     "connect.copied": "Copied",
+    "menu.kindSubscription": "subscription",
+    "menu.kindAPI": "API billing",
+    "menu.kindAdmin": "admin key",
+    "menu.accountsHelp": "Extra Claude and Codex logins. Nothing is written until you press Save.",
+    "menu.accountsProvider": "Provider (claude or codex)",
+    "menu.accountsName": "Name",
+    "menu.accountsPath": "Home or config folder",
+    "menu.thresholdsHelp": "Alert thresholds. Nothing is written until you press Save.",
+    "menu.warnPercent": "Warning at percent",
+    "menu.criticalPercent": "Critical at percent",
+    "menu.resetPercent": "Quota reset after percent",
+    "menu.themesConfirm": "Open the themes folder? Phosphor will not create theme files.",
+    "menu.exportEmpty": "There are no upcoming bills or credit dates to export.",
+    "menu.exportPrompt": "Export calendar",
+    "menu.claudeFound": "Claude reset credits: {0}",
+    "menu.claudeNone": "Claude did not report any reset credits.",
+    "menu.claudeError": "Could not read Claude reset credits.\n\n{0}",
+    "connect.adminKey": "This is an admin key for cost, not a normal API key.\n\nOpen this page, then paste the key. Phosphor stores it in the Keychain and never shows it.\n\n{0}",
     "hud.show": "Show",
     "hud.connect": "Connect",
     "hud.perMonth": "/mo",
@@ -887,6 +934,24 @@ private let ko: [String: String] = [
     "connect.continue": "계속",
     "connect.keyConfirm": "이 키 페이지를 연 다음 키를 붙여 넣으세요. 키체인에만 저장하고 화면에 표시하지 않습니다.\n\n{0}",
     "connect.copied": "복사함",
+    "menu.kindSubscription": "구독",
+    "menu.kindAPI": "API 결제",
+    "menu.kindAdmin": "관리자 키",
+    "menu.accountsHelp": "추가 Claude·Codex 로그인입니다. 저장을 누르기 전에는 파일을 만들지 않습니다.",
+    "menu.accountsProvider": "서비스 (claude 또는 codex)",
+    "menu.accountsName": "이름",
+    "menu.accountsPath": "홈 또는 설정 폴더",
+    "menu.thresholdsHelp": "알림 기준입니다. 저장을 누르기 전에는 파일을 만들지 않습니다.",
+    "menu.warnPercent": "경고 퍼센트",
+    "menu.criticalPercent": "위험 퍼센트",
+    "menu.resetPercent": "사용량 창 리셋 기준 퍼센트",
+    "menu.themesConfirm": "테마 폴더를 열까요? 테마 파일은 만들지 않습니다.",
+    "menu.exportEmpty": "보낼 결제나 크레딧 만료가 없습니다.",
+    "menu.exportPrompt": "캘린더 보내기",
+    "menu.claudeFound": "Claude 리셋 크레딧: {0}",
+    "menu.claudeNone": "Claude가 리셋 크레딧을 알려 주지 않았습니다.",
+    "menu.claudeError": "Claude 리셋 크레딧을 읽지 못했습니다.\n\n{0}",
+    "connect.adminKey": "비용용 관리자 키입니다. 일반 API 키가 아닙니다.\n\n이 페이지를 연 다음 키를 붙여 넣으세요. 키체인에만 저장하고 화면에 표시하지 않습니다.\n\n{0}",
     "hud.show": "보기",
     "hud.connect": "연결",
     "hud.perMonth": "/월",

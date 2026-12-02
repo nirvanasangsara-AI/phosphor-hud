@@ -29,9 +29,9 @@ public enum ServiceConnect {
         case "openrouter":
             return .apiKey(url: "https://openrouter.ai/keys", verified: true)
         case "openai-api":
-            return .apiKey(url: "https://platform.openai.com/api-keys", verified: true)
+            return .apiKey(url: "https://platform.openai.com/settings/organization/admin-keys", verified: true)
         case "anthropic-api":
-            return .apiKey(url: "https://console.anthropic.com/settings/keys", verified: true)
+            return .apiKey(url: "https://console.anthropic.com/settings/admin-keys", verified: true)
         case "gemini-api":
             return .apiKey(url: "https://aistudio.google.com/apikey", verified: true)
         case "claude":

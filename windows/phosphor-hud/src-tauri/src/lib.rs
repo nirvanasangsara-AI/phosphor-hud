@@ -586,8 +586,8 @@ fn open_external(url: String) {
         "https://app.liveavatar.com/developers",
         "https://open.higgsfield.ai",
         "https://openrouter.ai/keys",
-        "https://platform.openai.com/api-keys",
-        "https://console.anthropic.com/settings/keys",
+        "https://platform.openai.com/settings/organization/admin-keys",
+        "https://console.anthropic.com/settings/admin-keys",
         "https://aistudio.google.com/apikey",
     ];
     if !PAGES.contains(&url.as_str()) {

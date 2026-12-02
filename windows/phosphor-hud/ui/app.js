@@ -479,8 +479,8 @@ const KEY_PAGES = {
   liveavatar: "https://app.liveavatar.com/developers",
   higgsfield: "https://open.higgsfield.ai",
   openrouter: "https://openrouter.ai/keys",
-  "openai-api": "https://platform.openai.com/api-keys",
-  "anthropic-api": "https://console.anthropic.com/settings/keys",
+  "openai-api": "https://platform.openai.com/settings/organization/admin-keys",
+  "anthropic-api": "https://console.anthropic.com/settings/admin-keys",
   "gemini-api": "https://aistudio.google.com/apikey",
 };
 const CLI_LOGIN = {

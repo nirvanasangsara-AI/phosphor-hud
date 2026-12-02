@@ -35,6 +35,18 @@ enum Connect {
 
     private enum Confirm { case cancel, proceed }
 
+    /// AppKit treats a button titled Cancel as Escape-only and highlights the other button.
+    /// Call this after the buttons exist and immediately before runModal.
+    static func armCancelDefault(_ alert: NSAlert) {
+        _ = alert.window
+        guard let cancel = alert.buttons.first else { return }
+        for button in alert.buttons { button.keyEquivalent = "" }
+        cancel.keyEquivalent = "\r"
+        if let cell = cancel.cell as? NSButtonCell {
+            alert.window.defaultButtonCell = cell
+        }
+    }
+
     /// Cancel is the default button. Opening a page or copying a command does not run a sign-in.
     @MainActor
     private static func confirm(_ step: ConnectStep, name: String) -> Confirm {
@@ -46,6 +58,7 @@ enum Connect {
             alert.addButton(withTitle: T.t("menu.githubCancel"))
             alert.addButton(withTitle: T.t("connect.continue"))
             NSApp.activate(ignoringOtherApps: true)
+            armCancelDefault(alert)
             return alert.runModal() == .alertSecondButtonReturn ? .proceed : .cancel
         }
         if step.id == "grok" {
@@ -61,6 +74,7 @@ enum Connect {
         if step.page != nil { alert.addButton(withTitle: T.t("connect.openPage")) }
         if step.installCommand != nil { alert.addButton(withTitle: T.t("connect.copyCommand")) }
         NSApp.activate(ignoringOtherApps: true)
+        armCancelDefault(alert)
         let response = alert.runModal()
         let openedPage = step.page != nil && response == .alertSecondButtonReturn
         let copyIndex: NSApplication.ModalResponse = step.page != nil ? .alertThirdButtonReturn : .alertSecondButtonReturn
@@ -180,10 +194,12 @@ enum Connect {
         }()
         let ask = NSAlert()
         ask.messageText = spec.name
-        ask.informativeText = T.t("connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
+        let admin = id == "openai-api" || id == "anthropic-api"
+        ask.informativeText = T.t(admin ? "connect.adminKey" : "connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
         ask.addButton(withTitle: T.t("menu.githubCancel"))
         ask.addButton(withTitle: T.t("connect.continue"))
         NSApp.activate(ignoringOtherApps: true)
+        armCancelDefault(ask)
         guard ask.runModal() == .alertSecondButtonReturn else { return }
         if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
@@ -242,7 +258,7 @@ enum Connect {
     @MainActor
     private static func noteFailure(_ message: String) {
         let alert = NSAlert()
-        alert.messageText = message
+        alert.messageText = T.surface(message)
         alert.informativeText = T.t("connect.keyRejected")
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         alert.runModal()

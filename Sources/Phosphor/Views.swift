@@ -444,13 +444,13 @@ struct ProviderRow: View {
     }
 
     private var title: String {
-        (theme.prompt.map { $0 + " " } ?? "") + theme.name(snap.info.name)
+        (theme.prompt.map { $0 + " " } ?? "") + theme.name(T.surface(snap.info.name))
     }
 
     private var compactRow: some View {
         HStack(spacing: 6) {
             Badge(info: snap.info, theme: theme, size: 14)
-            Text(theme.name(snap.info.name))
+            Text(theme.name(T.surface(snap.info.name)))
                 .font(theme.font(11, .semibold))
                 .foregroundStyle(theme.tint(snap.info))
                 .lineLimit(1)
@@ -485,7 +485,7 @@ struct ProviderRow: View {
                     .lineLimit(1)
                 statusDot
                 if let plan = snap.plan {
-                    let shown = plan == "Local · free" ? T.t("row.localFree") : plan
+                    let shown = plan == "Local · free" ? T.t("row.localFree") : T.surface(plan)
                     let stale = snap.planOverride != nil && account?.staleText != nil
                     Text(theme.name(stale ? "⚠︎ " + shown : shown)).font(theme.font(10))
                         .foregroundStyle(stale ? theme.warn : theme.dim)
@@ -519,7 +519,7 @@ struct ProviderRow: View {
                 }
             case .idle(let m, _):
                 // Signed in and fine: nothing to fix, so no Connect button.
-                Text(theme.name(ClaudeSource.isWaiting(m) ? T.t("stale.logs") : m)).font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
+                Text(theme.name(ClaudeSource.isWaiting(m) ? T.t("stale.logs") : T.surface(m))).font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
             case .error(let m), .unavailable(let m):
                 HStack(spacing: 8) {
                     if let note {
@@ -1164,6 +1164,36 @@ struct AccountCard: View {
     }
 }
 
+/// HUD tooltips. AppKit's tooltip manager adds its own wait on top of NSInitialToolTipDelay,
+/// so the value is set lower than 0.3s. Custom tips use `delay` directly.
+enum HUDTips {
+    static let delay: TimeInterval = 0.3
+    static let hideAnchors = Notification.Name("phosphor-hide-tips")
+
+    static func install() {
+        UserDefaults.standard.set(0.1, forKey: "NSInitialToolTipDelay")
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { _ in dismiss() }
+    }
+
+    static func dismiss() {
+        centerPost()
+        let abort = NSSelectorFromString("abortToolTip")
+        let sharedSel = NSSelectorFromString("sharedToolTipManager")
+        guard let manager = NSClassFromString("NSToolTipManager") else { return }
+        let object = manager as AnyObject
+        guard object.responds(to: sharedSel),
+              let shared = object.perform(sharedSel)?.takeUnretainedValue() else { return }
+        if (shared as AnyObject).responds(to: abort) {
+            _ = (shared as AnyObject).perform(abort)
+        }
+    }
+
+    private static func centerPost() {
+        NotificationCenter.default.post(name: hideAnchors, object: nil)
+    }
+}
+
 /// `.help` does not appear inside a SwiftUI popover. This tracking area does, including on a
 /// non-key panel, and draws its own note above the card.
 struct HoverTipAnchor: NSViewRepresentable {
@@ -1181,6 +1211,17 @@ struct HoverTipAnchor: NSViewRepresentable {
 }
 
 final class HoverTipHost: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        NotificationCenter.default.addObserver(self, selector: #selector(hideFromNote), name: HUDTips.hideAnchors, object: nil)
+    }
+    required init?(coder: NSCoder) { return nil }
+
+    @objc private func hideFromNote() {
+        showTask?.cancel()
+        hide()
+    }
+
     var text: String = "" {
         didSet {
             guard text != oldValue else { return }
@@ -1201,8 +1242,18 @@ final class HoverTipHost: NSView {
                                        owner: self, userInfo: nil))
     }
 
-    override func mouseEntered(with event: NSEvent) { show() }
-    override func mouseExited(with event: NSEvent) { hide() }
+    private var showTask: DispatchWorkItem?
+
+    override func mouseEntered(with event: NSEvent) {
+        showTask?.cancel()
+        let task = DispatchWorkItem { [weak self] in self?.show() }
+        showTask = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + HUDTips.delay, execute: task)
+    }
+    override func mouseExited(with event: NSEvent) {
+        showTask?.cancel()
+        hide()
+    }
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if window == nil { hide() }
@@ -1230,6 +1281,10 @@ final class HoverTipHost: NSView {
     }
 
     private func hide() { tip?.orderOut(nil) }
+
+    static func dismissAll() {
+        NotificationCenter.default.post(name: HUDTips.hideAnchors, object: nil)
+    }
 
     private func makeTip() -> NSPanel {
         let panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 280, height: 36),

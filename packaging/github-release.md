@@ -1,3 +1,19 @@
+Phosphor 0.4.19
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Connect confirmation puts Return on Cancel, so Cancel is the highlighted button even when its title is the word Cancel. Opening a page or copying a command still runs nothing.
+
+Edit extra accounts, Edit alert thresholds, and Export calendar are in-app dialogs. Open themes folder asks first and does not write theme files. Nothing is created until Save or Continue.
+
+Read Claude reset credits shows found, not found, or the error.
+
+The menu-bar button is an accessibility menu button labeled Phosphor, and the menu is labeled Phosphor. Opening the menu activates the app so a tester can reach it.
+
+Korean mode translates window labels such as 7일 FABLE, 채팅, 완성, 실시간, 갱신, weekday letters, and status sentences. Product names and environment-variable names stay as written. OpenAI API and Anthropic API rows say admin key and API billing. Claude Code and Codex say subscription. Those API rows open the admin-key pages, and Save checks the cost endpoint so a normal key is reported as unable to read cost.
+
+Tooltips aim for about 0.3 seconds. Scrolling the HUD, leaving a tip, or a content refresh dismisses a tip that would otherwise stay on screen.
+
 Phosphor 0.4.18
 
 Test build. Connect no longer installs software. A confirmation dialog, with Cancel as the default, states the exact command or page before Terminal or a browser opens. If the CLI is missing, the dialog shows the official install command and page and does not run them.

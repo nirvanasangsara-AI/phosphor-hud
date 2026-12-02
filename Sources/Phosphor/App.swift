@@ -215,9 +215,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.button?.imagePosition = .imageOnly
         statusItem.button?.image = CRTIcon.image(fill: 0, band: .neutral)
-        statusItem.menu = makeMenu()
+        if let button = statusItem.button {
+            button.setAccessibilityElement(true)
+            button.setAccessibilityRole(.menuButton)
+            button.setAccessibilityLabel("Phosphor")
+            button.setAccessibilityIdentifier("PhosphorStatus")
+            button.setAccessibilityHelp("Opens the Phosphor menu")
+        }
+        let barMenu = makeMenu()
+        barMenu.setAccessibilityLabel("Phosphor")
+        barMenu.setAccessibilityIdentifier("PhosphorMenu")
+        statusItem.menu = barMenu
 
         store.$snapshots.receive(on: RunLoop.main).sink { [weak self] snaps in
+            HUDTips.dismiss()
             self?.updateStatusIcon(snaps)
             guard let self, self.prefs.phoneSync else { return }
             PhoneSyncService.shared.replaceSnapshot(phoneSnapshot(snaps, host: PhoneSyncService.shared.hostName))
@@ -227,7 +238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.async { self?.applyPrefs() }
         }.store(in: &bag)
 
-        UserDefaults.standard.set(300, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(0.1, forKey: "NSInitialToolTipDelay")
+        HUDTips.install()
         store.start()
         AppUpdateCenter.shared.check()
         if prefs.phoneSync { _ = PhoneSyncService.shared.start() }
@@ -982,11 +994,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 providers.addItem(h)
             }
             for s in rows {
-                let label: String
+                var label = rowTitle(s.id, s.info.name)
                 switch s.state {
-                case .unavailable(let why): label = "\(s.info.name) — \(T.surface(why))"
-                case .error(let why): label = "\(s.info.name) — \(T.surface(why))"
-                default: label = s.info.name
+                case .unavailable(let why): label += " — \(T.surface(why))"
+                case .error(let why): label += " — \(T.surface(why))"
+                default: break
                 }
                 let stale = store.accounts[s.id]?.staleText.map { " — \($0.lowercased())" } ?? ""
                 let down = store.status.health[s.id].map { " — " + T.t("health.\($0.level)") } ?? ""
@@ -1025,7 +1037,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     ?? (spec.sources.contains(.apiKey) ? APIKeys.howTo(spec) : T.t("menu.notInstalled"))
                 let how = T.surface(rawHow)
                 let fam = ProviderFamilies.family(of: spec.id).map { "\($0.name) › " } ?? ""
-                let i = item("\(fam)\(spec.name) — \(how)", #selector(toggleCatalogProvider(_:)))
+                let i = item("\(fam)\(rowTitle(spec.id, spec.name)) — \(how)", #selector(toggleCatalogProvider(_:)))
                 i.representedObject = spec.id
                 i.state = reg.isEnabled(spec.id) ? .on : .off
                 more.addItem(i)
@@ -1165,6 +1177,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(item(T.t("menu.quit"), #selector(quit), key: "q"))
     }
 
+    /// Subscription rows and API-billing rows use different short labels.
+    private func rowTitle(_ id: String, _ name: String) -> String {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        let shown = T.surface(name)
+        switch base {
+        case "claude", "codex": return "\(shown) — \(T.t("menu.kindSubscription"))"
+        case "openai-api", "anthropic-api": return "\(shown) — \(T.t("menu.kindAdmin")), \(T.t("menu.kindAPI"))"
+        default: return shown
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        NSApp.activate(ignoringOtherApps: true)
+        menu.setAccessibilityLabel("Phosphor")
+    }
+
     private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
         i.target = self
@@ -1234,7 +1262,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func pickOpacity(_ s: NSMenuItem) { if let v = s.representedObject as? Double { prefs.opacity = v } }
     @objc private func toggleClickThrough() { prefs.clickThrough.toggle() }
     @objc private func toggleShowUnavailable() { prefs.showUnavailable.toggle() }
-    @objc private func toggleClaudeResets() { prefs.claudeResetCredits.toggle(); store.refreshAccounts() }
+    @objc private func toggleClaudeResets() {
+        prefs.claudeResetCredits.toggle()
+        store.refreshAccounts()
+        afterMenu { [weak self] in self?.showClaudeResetResult() }
+    }
+
+    private func showClaudeResetResult() {
+        Task { @MainActor in
+            let alert = NSAlert()
+            alert.messageText = T.t("menu.claudeResets")
+            do {
+                let credits = try await ClaudeSource().resetCredits()
+                if credits.isEmpty {
+                    alert.informativeText = T.t("menu.claudeNone")
+                } else {
+                    let lines = credits.map { "\(T.credit($0.title)) · \($0.amount)" }.joined(separator: "\n")
+                    alert.informativeText = T.t("menu.claudeFound", lines)
+                }
+            } catch {
+                let why = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
+                alert.informativeText = T.t("menu.claudeError", why)
+            }
+            alert.addButton(withTitle: T.t("menu.githubCancel"))
+            Connect.armCancelDefault(alert)
+            alert.runModal()
+        }
+    }
     @objc private func toggleProvider(_ s: NSMenuItem) {
         guard let id = s.representedObject as? String else { return }
         if prefs.display(for: id) == .hidden { prefs.setDisplay(id, .auto) } else { prefs.setDisplay(id, .hidden) }
@@ -1342,11 +1396,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.open(dir)
     }
     @objc private func openThemes() {
-        afterMenu {
-            let dir = ThemeRegistry.userDir
-            if !FileManager.default.fileExists(atPath: dir.path) { try? ThemeRegistry.export(to: dir.appendingPathComponent("built-in")) }
-            NSWorkspace.shared.open(dir)
+        afterMenu { [weak self] in self?.presentThemes() }
+    }
+
+    private func presentThemes() {
+        let alert = NSAlert()
+        alert.messageText = T.t("menu.openThemes")
+        alert.informativeText = T.t("menu.themesConfirm")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.addButton(withTitle: T.t("connect.continue"))
+        Connect.armCancelDefault(alert)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        let dir = ThemeRegistry.userDir
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+        NSWorkspace.shared.open(dir)
     }
     @objc private func toggleCatalogProvider(_ s: NSMenuItem) {
         guard let id = s.representedObject as? String else { return }
@@ -1460,32 +1525,84 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func presentAlerts() {
-        if !FileManager.default.fileExists(atPath: UsageStore.alertSettingsFile.path) { store.alertSettings = store.alertSettings }
-        reveal(UsageStore.alertSettingsFile, sample: "{}")
+        let current = store.alertSettings
+        let alert = NSAlert()
+        alert.messageText = T.t("menu.editAlerts")
+        alert.informativeText = T.t("menu.thresholdsHelp")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        let warn = numberField(T.t("menu.warnPercent"), current.warnAt)
+        let critical = numberField(T.t("menu.criticalPercent"), current.criticalAt)
+        let reset = numberField(T.t("menu.resetPercent"), current.resetFrom)
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 78))
+        for (i, field) in [warn, critical, reset].enumerated() {
+            field.frame.origin = NSPoint(x: 0, y: CGFloat(52 - i * 26))
+            box.addSubview(field)
+        }
+        alert.accessoryView = box
+        Connect.armCancelDefault(alert)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        var next = current
+        next.warnAt = Double(warn.stringValue) ?? current.warnAt
+        next.criticalAt = Double(critical.stringValue) ?? current.criticalAt
+        next.resetFrom = Double(reset.stringValue) ?? current.resetFrom
+        store.alertSettings = next
+    }
+
+    private func numberField(_ placeholder: String, _ value: Double) -> NSTextField {
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 22))
+        field.placeholderString = placeholder
+        field.stringValue = String(Int(value.rounded()))
+        return field
     }
     @objc private func openAccounts() {
         afterMenu { [weak self] in self?.presentAccounts() }
     }
 
     private func presentAccounts() {
-        // The example sits next to an empty list, so no made-up account ever shows as a row.
-        let example = Paths.config.appendingPathComponent("accounts.example.json")
-        if !FileManager.default.fileExists(atPath: example.path) {
-            try? """
-            {
-              "profiles": [
-                { "provider": "codex",  "name": "work", "home": "~/.codex-work" },
-                { "provider": "claude", "name": "work", "configDir": "~/.claude-work" }
-              ]
-            }
-            """.write(to: example, atomically: true, encoding: .utf8)
-        }
-        reveal(Paths.config.appendingPathComponent(ProfilesConfig.fileName), sample: "{ \"profiles\": [] }\n")
+        let url = Paths.config.appendingPathComponent(ProfilesConfig.fileName)
+        let existing = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        let alert = NSAlert()
+        alert.messageText = T.t("menu.editAccounts")
+        alert.informativeText = T.t("menu.accountsHelp")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        text.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+        text.string = existing.isEmpty ? "{\n  \"profiles\": []\n}\n" : existing
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        scroll.documentView = text
+        scroll.hasVerticalScroller = true
+        alert.accessoryView = scroll
+        Connect.armCancelDefault(alert)
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        let body = text.string
+        guard body.data(using: .utf8) != nil else { NSSound.beep(); return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? body.write(to: url, atomically: true, encoding: .utf8)
+        store.registry.loadProfiles()
+        store.refresh()
     }
     @objc private func openExport() {
-        afterMenu {
-            NSWorkspace.shared.activateFileViewerSelecting([Paths.config.appendingPathComponent(EventsExport.fileName)])
+        afterMenu { [weak self] in self?.presentExport() }
+    }
+
+    private func presentExport() {
+        let url = Paths.config.appendingPathComponent(EventsExport.fileName)
+        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+            let alert = NSAlert()
+            alert.messageText = T.t("menu.exportPrompt")
+            alert.informativeText = T.t("menu.exportEmpty")
+            alert.addButton(withTitle: T.t("menu.githubCancel"))
+            Connect.armCancelDefault(alert)
+            alert.runModal()
+            return
         }
+        let panel = NSSavePanel()
+        panel.prompt = T.t("menu.githubSave")
+        panel.nameFieldStringValue = EventsExport.fileName
+        guard panel.runModal() == .OK, let dest = panel.url else { return }
+        try? data.write(to: dest, options: .atomic)
     }
     @objc private func quit() { NSApp.terminate(nil) }
 }
