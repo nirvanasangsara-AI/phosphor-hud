@@ -60,7 +60,7 @@ enum Shell {
     static func run(_ path: String, _ args: [String], timeout: TimeInterval = 20,
                     env extra: [String: String] = [:], cwd: URL? = nil, tolerateFailure: Bool = false) async throws -> String {
         if cancelled { throw ProviderError.notConfigured("quit") }
-        try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
             DispatchQueue.global(qos: .utility).async {
                 if cancelled {
                     cont.resume(throwing: ProviderError.notConfigured("quit"))

@@ -342,6 +342,7 @@ struct BlinkCursor: View {
 
 // MARK: - List rows (Clean / Retro / Matrix / Glasses)
 
+@MainActor
 func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)? {
     let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
     switch ServiceConnect.kind(for: base) {
