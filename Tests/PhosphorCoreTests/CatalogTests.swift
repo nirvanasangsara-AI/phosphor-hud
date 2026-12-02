@@ -57,6 +57,18 @@ struct FakeProbe: FileProbe {
         #expect(found["openrouter"] == nil)   // key-only providers are never "installed"
     }
 
+    @Test func geminiSettingsAndDevinAppAreInstallEvidence() {
+        let probe = FakeProbe(
+            files: ["/Applications/Devin.app", "/Applications/Muse.app",
+                    "/Users/t/Library/Application Support/Devin"],
+            regularFiles: ["/Users/t/.gemini/settings.json"])
+        let d = Detector(home: "/Users/t", environmentPath: "/usr/bin", probe: probe)
+        #expect(d.detected()["gemini"] == "~/.gemini/settings.json")
+        #expect(d.useEvidence()["gemini"] == "~/.gemini/settings.json")
+        #expect(d.detected()["devin"] == "app Devin.app")
+        #expect(d.detected()["muse"] == nil)
+    }
+
     @Test func useEvidenceIgnoresInstallAndBareConfigFolders() {
         let probe = FakeProbe(
             files: ["/Users/t/.factory", "/Users/t/Library/Application Support/JetBrains",

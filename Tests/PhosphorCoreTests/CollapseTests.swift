@@ -190,5 +190,16 @@ import Testing
         #expect(EdgeDock.attach(frame: corner, display: display, visible: visible, tolerance: 8)?.edge == .right)
         let underBar = SnapRect(x: 400, y: 660, width: 330, height: 200)
         #expect(EdgeDock.attach(frame: underBar, display: display, visible: visible, tolerance: 8)?.edge == .top)
+        let behindBar = SnapRect(x: 400, y: 700, width: 330, height: 200)
+        let top = EdgeDock.attach(frame: behindBar, display: display, visible: visible, tolerance: 8)
+        #expect(top?.edge == .top)
+        #expect(top?.screen.maxY == visible.maxY)
+        let strip = EdgeDock.strip(behindBar, edge: .top, screen: top!.screen)
+        #expect(strip.maxY == visible.maxY)
+        #expect(strip.height == EdgeDock.thickness)
+        #expect(EdgeDock.wantsOpen(pointerX: strip.midX, pointerY: visible.maxY - 1,
+                                   strip: strip, edge: .top, screen: visible, home: behindBar))
+        #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: false) == .top)
+        #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: true) == nil)
     }
 }

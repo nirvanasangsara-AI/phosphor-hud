@@ -51,7 +51,10 @@ struct LogUsageSource: UsageSource {
     func fetch() async -> [ProviderSnapshot] {
         let info = ExtraSources.info(spec)
         guard let month = logs.month[spec.id], month.tokens > 0 else {
-            let why = logs.scannedAt == nil ? "Scanning local logs…" : "Installed · no token usage in its logs (30 days)"
+            let why: String
+            if logs.scannedAt == nil { why = "Scanning local logs…" }
+            else if evidence == nil { why = "not installed" }
+            else { why = "Installed · no token usage in its logs (30 days)" }
             return [ProviderSnapshot(info: info, state: evidence == nil ? .unavailable(why) : .idle(why, plan: nil), updatedAt: Date())]
         }
         let week = logs.week[spec.id]
@@ -301,9 +304,7 @@ struct KeyedBalanceSource: UsageSource {
 
 enum KeyedBalanceWindows {
     static func needsKey(_ info: ProviderInfo) -> ProviderSnapshot {
-        var window = UsageWindow.meter("API", used: 0, unit: "note")
-        window.notice = "l10n:sub.keyNeeded"
-        return ProviderSnapshot(info: info, state: .ok(windows: [window], plan: nil), updatedAt: Date())
+        ProviderSnapshot(info: info, state: .unavailable("API key needed"), updatedAt: Date())
     }
 
     static func make(_ reading: ServiceReading) -> [UsageWindow] {

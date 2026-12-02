@@ -43,6 +43,20 @@ import Testing
         #expect(reading.resetsAt == when)
     }
 
+    @Test func aMissingKeyIsNotAConnection() {
+        let snap = KeyedBalanceWindows.needsKey(ProviderInfo.lookup("heygen"))
+        #expect(!snap.isConnected)
+        if case .unavailable(let why) = snap.state { #expect(why == "API key needed") }
+        else { Issue.record("a service with no key should be unavailable") }
+    }
+
+    @Test func svgBytesAreRecognizedByTypeOrMarkup() {
+        let markup = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>".utf8)
+        #expect(Logos.isSVG(markup, contentType: nil))
+        #expect(Logos.isSVG(Data("not".utf8), contentType: "image/svg+xml"))
+        #expect(!Logos.isSVG(Data([0x89, 0x50, 0x4E, 0x47]), contentType: "image/png"))
+    }
+
     @Test func aPlanOnlyRowKeepsTheRenewalCountdown() {
         let when = Date(timeIntervalSince1970: 1_700_000_000)
         let renew = UsageWindow.meter("RENEW", used: 0, unit: "date", resetsAt: when)

@@ -24,6 +24,7 @@ final class ProviderRegistry: ObservableObject {
         extras.filter { spec in
             let display = Prefs.shared.display(for: spec.id)
             if display == .hidden { return false }
+            if installed[spec.id] != nil { return true }
             let asksForKey = spec.sources.contains(.apiKey) || spec.id == "perplexity" || spec.id == "suno"
             if Prefs.shared.showUnavailable && asksForKey { return true }
             return ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),

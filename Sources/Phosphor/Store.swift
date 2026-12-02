@@ -414,7 +414,7 @@ final class UsageStore: ObservableObject {
         let snap = logs.snapshot
         let detected = registry.detected
         var sources: [UsageSource] = registry.enabledExtras.map {
-            ExtraSources.source(for: $0, evidence: detected[$0.id], logs: snap)
+            ExtraSources.source(for: $0, evidence: detected[$0.id] ?? registry.installed[$0.id], logs: snap)
         }
         for p in registry.profiles {
             let info = ProviderInfo.lookup(p.id)
@@ -562,16 +562,26 @@ final class UsageStore: ObservableObject {
     }
 
     /// Snapshots that should be drawn given current prefs.
+    /// Family members share the best tier, so a group is either all in the list or all in the fold.
+    private func shownTier(_ snap: ProviderSnapshot, among snaps: [ProviderSnapshot]) -> Int {
+        var tiers: [String: Int] = [:]
+        for s in snaps where Prefs.shared.display(for: s.id) != .hidden {
+            tiers[String(s.id.split(separator: "@").first ?? Substring(s.id))] = Self.tier(of: s).rawValue
+        }
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        return RowOrdering.unitTier(base, tiers: tiers)
+    }
+
     var unused: [ProviderSnapshot] {
         snapshots.filter { snap in
-            Prefs.shared.display(for: snap.id) != .hidden && Self.tier(of: snap) == .unused
+            Prefs.shared.display(for: snap.id) != .hidden && shownTier(snap, among: snapshots) == RowOrdering.Tier.unused.rawValue
         }
     }
 
     var visible: [ProviderSnapshot] {
         let p = Prefs.shared
         return snapshots.filter { snap in
-            p.display(for: snap.id) != .hidden && Self.tier(of: snap) != .unused
+            p.display(for: snap.id) != .hidden && shownTier(snap, among: snapshots) != RowOrdering.Tier.unused.rawValue
         }.map { s in
             guard let a = accounts[s.id], a.planOverridden, let plan = a.plan else { return s }
             var s = s; s.planOverride = plan; return s

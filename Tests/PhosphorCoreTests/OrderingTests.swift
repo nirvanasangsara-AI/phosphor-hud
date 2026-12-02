@@ -89,6 +89,12 @@ import Testing
         #expect(tiered == ["codex", "openai-api", "suno", "deepseek"])
         #expect(RowOrdering.tier(base: "suno", connected: true, readableUsage: false, hasPlan: true, evidence: true) == .plan)
         #expect(RowOrdering.tier(base: "higgsfield", connected: false, readableUsage: false, hasPlan: false, evidence: false) == .unused)
+        let tiers = ["gemini-api": RowOrdering.Tier.needsConnecting.rawValue,
+                     "gemini": RowOrdering.Tier.unused.rawValue,
+                     "antigravity": RowOrdering.Tier.unused.rawValue]
+        #expect(RowOrdering.unitTier("gemini", tiers: tiers) == RowOrdering.Tier.needsConnecting.rawValue)
+        #expect(RowOrdering.unitTier("antigravity", tiers: tiers) == RowOrdering.Tier.needsConnecting.rawValue)
+        #expect(RowOrdering.unitTier("deepseek", tiers: ["deepseek": RowOrdering.Tier.unused.rawValue]) == RowOrdering.Tier.unused.rawValue)
         #expect(FamilyLayout.units(["codex"]).compactMap { if case .single(let id) = $0 { return id } else { return nil } } == ["codex"])
     }
 }

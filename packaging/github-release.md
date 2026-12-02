@@ -4,6 +4,12 @@ Test build. Not the public latest. The public latest stays 0.4.15.
 
 Compact view puts each service on one line: its logo, its name, the main remaining percent or balance, a thin bar, and the reset countdown. Hover a line for the full row. Provider groups stay in order, without the group header. The usage chart, the monthly total, and the GitHub strip stay as they are in the full view. Display → Compact view toggles it, and so does Command-Shift-J. The choice is remembered. The full view is the default. The Korean menu title is 간단히 보기.
 
+The top strip sits on the visible top, just under the menu bar, and opens when the pointer is there. Dragging a docked panel off its edge drops it on another edge.
+
+Gemini CLI counts ~/.gemini/settings.json the same way in the menu and in the fold. Devin.app and ~/Library/Application Support/Devin count as Devin. A keychain item named Phosphor: <id>, or that service's env var, counts too. HeyGen, ElevenLabs, and the other key services stay in the unused fold until one of those exists, and Connect is not offered on a folded row. A company group stays together and takes its best row's place. Muse.app (bundle com.meta.endo) is Meta's personal agent, not Muse Code, so it does not mark Muse Code installed.
+
+HeyGen's icon is the app.heygen.com apple-touch icon. Copilot's SVG is drawn large and saved as copilot.png. The Claude reset dialog uses Claude's logo. Tooltips wait about 0.3 seconds. In Korean, the English language item reads 영어, and the built-in theme names are translated. FABLE stays FABLE. ROI, PR, VRAM, and GB stay as written.
+
 Phosphor 0.4.21
 
 Test build. Not the public latest. The public latest stays 0.4.15.

@@ -97,6 +97,7 @@ public enum ServiceUse {
         "grok": [".grok/auth.json"],
         "muse": [".config/muse/auth.json"],
         "aider": [".aider.conf.yml"],
+        "gemini": [".gemini/settings.json"],
     ]
 
     /// Home-relative directories that count when they contain a log or a login file, not merely by existing.

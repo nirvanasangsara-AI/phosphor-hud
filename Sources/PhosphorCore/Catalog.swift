@@ -111,6 +111,8 @@ public enum ProviderCatalog {
               detect: .init(paths: [".config/github-copilot"]),
               status: .init(.github, components: ["Copilot"]),
               billingURL: "https://github.com/settings/copilot"),
+        // Muse Code is the `muse` CLI. /Applications/Muse.app (bundle com.meta.endo) is Meta's
+        // separate personal agent, not this product, so that app is not evidence.
         .init(id: "muse", name: "Muse Code", monogram: "M", colorHex: "#0866FF", category: .subscription,
               sources: [.liveQuota, .billingScreen],
               detect: .init(binaries: ["muse"], paths: [".config/muse"])),
@@ -184,7 +186,7 @@ public enum ProviderCatalog {
         // Local session logs with token counts
         .init(id: "gemini", name: "Gemini CLI", monogram: "G", colorHex: "#4796E3", category: .cli,
               sources: [.localLogs],
-              detect: .init(binaries: ["gemini"], paths: [".gemini/tmp"]),
+              detect: .init(binaries: ["gemini"], paths: [".gemini/settings.json", ".gemini/tmp"]),
               status: .init(.googleCloud, components: ["Gemini"])),
         .init(id: "cline", name: "Cline", monogram: "Cl", colorHex: "#F5F5F5", category: .editor,
               sources: [.localLogs],
@@ -195,7 +197,9 @@ public enum ProviderCatalog {
 
         // API keys you give Phosphor
         .init(id: "devin", name: "Devin", monogram: "Dv", colorHex: "#22D3EE", category: .api,
-              sources: [.apiKey], detect: .init(),
+              sources: [.apiKey],
+              detect: .init(apps: ["Devin.app"],
+                            paths: ["Library/Application Support/Devin", ".local/share/devin", ".devin"]),
               billingURL: "https://app.devin.ai/settings", apiKeyEnv: "DEVIN_API_KEY"),
         .init(id: "elevenlabs", name: "ElevenLabs", monogram: "11", colorHex: "#A78BFA", category: .api,
               sources: [.apiKey], detect: .init(),

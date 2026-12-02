@@ -115,7 +115,8 @@ final class HUDPanel: NSPanel {
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         let host = screenForSliver(frameRect) ?? screen ?? NSScreen.main
         let thin = frameRect.width <= EdgeDock.thickness + 2 || frameRect.height <= EdgeDock.thickness + 2
-        let bounds = thin ? host?.frame : host?.visibleFrame
+        // A thin top strip uses the visible frame, so it is not tucked under the menu bar.
+        let bounds = (thin && dockEdge != .top) ? host?.frame : host?.visibleFrame
         guard let vis = bounds else {
             _ = DockLog.write("Phosphor dock \(frameReason ?? "setFrame"): no screen for \(Self.rectText(frameRect))",
                               directory: Paths.support)
@@ -272,6 +273,7 @@ final class HUDPanel: NSPanel {
         let grab = NSEvent.mouseLocation
         let origin0 = frame.origin
         let offset = NSPoint(x: grab.x - origin0.x, y: grab.y - origin0.y)
+        let savedEdge = dockEdge
         var dragged = false
         while true {
             guard let ev = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
@@ -280,6 +282,7 @@ final class HUDPanel: NSPanel {
             if ev.type == .leftMouseUp { break }
             let loc = NSEvent.mouseLocation
             if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: loc.x, toY: loc.y) { dragged = true }
+            dockEdge = EdgeDock.edgeWhileDragging(saved: savedEdge, moved: dragged)
             var next = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
                                 width: frame.width, height: frame.height)
             let bypass = ev.modifierFlags.contains(.option)

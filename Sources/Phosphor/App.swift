@@ -254,7 +254,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.async { self?.applyPrefs() }
         }.store(in: &bag)
 
-        UserDefaults.standard.set(0.1, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(HUDTips.delay, forKey: "NSInitialToolTipDelay")
         HUDTips.install()
         store.start()
         AppUpdateCenter.shared.check()
@@ -952,7 +952,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         registry.reload()   // pick up new/edited files in ~/.config/phosphor/themes
         let themes = NSMenu()
         for t in registry.themes {
-            let i = item(t.name, #selector(pickTheme(_:)))
+            let i = item(themeTitle(t.id, fallback: t.name), #selector(pickTheme(_:)))
             i.representedObject = t.id
             i.state = registry.theme(prefs.theme).id == t.id ? .on : .off
             themes.addItem(i)
@@ -1052,7 +1052,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let offline = store.snapshots.filter {
-            !$0.isConnected && Connect.supported.contains($0.id)
+            UsageStore.tier(of: $0) != .unused && !$0.isConnected && Connect.supported.contains($0.id)
         }
         if !offline.isEmpty {
             providers.addItem(.separator())
@@ -1219,6 +1219,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(item(T.t("menu.quit"), #selector(quit), key: "q"))
     }
 
+    /// Built-in theme names follow the selected language. A theme the user added keeps its own name.
+    private func themeTitle(_ id: String, fallback: String) -> String {
+        switch id {
+        case "clean", "retro", "matrix", "glasses", "raid": return T.t("theme.\(id)")
+        default: return fallback
+        }
+    }
+
     /// Subscription rows and API-billing rows use different short labels.
     private func rowTitle(_ id: String, _ name: String) -> String {
         let base = String(id.split(separator: "@").first ?? Substring(id))
@@ -1317,6 +1325,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             let alert = NSAlert()
             alert.messageText = T.t("menu.claudeResets")
+            alert.icon = ServiceIcon.image("claude")
             do {
                 let credits = try await ClaudeSource().resetCredits()
                 if credits.isEmpty {

@@ -146,13 +146,24 @@ public enum EdgeDock {
         }
         let onDisplay = edge(of: frame, on: display, tolerance: tolerance)
         let onVisible = edge(of: frame, on: visible, tolerance: tolerance)
+        let hit: (edge: DockEdge, screen: SnapRect)?
         switch (onDisplay, onVisible) {
         case let (d?, v?):
-            return distance(d, on: display) <= distance(v, on: visible) ? (d, display) : (v, visible)
-        case let (d?, nil): return (d, display)
-        case let (nil, v?): return (v, visible)
-        case (nil, nil): return nil
+            hit = distance(d, on: display) <= distance(v, on: visible) ? (d, display) : (v, visible)
+        case let (d?, nil): hit = (d, display)
+        case let (nil, v?): hit = (v, visible)
+        case (nil, nil): hit = nil
         }
+        guard let hit else { return nil }
+        // The menu bar covers the display's top. A top strip sits on the visible top, just under it.
+        if hit.edge == .top { return (.top, visible) }
+        return hit
+    }
+
+    /// A drag that actually moves the panel leaves the edge it was on, so it can drop on another one.
+    /// A click keeps the edge.
+    public static func edgeWhileDragging(saved: DockEdge?, moved: Bool) -> DockEdge? {
+        moved ? nil : saved
     }
 
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.

@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.22
 
-Test build only. Compact view (간단히 보기) draws each service as one line: logo, name, remaining percent or balance, a thin bar, and the reset countdown. The usage chart, monthly total, and GitHub strip stay. Command-Shift-J toggles it. The full view stays the default.
+Test build only. Compact view (간단히 보기) draws each service as one line: logo, name, remaining percent or balance, a thin bar, and the reset countdown. The usage chart, monthly total, and GitHub strip stay. Command-Shift-J toggles it. The full view stays the default. A top-edge strip sits just under the menu bar. A docked panel can be dragged onto another edge. A service with no install, key, or env var stays in the unused fold, and a company group follows its best row.
 
 ## 0.4.21
 

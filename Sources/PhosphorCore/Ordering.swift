@@ -114,6 +114,13 @@ public enum LegendRows {
 public enum RowOrdering {
     public static func unitKey(_ id: String) -> String { ProviderFamilies.family(of: id)?.key ?? id }
 
+    /// A family's rank is its best member. Members present in `tiers` share that rank, so the group is not split.
+    public static func unitTier(_ id: String, tiers: [String: Int]) -> Int {
+        guard let family = ProviderFamilies.family(of: id) else { return tiers[id] ?? Tier.unused.rawValue }
+        let present = family.members.compactMap { tiers[$0] }
+        return present.min() ?? tiers[id] ?? Tier.unused.rawValue
+    }
+
     /// Lower is earlier: readable usage, then a plan with no usage, then a row that needs connecting.
     public enum Tier: Int, Sendable {
         case usage = 0

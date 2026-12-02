@@ -331,10 +331,17 @@ struct UnusedServices: View {
                 }
                 .buttonStyle(.plain)
                 if open || prefs.showUnavailable {
-                    ForEach(rows) { snap in
-                        ProviderRow(snap: snap, theme: theme, compact: true, now: now,
-                                    connect: nil, note: nil, account: store.accounts[snap.id],
-                                    health: store.status.health[snap.id], logged: nil, logSnapshot: nil)
+                    let segments = HUDSegment.build(rows)
+                    ForEach(segments) { seg in
+                        switch seg {
+                        case .single(let snap):
+                            ProviderRow(snap: snap, theme: theme, compact: true, now: now,
+                                        connect: nil, note: nil, account: store.accounts[snap.id],
+                                        health: store.status.health[snap.id], logged: nil, logSnapshot: nil)
+                        case .group(let family, let members):
+                            FamilyGroupView(family: family, members: members, theme: theme, compact: true,
+                                            now: now, labelWidth: 34, store: store)
+                        }
                     }
                 }
             }
@@ -1270,14 +1277,13 @@ struct AccountCard: View {
     }
 }
 
-/// HUD tooltips. AppKit's tooltip manager adds its own wait on top of NSInitialToolTipDelay,
-/// so the value is set lower than 0.3s. Custom tips use `delay` directly.
+/// HUD tooltips. The measured wait tracks NSInitialToolTipDelay, so that value is 0.3s.
 enum HUDTips {
     static let delay: TimeInterval = 0.3
     static let hideAnchors = Notification.Name("phosphor-hide-tips")
 
     static func install() {
-        UserDefaults.standard.set(0.1, forKey: "NSInitialToolTipDelay")
+        UserDefaults.standard.set(delay, forKey: "NSInitialToolTipDelay")
         let center = NotificationCenter.default
         center.addObserver(forName: NSScrollView.didLiveScrollNotification, object: nil, queue: .main) { _ in dismiss() }
     }
