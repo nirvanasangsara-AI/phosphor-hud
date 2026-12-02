@@ -63,7 +63,9 @@ import Foundation
         #expect(s.warnAt == 60 && !s.billEnabled && s.criticalAt == 90 && s.creditDaysBefore == 3)
         #expect(!s.soundEnabled)
         #expect(!AlertDelivery.requestsSound(userEnabled: s.soundEnabled))
-        #expect(AlertDelivery.requestsSound(userEnabled: true))
+        #expect(!AlertDelivery.playsSystemAlert(userEnabled: false))
+        #expect(AlertDelivery.playsSystemAlert(userEnabled: true))
+        #expect(AlertDelivery.silentSoundName == "silence.wav")
     }
 }
 

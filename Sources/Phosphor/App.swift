@@ -244,7 +244,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             f.size = NSSize(width: self.prefs.hudWidth, height: self.prefs.hudHeight)
             panel.place(f, reason: "saved-size", display: false)
         }
-        let host = NSHostingView(rootView: RootView(store: store) { [weak self] size in
+        let host = QuietHost(rootView: RootView(store: store) { [weak self] size in
             self?.resize(to: size)
         })
         host.sizingOptions = []   // we size the panel ourselves (see resize)

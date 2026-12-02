@@ -661,18 +661,24 @@ final class UsageStore: ObservableObject {
         try? JSONEncoder().encode(alertMemory).write(to: Self.alertMemoryFile, options: .atomic)
     }
 
-    /// One authorization for the whole refresh. Sound is omitted unless the user turned it on,
-    /// so a launch does not connect to the system alert sound.
+    /// One authorization for the whole refresh. The silent path never sets the default alert:
+    /// on this macOS, leaving the sound unset or setting it to nil still plays sound 4096.
     private func notify(_ alerts: [UsageAlert], sound: Bool) {
         guard Bundle.main.bundleIdentifier != nil else { return }
-        let options: UNAuthorizationOptions = sound ? [.alert, .sound] : [.alert]
+        let options: UNAuthorizationOptions = AlertDelivery.requestsSound(userEnabled: sound) ? [.alert, .sound] : [.alert]
         UNUserNotificationCenter.current().requestAuthorization(options: options) { granted, _ in
             guard granted else { return }
             for alert in alerts {
                 let c = UNMutableNotificationContent()
                 c.title = alert.title
                 c.body = alert.body
-                c.sound = sound ? .default : nil
+                if AlertDelivery.playsSystemAlert(userEnabled: sound) {
+                    c.sound = .default
+                    c.interruptionLevel = .active
+                } else {
+                    c.interruptionLevel = .passive
+                    c.sound = UNNotificationSound(named: UNNotificationSoundName(AlertDelivery.silentSoundName))
+                }
                 let request = UNNotificationRequest(identifier: alert.key, content: c, trigger: nil)
                 UNUserNotificationCenter.current().add(request)
             }

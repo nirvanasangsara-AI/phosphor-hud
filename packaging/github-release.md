@@ -1,3 +1,9 @@
+Phosphor 0.4.25
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+A refresh no longer plays the system alert sound.
+
 Phosphor 0.4.24
 
 Test build. Not the public latest. The public latest stays 0.4.15.

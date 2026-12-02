@@ -38,10 +38,16 @@ public struct AlertSettings: Codable, Sendable, Hashable {
     }
 }
 
-/// Whether a delivered notification may play the system alert.
-/// The default is silent. A sound is one notification, and only after the user turns it on.
+/// Whether a delivered notification may play the system alert (sound 4096).
+/// Off by default. The system alert is attached only after the user turns sound on, once per alert.
 public enum AlertDelivery {
+    /// Bundled silence. Assigning this stops macOS from substituting the default alert when sound is unset.
+    public static let silentSoundName = "silence.wav"
+
     public static func requestsSound(userEnabled: Bool) -> Bool { userEnabled }
+
+    /// True only for the opted-in sound. The silent path must not use the default alert.
+    public static func playsSystemAlert(userEnabled: Bool) -> Bool { userEnabled }
 }
 
 public struct QuotaReading: Sendable, Hashable, Codable {

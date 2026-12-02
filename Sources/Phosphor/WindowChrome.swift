@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import CoreGraphics
 import PhosphorCore
 
@@ -44,6 +45,12 @@ enum ResizeEdge: CaseIterable {
     }
 }
 
+/// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
+final class QuietHost<Content: View>: NSHostingView<Content> {
+    override func keyDown(with event: NSEvent) {}
+    override func noResponder(for eventSelector: Selector) {}
+}
+
 final class HUDPanel: NSPanel {
     static let minWidth: CGFloat = 240
     static let minHeight: CGFloat = 140
@@ -85,6 +92,11 @@ final class HUDPanel: NSPanel {
     }
 
     override var canBecomeKey: Bool { true }
+
+    /// super.keyDown ends in NSBeep when nothing handles the key. Swallow it.
+    override func keyDown(with event: NSEvent) {}
+
+    override func noResponder(for eventSelector: Selector) {}
 
     /// The only frame change. AppKit calls this from setFrame and setFrameOrigin, including
     /// autosave restore, content resize, and the collapse expand.
