@@ -232,16 +232,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 ?? (event.window as? NSSavePanel)
                 ?? (NSApp.keyWindow as? NSSavePanel)
             if let save {
-                // ok: and cancel: dismiss the panel. stopModal on top of that drops the
-                // open-and-save service, so Return confirms and no file is written.
+                // NSSavePanel's ok: raises "not implemented" on current macOS. End the
+                // modal session ourselves. The URL is already the name field plus the folder.
                 if KeyChord.isEscape(flags, code) {
-                    save.cancel(nil)
+                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .cancel) }
                     return nil
                 }
                 if code == 36, flags.intersection([.command, .control, .option]).isEmpty {
-                    save.ok(nil)
+                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .OK) }
                     return nil
                 }
+                _ = save
                 return event
             }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {

@@ -524,7 +524,12 @@ enum DialogAudit {
         AuditClock.ticket += 1
         drain()
         if let problem = note.text { return problem }
-        if response != .cancel { return "Cancel click did not close the panel (\(response.rawValue))" }
+        if response != .cancel {
+            let frames = NSApp.windows.filter(\.isVisible).map {
+                "\($0.className) \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))"
+            }.joined(separator: "; ")
+            return "Cancel click did not close the panel (\(response.rawValue)) windows=[\(frames)]"
+        }
         return hudKeyProblem()
     }
 
@@ -591,9 +596,13 @@ enum DialogAudit {
             guard screen.width > 8, screen.height > 8 else { continue }
             spots.append(appKitToCG(NSPoint(x: screen.midX, y: screen.midY)))
         }
-        let frame = window.frame
-        spots.append(appKitToCG(NSPoint(x: frame.maxX - 150, y: frame.minY + 28)))
-        spots.append(appKitToCG(NSPoint(x: frame.maxX - 70, y: frame.minY + 28)))
+        for host in NSApp.windows where host.isVisible && !(host is HUDPanel) {
+            let frame = host.frame
+            guard frame.width > 80, frame.height > 40 else { continue }
+            for dx in [220.0, 160.0, 110.0] {
+                spots.append(appKitToCG(NSPoint(x: frame.maxX - dx, y: frame.minY + 28)))
+            }
+        }
         return spots
     }
 
