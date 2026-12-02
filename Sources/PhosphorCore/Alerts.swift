@@ -12,6 +12,8 @@ public struct AlertSettings: Codable, Sendable, Hashable {
     public var billDaysBefore = 1
     public var creditEnabled = true
     public var creditDaysBefore = 3
+    /// Off until the user asks. Launch and refresh stay silent.
+    public var soundEnabled = false
     public init() {}
 
     public static let file = "alerts.json"
@@ -31,8 +33,15 @@ public struct AlertSettings: Codable, Sendable, Hashable {
         b("resetEnabled", &s.resetEnabled); d("resetFrom", &s.resetFrom)
         b("billEnabled", &s.billEnabled); i("billDaysBefore", &s.billDaysBefore)
         b("creditEnabled", &s.creditEnabled); i("creditDaysBefore", &s.creditDaysBefore)
+        b("soundEnabled", &s.soundEnabled)
         return s
     }
+}
+
+/// Whether a delivered notification may play the system alert.
+/// The default is silent. A sound is one notification, and only after the user turns it on.
+public enum AlertDelivery {
+    public static func requestsSound(userEnabled: Bool) -> Bool { userEnabled }
 }
 
 public struct QuotaReading: Sendable, Hashable, Codable {

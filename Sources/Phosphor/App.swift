@@ -1238,7 +1238,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                  (T.t("menu.criticalAt", "\(Int(a.criticalAt))"), "critical", a.criticalEnabled),
                                  (T.t("menu.windowReset", "\(Int(a.resetFrom))"), "reset", a.resetEnabled),
                                  (T.t(billKey, "\(a.billDaysBefore)"), "bill", a.billEnabled),
-                                 (T.t("menu.creditExpiry", "\(a.creditDaysBefore)"), "credit", a.creditEnabled)] {
+                                 (T.t("menu.creditExpiry", "\(a.creditDaysBefore)"), "credit", a.creditEnabled),
+                                 (T.t("menu.alertSound"), "sound", a.soundEnabled)] {
             let i = item(title, #selector(toggleAlert(_:)))
             i.representedObject = key
             i.state = on ? .on : .off
@@ -1448,7 +1449,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() }
             else { try SMAppService.mainApp.register() }
         } catch {
-            NSSound.beep()
+            store.note(T.t("hud.loginFailed"))
         }
     }
     /// Dialogs opened from a popped-up menu must wait until menu tracking ends.
@@ -1524,7 +1525,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSWorkspace.shared.open(url)
             opened = true
         }
-        if !opened { NSSound.beep() }
+        if !opened { store.note(T.t("hud.noBillingPage")) }
     }
     @objc private func openLogs() {
         let dir = Paths.support
@@ -1649,6 +1650,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case "reset": a.resetEnabled.toggle()
         case "bill": a.billEnabled.toggle()
         case "credit": a.creditEnabled.toggle()
+        case "sound": a.soundEnabled.toggle()
         default: return
         }
         store.alertSettings = a
@@ -1715,7 +1717,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Connect.armCancelDefault(alert)
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         let body = text.string
-        guard body.data(using: .utf8) != nil else { NSSound.beep(); return }
+        guard body.data(using: .utf8) != nil else { store.note(T.t("hud.accountsUnreadable")); return }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? body.write(to: url, atomically: true, encoding: .utf8)
         store.registry.loadProfiles()

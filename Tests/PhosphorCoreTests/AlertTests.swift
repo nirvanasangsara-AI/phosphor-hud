@@ -61,6 +61,9 @@ import Foundation
     @Test func settingsDecodeKeepsDefaults() {
         let s = AlertSettings.decode(Data(#"{"warnAt":60,"billEnabled":false}"#.utf8))
         #expect(s.warnAt == 60 && !s.billEnabled && s.criticalAt == 90 && s.creditDaysBefore == 3)
+        #expect(!s.soundEnabled)
+        #expect(!AlertDelivery.requestsSound(userEnabled: s.soundEnabled))
+        #expect(AlertDelivery.requestsSound(userEnabled: true))
     }
 }
 

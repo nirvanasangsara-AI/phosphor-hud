@@ -655,20 +655,32 @@ final class UsageStore: ObservableObject {
         }
         let fired = AlertEngine.evaluate(quotas: quotas, bills: bills, settings: alertSettings, memory: &alertMemory,
                                          language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
-        for a in fired { notify(title: a.title, body: a.body) }
+        let sound = AlertDelivery.requestsSound(userEnabled: alertSettings.soundEnabled)
+        if !fired.isEmpty { notify(fired, sound: sound) }
         try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
         try? JSONEncoder().encode(alertMemory).write(to: Self.alertMemoryFile, options: .atomic)
     }
 
-    private func notify(title: String, body: String) {
-        // UNUserNotificationCenter needs a real .app bundle.
+    /// One authorization for the whole refresh. Sound is omitted unless the user turned it on,
+    /// so a launch does not connect to the system alert sound.
+    private func notify(_ alerts: [UsageAlert], sound: Bool) {
         guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        let options: UNAuthorizationOptions = sound ? [.alert, .sound] : [.alert]
+        UNUserNotificationCenter.current().requestAuthorization(options: options) { granted, _ in
             guard granted else { return }
-            let c = UNMutableNotificationContent()
-            c.title = title
-            c.body = body
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            for alert in alerts {
+                let c = UNMutableNotificationContent()
+                c.title = alert.title
+                c.body = alert.body
+                c.sound = sound ? .default : nil
+                let request = UNNotificationRequest(identifier: alert.key, content: c, trigger: nil)
+                UNUserNotificationCenter.current().add(request)
+            }
         }
+    }
+
+    /// A failure the user can read on the panel. Never a system beep.
+    func note(_ text: String) {
+        say(text, .warn, at: Date())
     }
 }
