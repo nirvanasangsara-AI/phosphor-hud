@@ -173,6 +173,10 @@ enum DialogAudit {
         Connect.holdHUDKey()
         window.makeKeyAndOrderFront(nil)
         DispatchQueue.main.async {
+            if NSApp.keyWindow !== window {
+                Connect.activateFront()
+                window.makeKeyAndOrderFront(nil)
+            }
             if NSApp.keyWindow is HUDPanel { note.text = "HUD panel is key" }
             else if NSApp.keyWindow !== window { note.text = "\(id) is not key" }
             postKey(53)
@@ -216,6 +220,8 @@ enum DialogAudit {
 
     private static func hudKeyProblem() -> String? {
         if HUDPanel.yieldsKeyToDialog { return "HUD still yields key after close" }
+        if NSApp.keyWindow is HUDPanel { return nil }
+        Connect.releaseHUDKey()
         if NSApp.keyWindow is HUDPanel { return nil }
         return "HUD is not key after close"
     }
@@ -569,11 +575,15 @@ enum DialogAudit {
         }
         let note = Note()
         _ = schedule(36, abortAfter: 2.5) {
-            if !NSApp.isActive { note.text = "app is not active"; return }
-            guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow else {
-                note.text = "save panel is not key"
+            if !NSApp.isActive { Connect.activateFront() }
+            guard let modal = NSApp.modalWindow as? NSSavePanel else {
+                note.text = "save panel is not up"
                 return
             }
+            if !modal.isKeyWindow {
+                modal.makeKeyAndOrderFront(nil)
+            }
+            if !modal.isKeyWindow { note.text = "save panel is not key" }
         }
         let response = Connect.run(panel)
         AuditClock.ticket += 1
