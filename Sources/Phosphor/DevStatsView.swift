@@ -37,6 +37,8 @@ struct DevStatsView: View {
                 DevStatsDetail(e: e, store: store, dev: dev, theme: theme, pinned: hover.pinned)
                     .environment(\.colorScheme, .dark)
                     .presentationBackground(Color(white: 0.11))
+                    .onHover { hover.cardHover($0) }
+                    .onAppear { DetailWindows.mark() }
                     .onTapGesture { hover.togglePin() }
             }
         }

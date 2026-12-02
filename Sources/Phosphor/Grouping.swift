@@ -121,6 +121,7 @@ struct FamilyGroupView: View {
     let labelWidth: CGFloat
     @ObservedObject var store: UsageStore
     @ObservedObject var prefs = Prefs.shared
+    @StateObject private var hover = HoverState()
 
     private var collapsed: Bool { prefs.collapsedGroups.contains(family.id) }
     private var account: AccountInfo? { store.accounts[family.billingProvider] }
@@ -185,6 +186,15 @@ struct FamilyGroupView: View {
                     .foregroundStyle(theme.fg)
                     .help(family.id == "google" ? T.t("group.googleHelp", family.name) : T.t("group.sharedHelp", family.name))
             }
+        }
+        .contentShape(Rectangle())
+        .onHover { hover.hover($0) }
+        .popover(isPresented: hover.presented, arrowEdge: .leading) {
+            ExplainCard(lines: DetailFacts.group(family, members: members, account: account), theme: theme) {
+                hover.cardHover($0)
+            }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
         }
     }
 

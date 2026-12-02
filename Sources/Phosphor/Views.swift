@@ -443,7 +443,7 @@ struct ProviderRow: View {
         .contentShape(Rectangle())
         .onTapGesture { if connect != nil { connect?() } }
         .onHover { inside in
-            hover.hover(inside, ready: prefs.simpleView || account != nil || logged != nil)
+            hover.hover(inside)
             let text = logged ?? snap.info.name
             if inside {
                 _ = HoverLog.write("hit id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
@@ -453,20 +453,8 @@ struct ProviderRow: View {
             }
         }
         .popover(isPresented: hover.presented, arrowEdge: .leading) {
-            Group {
-                if prefs.simpleView {
-                    fullRow
-                        .padding(12)
-                        .frame(width: 340, alignment: .leading)
-                } else if let account {
-                    AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged, pinned: hover.pinned)
-                } else if let logged {
-                    Text(logged)
-                        .font(.system(size: 11))
-                        .padding(12)
-                        .frame(width: 280, alignment: .leading)
-                        .help(hover.pinned ? T.t("card.localLogs") : "")
-                }
+            ExplainCard(lines: DetailFacts.row(snap, account: account, logged: logged, now: now), theme: theme) {
+                hover.cardHover($0)
             }
             .environment(\.colorScheme, .dark)
             .presentationBackground(Color(white: 0.11))
@@ -1155,12 +1143,151 @@ struct CombatLog: View {
     }
 }
 
+// MARK: - Hover explanation
+
+struct ExplainCard: View {
+    let lines: [String]
+    let theme: Theme
+    var onCard: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Text(theme.name(line))
+                    .font(theme.font(11))
+                    .foregroundStyle(theme.fg)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(12)
+        .frame(width: 280, alignment: .leading)
+        .onHover(perform: onCard)
+        .onAppear { DetailWindows.mark() }
+    }
+}
+
+enum DetailFacts {
+    static func row(_ snap: ProviderSnapshot, account: AccountInfo?, logged: String?, now: Date) -> [String] {
+        var lines = [snap.info.name]
+        for window in snap.windows { lines.append(windowLine(window, now: now)) }
+        let plan = snap.plan ?? account?.plan
+        lines.append(plan.map { T.t("detail.planLine", T.surface($0)) } ?? T.t("detail.planMissing"))
+        lines.append(renewal(snap, account: account, now: now))
+        lines.append(connect(snap))
+        lines.append(T.t("detail.sourceLine", source(snap, account: account)))
+        if let at = snap.updatedAt { lines.append(T.t("detail.refreshed", T.clock(at, now: now))) }
+        else { lines.append(T.t("detail.refreshMissing")) }
+        if let logged, !logged.isEmpty { lines.append(logged) }
+        if let price = account?.monthlyPrice {
+            lines.append(price == 0 ? T.t("card.free") : T.t("card.perMonth", Fmt.money(price, account?.currency ?? "USD")))
+        }
+        return lines
+    }
+
+    static func group(_ family: ProviderFamily, members: [ProviderSnapshot], account: AccountInfo?) -> [String] {
+        var lines = [T.t("detail.groupBody", family.name)]
+        if let plan = account?.plan { lines.append(T.t("detail.planLine", T.surface(plan))) }
+        if let bill = account?.nextBill { lines.append(T.t("detail.renewLine", Fmt.shortDate(bill))) }
+        lines.append(members.map(\.info.name).joined(separator: ", "))
+        if let source = account?.screenSource ?? account?.source, !source.isEmpty {
+            lines.append(T.t("detail.sourceLine", source))
+        }
+        return lines
+    }
+
+    static func chart(cost: Bool, scanned: Date?, now: Date) -> [String] {
+        var lines = [T.t(cost ? "detail.chartCostBody" : "detail.chartBody")]
+        if let scanned { lines.append(T.t("detail.refreshed", T.clock(scanned, now: now))) }
+        else { lines.append(T.t("detail.refreshMissing")) }
+        return lines
+    }
+
+    private static func windowLine(_ window: UsageWindow, now: Date) -> String {
+        let name: String
+        if let key = DetailMeaning.windowKey(label: window.label) { name = T.t(key) }
+        else if case .balance = window.measure { name = T.t("detail.windowBalance") }
+        else { name = T.surface(ProviderRow.shownLabel(window.label)) }
+        if window.gauged { return T.t("detail.usedOf", name, "\(Int(window.usedPercent.rounded()))") }
+        if let amount = window.amountText, !amount.isEmpty { return T.t("detail.amount", name, amount) }
+        let when = T.countdown(to: window.resetsAt, now: now)
+        return when.isEmpty ? name : T.t("detail.resetLine", when)
+    }
+
+    private static func renewal(_ snap: ProviderSnapshot, account: AccountInfo?, now: Date) -> String {
+        if let bill = account?.nextBill { return T.t("detail.renewLine", Fmt.shortDate(bill)) }
+        if let reset = snap.windows.compactMap(\.resetsAt).filter({ $0 > now }).min() {
+            return T.t("detail.resetLine", T.countdown(to: reset, now: now))
+        }
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        let saved = Prefs.shared.subscription(for: base)
+        if !saved.renewal.isEmpty { return T.t("detail.renewLine", saved.renewal) }
+        return T.t("detail.renewMissing")
+    }
+
+    private static func connect(_ snap: ProviderSnapshot) -> String {
+        switch snap.state {
+        case .ok, .idle: return T.t("detail.connected")
+        case .loading: return T.t("hud.loading")
+        case .unavailable(let message), .error(let message): return T.surface(message)
+        }
+    }
+
+    private static func source(_ snap: ProviderSnapshot, account: AccountInfo?) -> String {
+        if let screen = account?.screenSource, !screen.isEmpty { return screen }
+        if let source = account?.source, !source.isEmpty { return source }
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        if ["claude", "codex", "gemini", "cline", "roo"].contains(base) { return T.t("detail.sourceLogs") }
+        return T.t("detail.sourceService")
+    }
+}
+
+/// Marks the popover window so a pointer on the card still counts as inside the HUD.
+enum DetailWindows {
+    static let identifier = NSUserInterfaceItemIdentifier("PhosphorDetail")
+
+    static func mark() {
+        DispatchQueue.main.async {
+            let mouse = NSEvent.mouseLocation
+            for window in NSApp.windows where window.isVisible && window.frame.contains(mouse) {
+                if window.identifier != NSUserInterfaceItemIdentifier("PhosphorStatus") {
+                    window.identifier = identifier
+                }
+            }
+        }
+    }
+
+    static func contains(_ mouse: NSPoint, panel: NSWindow) -> Bool {
+        if panel.frame.contains(mouse) { return true }
+        let related = (panel.childWindows ?? []) + NSApp.windows.filter { $0.parent === panel }
+        if related.contains(where: { $0.isVisible && $0.frame.contains(mouse) }) { return true }
+        return NSApp.windows.contains {
+            $0.identifier == identifier && $0.isVisible && $0.frame.contains(mouse)
+        }
+    }
+}
+
 // MARK: - Account card (hover)
 
 final class HoverState: ObservableObject {
     @Published var inside = false
     @Published var showCard = false
     @Published var pinned = false
+    @Published var onCard = false
+    private var showTicket = 0
+    private var hideTicket = 0
+    private var observer: NSObjectProtocol?
+
+    init() {
+        observer = NotificationCenter.default.addObserver(
+            forName: HUDTips.hideAnchors, object: nil, queue: .main
+        ) { [weak self] _ in
+            self?.dismissFromOutside()
+        }
+    }
+
+    deinit {
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+    }
 
     var presented: Binding<Bool> {
         Binding(get: { self.showCard }, set: { show in
@@ -1172,13 +1299,42 @@ final class HoverState: ObservableObject {
     func hover(_ inside: Bool, ready: Bool = true) {
         self.inside = inside
         if inside {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
-                guard let self, self.inside, ready else { return }
+            hideTicket += 1
+            let ticket = showTicket + 1
+            showTicket = ticket
+            DispatchQueue.main.asyncAfter(deadline: .now() + HUDTips.delay) { [weak self] in
+                guard let self, self.inside, ready, self.showTicket == ticket else { return }
                 self.showCard = true
             }
         } else if !pinned {
+            let ticket = hideTicket + 1
+            hideTicket = ticket
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+                guard let self, !self.inside, !self.pinned, !self.onCard, self.hideTicket == ticket else { return }
+                self.showCard = false
+            }
+        }
+    }
+
+    /// The pointer moved onto the card itself. That is not leaving.
+    func cardHover(_ inside: Bool) {
+        onCard = inside
+        if inside {
+            hideTicket += 1
+            showCard = true
+            DetailWindows.mark()
+        } else if !self.inside && !pinned {
             showCard = false
         }
+    }
+
+    func dismissFromOutside() {
+        inside = false
+        onCard = false
+        pinned = false
+        showTicket += 1
+        hideTicket += 1
+        showCard = false
     }
 
     /// First click keeps the card open. The next click, or a click outside, closes it.

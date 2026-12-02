@@ -95,6 +95,10 @@ import Testing
         #expect(RowOrdering.unitTier("gemini", tiers: tiers) == RowOrdering.Tier.needsConnecting.rawValue)
         #expect(RowOrdering.unitTier("antigravity", tiers: tiers) == RowOrdering.Tier.needsConnecting.rawValue)
         #expect(RowOrdering.unitTier("deepseek", tiers: ["deepseek": RowOrdering.Tier.unused.rawValue]) == RowOrdering.Tier.unused.rawValue)
+        #expect(DetailMeaning.windowKey(label: "5H") == "detail.window5h")
+        #expect(DetailMeaning.windowKey(label: "7D") == "detail.window7d")
+        #expect(DetailMeaning.windowKey(label: "TODAY") == "detail.windowToday")
+        #expect(DetailMeaning.windowKey(label: "CHAT") == nil)
         #expect(FamilyLayout.units(["codex"]).compactMap { if case .single(let id) = $0 { return id } else { return nil } } == ["codex"])
     }
 }

@@ -15,6 +15,7 @@ struct UsageChartView: View {
     @State private var hoverFrames: [String: CGRect] = [:]
     @State private var chartInside = false
     @State private var cardInside = false
+    @StateObject private var explain = HoverState()
 
     private let chartHeight: CGFloat = 96
     private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
@@ -32,6 +33,14 @@ struct UsageChartView: View {
             header
             plotOrStatus
             totals
+        }
+        .onHover { explain.hover($0) }
+        .popover(isPresented: explain.presented, arrowEdge: .leading) {
+            ExplainCard(lines: DetailFacts.chart(cost: showCost, scanned: logs.ledgerScannedAt, now: Date()), theme: theme) {
+                explain.cardHover($0)
+            }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
         }
     }
 

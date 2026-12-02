@@ -1,6 +1,22 @@
 import Foundation
 
 /// How a row is billed, so a group can keep subscription and API labels apart.
+/// Which explanation a hover card uses for a window label. Nil means the label is shown as written.
+public enum DetailMeaning {
+    public static func windowKey(label: String) -> String? {
+        switch label {
+        case "5H": return "detail.window5h"
+        case "7D": return "detail.window7d"
+        case "14D": return "detail.window14d"
+        case "30D": return "detail.window30d"
+        case "TODAY": return "detail.windowToday"
+        case "RENEW": return "detail.windowRenew"
+        case "LIVE": return "detail.windowLive"
+        default: return nil
+        }
+    }
+}
+
 public enum BillingLabel {
     /// `subscription` or `api`. Nil for a product that is the only row of its company.
     public static func kind(of id: String) -> String? {

@@ -673,7 +673,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
         if DockModel.shared.open {
-            if inside || onWall { return }
+            if inside || onWall || DetailWindows.contains(mouse, panel: panel) { return }
             wallSince = nil
             DockModel.shared.open = false
             applyDock(open: false, animate: false)
@@ -858,7 +858,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func pollHover() {
         guard prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick, let panel else { return }
-        let inside = panel.frame.contains(NSEvent.mouseLocation) && !panel.ignoresMouseEvents
+        let inside = DetailWindows.contains(NSEvent.mouseLocation, panel: panel) && !panel.ignoresMouseEvents
         if prefs.collapse.mode == .doubleClick {
             if inside && !prefs.collapse.expanded {
                 sendCollapse(.pointerEntered)
