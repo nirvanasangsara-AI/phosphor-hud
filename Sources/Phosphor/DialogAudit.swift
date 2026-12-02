@@ -97,6 +97,7 @@ enum DialogAudit {
     private static func exercise(_ alert: NSAlert, key: CGKeyCode, title: String) -> String? {
         let note = Note()
         Connect.lastClickedTitle = ""
+        Connect.clickLog = []
         let ticket = schedule(key) {
             note.text = keyProblem(expectingDefault: key == 36)
         }
@@ -108,7 +109,8 @@ enum DialogAudit {
         if response == .abort { return "key did not dismiss the dialog" }
         if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
             let armed = alert.buttons.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
-            return "clicked \(Connect.lastClickedTitle), expected \(title) armed=[\(armed)] live=[\(Connect.buttonDump)]"
+            let clicks = Connect.clickLog.joined(separator: ",")
+            return "clicked \(Connect.lastClickedTitle), expected \(title) armed=[\(armed)] live=[\(Connect.buttonDump)] clicks=[\(clicks)]"
         }
         if NSApp.modalWindow != nil { return "modal session still up" }
         return nil
@@ -222,12 +224,12 @@ enum DialogAudit {
 
     private static func postKey(_ code: CGKeyCode) {
         let source = CGEventSource(stateID: .hidSystemState)
-        let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
-        let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
-        down?.post(tap: .cghidEventTap)
-        up?.post(tap: .cghidEventTap)
-        if let down, let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
-        if let up, let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return }
+        // One delivery. Also posting to the HID tap leaves a second copy that the next
+        // modal run loop receives, and that copy clicks the next dialog's other button.
+        if let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
+        if let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
     }
 
     private static func thresholds() -> NSAlert {

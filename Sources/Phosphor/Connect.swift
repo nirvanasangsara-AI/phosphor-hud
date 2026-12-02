@@ -68,6 +68,8 @@ enum Connect {
     static var front: NSAlert?
     /// Title of the button the last Return or Escape click activated.
     static var lastClickedTitle = ""
+    /// Every button a key activated, in order. A second entry means a second key arrived.
+    static var clickLog: [String] = []
     /// performClick can re-enter the key monitor. Ignore that nested call.
     private static var clicking = false
     /// Titles seen on the window when that click was chosen.
@@ -161,14 +163,12 @@ enum Connect {
             ?? tagged.first
             ?? found.first { $0.keyEquivalent == "\r" }
         if let button {
-            lastClickedTitle = button.title
-            // performClick posts the button's key equivalent, which re-enters this monitor
-            // and activates the other button. Clear it first.
-            button.keyEquivalent = ""
+            noteClick(button)
             button.performClick(nil)
             return true
         }
         if let button = window.defaultButtonCell?.controlView as? NSButton {
+            noteClick(button)
             button.performClick(nil)
             return true
         }
@@ -185,24 +185,29 @@ enum Connect {
         buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
-            lastClickedTitle = cancel.title
-            cancel.keyEquivalent = ""
+            noteClick(cancel)
             cancel.performClick(nil)
             return true
         }
         if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
-            lastClickedTitle = cancel.title
-            cancel.keyEquivalent = ""
+            noteClick(cancel)
             cancel.performClick(nil)
             return true
         }
         if found.count == 1 {
-            lastClickedTitle = found[0].title
-            found[0].keyEquivalent = ""
+            noteClick(found[0])
             found[0].performClick(nil)
             return true
         }
         return false
+    }
+
+    /// Record the button, then clear its key equivalent so performClick cannot post that key
+    /// back into the monitor and activate the other button.
+    private static func noteClick(_ button: NSButton) {
+        lastClickedTitle = button.title
+        clickLog.append(button.title)
+        button.keyEquivalent = ""
     }
 
     static func isCancelTitle(_ title: String) -> Bool {
