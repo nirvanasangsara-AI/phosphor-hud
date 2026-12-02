@@ -1,3 +1,11 @@
+Phosphor 0.4.20
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Rows from the same company are one group when more than one of them is on screen. OpenAI holds Codex (the ChatGPT subscription) and OpenAI API. Claude holds Claude Code (the Claude subscription) and Anthropic API. Google AI holds Gemini, Antigravity, and Gemini API. DeepSeek and OpenRouter stay single rows. Inside a group, each row still says subscription or API billing. A company with only one visible row is not wrapped in a header.
+
+The 0.4.19 fixes stay: Cancel is the Return key, dialogs do not create files until Save, Claude reset credits show a result, the menu-bar button is labeled for accessibility, Korean covers the leftover window labels, tooltips dismiss on scroll, and the admin-key pages check the cost endpoint.
+
 Phosphor 0.4.19
 
 Test build. Not the public latest. The public latest stays 0.4.15.

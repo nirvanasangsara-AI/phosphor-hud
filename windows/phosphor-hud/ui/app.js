@@ -95,6 +95,7 @@ const STRINGS = {
     planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
     keyNeeded: "API key needed", showUnavailable: "Show unavailable", connect: "Connect",
     cancel: "Cancel", continue: "Continue",
+    subscription: "subscription", apiBilling: "API billing", adminKey: "admin key",
     openPage: "Open this page?\n{0}", runCommand: "Run this command in a terminal?\n{0}\n\nPhosphor will not install software.",
     logsLine: "Logs {0}D: {1} tokens", apiBit: " · ≈${0} API-equivalent",
     roiLine: "ROI {0}x over {1} days", plansLine: "Plans ${0} / month",
@@ -116,6 +117,7 @@ const STRINGS = {
     planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
     keyNeeded: "API 키 필요", showUnavailable: "연결 없는 서비스 표시", connect: "연결",
     cancel: "취소", continue: "계속",
+    subscription: "구독", apiBilling: "API 결제", adminKey: "관리자 키",
     openPage: "이 페이지를 열까요?\n{0}", runCommand: "터미널에서 이 명령을 실행할까요?\n{0}\n\nPhosphor는 설치하지 않습니다.",
     logsLine: "{0}일 로그: 토큰 {1}", apiBit: " · ≈${0} API 환산",
     roiLine: "ROI {0}배 · {1}일", plansLine: "요금제 월 ${0}",
@@ -242,8 +244,30 @@ function render(model) {
   if (!model.rows.length) {
     rowsEl.innerHTML = `<div class="empty">Nothing to show yet.</div>`;
   } else {
+    const companyOf = (id) => {
+      const base = String(id || "").split("@")[0];
+      if (base === "codex" || base === "openai-api") return "OpenAI";
+      if (base === "claude" || base === "anthropic-api") return "Claude";
+      if (["antigravity", "gemini", "gemini-app", "google-ai-credits", "gemini-api", "vertex"].includes(base)) return "Google AI";
+      return "";
+    };
+    const counts = {};
+    for (const row of model.rows) {
+      const name = companyOf(row.id);
+      if (name) counts[name] = (counts[name] || 0) + 1;
+    }
+    let lastGroup = "";
     rowsEl.innerHTML = model.rows
       .map((row) => {
+        const company = companyOf(row.id);
+        const header = company && counts[company] > 1 && company !== lastGroup
+          ? `<div class="group">${escapeHtml(company)}</div>` : "";
+        lastGroup = company && counts[company] > 1 ? company : "";
+        const kind = row.id.startsWith("codex") || row.id.startsWith("claude@") || row.id === "claude"
+          ? t("subscription")
+          : (row.id.startsWith("openai-api") || row.id.startsWith("anthropic-api")
+            ? `${t("adminKey")}, ${t("apiBilling")}`
+            : (row.id.startsWith("gemini-api") ? t("apiBilling") : ""));
         const windows = (row.windows || []).map((w) => bar(w, row.color)).join("");
         const message = row.message === "API key needed" ? t("keyNeeded") : row.message;
         const offerConnect = row.message === "API key needed" || row.id === "perplexity" || row.id === "suno"
@@ -254,11 +278,13 @@ function render(model) {
         const msg = message ? `<div class="msg">${escapeHtml(message)}</div>` : "";
         const detail = row.detail ? `<div class="detail">${escapeHtml(row.detail)}</div>` : "";
         const plan = row.plan ? `<span class="plan">${escapeHtml(row.plan)}</span>` : "";
+        const note = kind ? ` — ${escapeHtml(kind)}` : "";
         return `
+          ${header}
           <section class="row ${escapeHtml(row.status)}">
             <div class="head">
               <span class="badge" style="background:${escapeHtml(row.color)}">${escapeHtml(row.monogram)}</span>
-              <span class="title">${escapeHtml(row.name)}</span>
+              <span class="title">${escapeHtml(row.name)}${note}</span>
               ${plan}
             </div>
             <div class="facts">${escapeHtml(row.todayText || t("todayUnknown"))} · ${escapeHtml(row.balanceText || t("balanceUnknown"))}</div>

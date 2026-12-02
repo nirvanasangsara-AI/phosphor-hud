@@ -169,7 +169,7 @@ struct FamilyGroupView: View {
             if let a = account, let p = a.monthlyPrice {
                 Text(Fmt.money(p, a.currency) + theme.name(T.t("hud.perMonth"))).font(theme.font(10, .semibold)).monospacedDigit()
                     .foregroundStyle(theme.fg)
-                    .help(T.t("group.googleHelp", family.name))
+                    .help(family.id == "google" ? T.t("group.googleHelp", family.name) : T.t("group.sharedHelp", family.name))
             }
         }
     }

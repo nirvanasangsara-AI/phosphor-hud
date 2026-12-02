@@ -1400,12 +1400,34 @@ fn dedupe_rows(rows: &mut Vec<ProviderRow>) {
     rows.retain(|row| seen.insert(row.id.clone()));
 }
 
+fn company(id: &str) -> Option<&'static str> {
+    match id.split('@').next().unwrap_or(id) {
+        "codex" | "openai-api" => Some("OpenAI"),
+        "claude" | "anthropic-api" => Some("Claude"),
+        "antigravity" | "gemini" | "gemini-app" | "google-ai-credits" | "gemini-api" | "vertex" => {
+            Some("Google AI")
+        }
+        _ => None,
+    }
+}
+
 fn sort_rows(rows: &mut [ProviderRow]) {
+    fn rank(id: &str) -> u8 {
+        match id.split('@').next().unwrap_or(id) {
+            "codex" | "claude" | "antigravity" => 0,
+            "openai-api" | "anthropic-api" | "gemini" => 1,
+            "gemini-app" => 2,
+            "google-ai-credits" => 3,
+            "gemini-api" => 4,
+            "vertex" => 5,
+            _ => 9,
+        }
+    }
     rows.sort_by(|a, b| {
-        a.name
-            .to_lowercase()
-            .cmp(&b.name.to_lowercase())
-            .then(a.id.cmp(&b.id))
+        let ca = company(&a.id);
+        let cb = company(&b.id);
+        let group = ca.unwrap_or(&a.name).to_lowercase().cmp(&cb.unwrap_or(&b.name).to_lowercase());
+        group.then(rank(&a.id).cmp(&rank(&b.id))).then(a.id.cmp(&b.id))
     });
 }
 

@@ -344,6 +344,18 @@ struct BlinkCursor: View {
 // MARK: - List rows (Clean / Retro / Matrix / Glasses)
 
 @MainActor
+func billingTitle(_ id: String, _ name: String) -> String {
+    let shown = T.surface(name)
+    switch BillingLabel.kind(of: id) {
+    case "subscription": return "\(shown) — \(T.t("menu.kindSubscription"))"
+    case "api":
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        let admin = base == "openai-api" || base == "anthropic-api"
+        return admin ? "\(shown) — \(T.t("menu.kindAdmin")), \(T.t("menu.kindAPI"))" : "\(shown) — \(T.t("menu.kindAPI"))"
+    default: return shown
+    }
+}
+
 func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)? {
     let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
     switch ServiceConnect.kind(for: base) {
@@ -444,13 +456,13 @@ struct ProviderRow: View {
     }
 
     private var title: String {
-        (theme.prompt.map { $0 + " " } ?? "") + theme.name(T.surface(snap.info.name))
+        (theme.prompt.map { $0 + " " } ?? "") + theme.name(billingTitle(snap.id, snap.info.name))
     }
 
     private var compactRow: some View {
         HStack(spacing: 6) {
             Badge(info: snap.info, theme: theme, size: 14)
-            Text(theme.name(T.surface(snap.info.name)))
+            Text(theme.name(billingTitle(snap.id, snap.info.name)))
                 .font(theme.font(11, .semibold))
                 .foregroundStyle(theme.tint(snap.info))
                 .lineLimit(1)

@@ -1,5 +1,18 @@
 import Foundation
 
+/// How a row is billed, so a group can keep subscription and API labels apart.
+public enum BillingLabel {
+    /// `subscription` or `api`. Nil for a product that is the only row of its company.
+    public static func kind(of id: String) -> String? {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        switch base {
+        case "claude", "codex": return "subscription"
+        case "openai-api", "anthropic-api", "gemini-api": return "api"
+        default: return nil
+        }
+    }
+}
+
 /// Providers sold or metered by the same company, drawn as one group in the HUD.
 /// The plan and monthly price belong to the group (one subscription), read from `billingProvider`.
 public struct ProviderFamily: Sendable, Hashable {
@@ -16,8 +29,16 @@ public enum ProviderFamilies {
     public static let google = ProviderFamily(
         id: "google", name: "Google AI", billingProvider: "antigravity",
         members: ["antigravity", "gemini", "gemini-app", "google-ai-credits", "gemini-api", "vertex"])
+    /// ChatGPT subscription and Codex are the same row (`codex`). The API bill sits beside it.
+    public static let openai = ProviderFamily(
+        id: "openai", name: "OpenAI", billingProvider: "codex",
+        members: ["codex", "openai-api"])
+    /// Claude subscription and Claude Code are the same row (`claude`). The API bill sits beside it.
+    public static let anthropic = ProviderFamily(
+        id: "anthropic", name: "Claude", billingProvider: "claude",
+        members: ["claude", "anthropic-api"])
 
-    public static let all = [google]
+    public static let all = [google, openai, anthropic]
 
     /// The family of a row id ("gemini", or a profile id like "gemini@work").
     public static func family(of id: String) -> ProviderFamily? {
@@ -46,7 +67,7 @@ public enum FamilyLayout {
         }
         return order.map { key in
             let rows = members[key] ?? []
-            if let family = ProviderFamilies.all.first(where: { $0.key == key }) {
+            if let family = ProviderFamilies.all.first(where: { $0.key == key }), rows.count > 1 {
                 return .family(family, rows)
             }
             return .single(rows[0])

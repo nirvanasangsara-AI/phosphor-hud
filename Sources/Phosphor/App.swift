@@ -1181,9 +1181,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func rowTitle(_ id: String, _ name: String) -> String {
         let base = String(id.split(separator: "@").first ?? Substring(id))
         let shown = T.surface(name)
-        switch base {
-        case "claude", "codex": return "\(shown) — \(T.t("menu.kindSubscription"))"
-        case "openai-api", "anthropic-api": return "\(shown) — \(T.t("menu.kindAdmin")), \(T.t("menu.kindAPI"))"
+        switch BillingLabel.kind(of: base) {
+        case "subscription": return "\(shown) — \(T.t("menu.kindSubscription"))"
+        case "api":
+            let admin = base == "openai-api" || base == "anthropic-api"
+            return admin ? "\(shown) — \(T.t("menu.kindAdmin")), \(T.t("menu.kindAPI"))" : "\(shown) — \(T.t("menu.kindAPI"))"
         default: return shown
         }
     }

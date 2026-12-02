@@ -52,7 +52,32 @@ import Testing
 
     @Test func familyLookup() {
         #expect(ProviderFamilies.family(of: "gemini-api")?.id == "google")
-        #expect(ProviderFamilies.family(of: "codex") == nil)
+        #expect(ProviderFamilies.family(of: "openai-api")?.id == "openai")
+        #expect(ProviderFamilies.family(of: "anthropic-api")?.id == "anthropic")
+        #expect(ProviderFamilies.family(of: "deepseek") == nil)
+        #expect(ProviderFamilies.family(of: "openrouter") == nil)
         #expect(RowOrdering.unitKey("vertex") == "group:google")
+        #expect(BillingLabel.kind(of: "codex") == "subscription")
+        #expect(BillingLabel.kind(of: "openai-api") == "api")
+    }
+
+    @Test func apiRowJoinsItsCompanyAndALoneRowStaysSingle() {
+        let units = FamilyLayout.units(["claude", "codex", "openai-api", "deepseek", "anthropic-api"])
+        let openai = units.compactMap { unit -> [String]? in
+            if case .family(let family, let members) = unit, family.id == "openai" { return members }
+            return nil
+        }
+        #expect(openai == [["codex", "openai-api"]])
+        let claude = units.compactMap { unit -> [String]? in
+            if case .family(let family, let members) = unit, family.id == "anthropic" { return members }
+            return nil
+        }
+        #expect(claude == [["claude", "anthropic-api"]])
+        let singles = units.compactMap { unit -> String? in
+            if case .single(let id) = unit { return id }
+            return nil
+        }
+        #expect(singles == ["deepseek"])
+        #expect(FamilyLayout.units(["codex"]).compactMap { if case .single(let id) = $0 { return id } else { return nil } } == ["codex"])
     }
 }
