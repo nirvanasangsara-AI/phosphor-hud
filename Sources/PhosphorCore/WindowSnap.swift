@@ -148,7 +148,7 @@ public enum EdgeDock {
         let onVisible = edge(of: frame, on: visible, tolerance: tolerance)
         switch (onDisplay, onVisible) {
         case let (d?, v?):
-            return distance(d, display) <= distance(v, visible) ? (d, display) : (v, visible)
+            return distance(d, on: display) <= distance(v, on: visible) ? (d, display) : (v, visible)
         case let (d?, nil): return (d, display)
         case let (nil, v?): return (v, visible)
         case (nil, nil): return nil
