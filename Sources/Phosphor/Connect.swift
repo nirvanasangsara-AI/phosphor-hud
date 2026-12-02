@@ -106,11 +106,14 @@ enum Connect {
         // AppKit swaps these when a button is merely titled Cancel, which sent
         // Return to Cancel and Escape to Save.
         if let first = alert.buttons.first {
+            // Tags survive AppKit rewriting key equivalents when a button is titled Cancel.
+            for (index, button) in alert.buttons.enumerated() {
+                button.tag = 1000 + index
+            }
             first.keyEquivalent = "\r"
             if alert.buttons.count > 1 {
                 let second = alert.buttons[1]
-                second.keyEquivalent = isCancelTitle(second.title) || isCancelTitle(first.title) ? "\u{1b}" : ""
-                if isCancelTitle(first.title) { second.keyEquivalent = "" }
+                second.keyEquivalent = isCancelTitle(second.title) && !isCancelTitle(first.title) ? "\u{1b}" : ""
             }
             if let cell = first.cell as? NSButtonCell {
                 window.defaultButtonCell = cell
@@ -127,7 +130,7 @@ enum Connect {
     @discardableResult
     static func clickDefault(in window: NSWindow) -> Bool {
         let found = buttons(in: window.contentView)
-        if let button = found.first(where: { $0.keyEquivalent == "\r" }) {
+        if let button = found.first(where: { $0.tag == 1000 }) ?? found.first(where: { $0.keyEquivalent == "\r" }) {
             button.performClick(nil)
             return true
         }
@@ -142,7 +145,8 @@ enum Connect {
     @discardableResult
     static func clickEscape(in window: NSWindow) -> Bool {
         let found = buttons(in: window.contentView)
-        if let cancel = found.first(where: { isCancelTitle($0.title) }) {
+        if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
+            ?? found.first(where: { isCancelTitle($0.title) }) {
             cancel.performClick(nil)
             return true
         }
