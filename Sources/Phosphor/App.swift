@@ -857,13 +857,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(.separator())
         }
 
-        let versionItem = NSMenuItem(title: Phosphor.identity, action: nil, keyEquivalent: "")
-        versionItem.isEnabled = false
-        menu.addItem(versionItem)
-        menu.addItem(.separator())
-
         menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
+        menu.addItem(.separator())
+
+        let services = NSMenu()
         let keys = NSMenu()
         for id in ServiceConnect.apiKeyIDs + ["perplexity", "suno"] {
             let name = ProviderCatalog.spec(id)?.name ?? id
@@ -872,9 +870,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             row.representedObject = id
             keys.addItem(row)
         }
-        menu.addItem(submenu(T.t("menu.apiKeys"), keys))
-        menu.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
-        menu.addItem(.separator())
+        services.addItem(submenu(T.t("menu.apiKeys"), keys))
 
         let registry = ThemeRegistry.shared
         registry.reload()   // pick up new/edited files in ~/.config/phosphor/themes
@@ -887,16 +883,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         themes.addItem(.separator())
         for p in registry.problems {
-            let i = NSMenuItem(title: "⚠︎ \(p)", action: nil, keyEquivalent: "")
+            let i = NSMenuItem(title: p, action: nil, keyEquivalent: "")
             i.isEnabled = false
             themes.addItem(i)
         }
         themes.addItem(item(T.t("menu.openThemes"), #selector(openThemes)))
-        menu.addItem(submenu(T.t("menu.theme"), themes))
 
+        let display = NSMenu()
         let compact = item(T.t("menu.compact"), #selector(toggleCompact), key: "c")
         compact.state = prefs.compact ? .on : .off
-        menu.addItem(compact)
+        display.addItem(compact)
+        display.addItem(submenu(T.t("menu.theme"), themes))
 
         let folds = NSMenu()
         for mode in CollapseMode.allCases {
@@ -911,7 +908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             i.state = prefs.collapse.mode == mode ? .on : .off
             folds.addItem(i)
         }
-        menu.addItem(submenu(T.t("menu.collapse"), folds))
+        display.addItem(submenu(T.t("menu.collapse"), folds))
 
         let opacity = NSMenu()
         for v in [1.0, 0.85, 0.7, 0.5, 0.3] {
@@ -920,11 +917,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             i.state = abs(prefs.opacity - v) < 0.01 ? .on : .off
             opacity.addItem(i)
         }
-        menu.addItem(submenu(T.t("menu.opacity"), opacity))
+        display.addItem(submenu(T.t("menu.opacity"), opacity))
 
         let through = item(T.t("menu.clickThrough"), #selector(toggleClickThrough))
         through.state = prefs.clickThrough ? .on : .off
-        menu.addItem(through)
+        display.addItem(through)
 
         let langs = NSMenu()
         for lang in AppLanguage.allCases {
@@ -939,16 +936,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             i.state = prefs.appLanguage == lang ? .on : .off
             langs.addItem(i)
         }
-        menu.addItem(submenu(T.t("menu.language"), langs))
-        menu.addItem(.separator())
+        display.addItem(submenu(T.t("menu.language"), langs))
 
         let providers = NSMenu()
         let visibleHdr = NSMenuItem(title: T.t("menu.visibleServices"), action: nil, keyEquivalent: "")
         visibleHdr.isEnabled = false
         providers.addItem(visibleHdr)
-        if prefs.hudUserSized {
-            providers.addItem(item(T.t("menu.resetWindowSize"), #selector(resetWindowSize)))
-        }
         for unit in FamilyLayout.units(store.snapshots.map(\.id)) {
             let rows: [ProviderSnapshot]
             let family: ProviderFamily?
@@ -966,11 +959,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let label: String
                 switch s.state {
                 case .unavailable(let why): label = "\(s.info.name) — \(why)"
-                case .error(let why): label = "\(s.info.name) — ⚠︎ \(why)"
+                case .error(let why): label = "\(s.info.name) — \(why)"
                 default: label = s.info.name
                 }
-                let stale = store.accounts[s.id]?.staleText.map { " — ⚠︎ \($0.lowercased())" } ?? ""
-                let down = store.status.health[s.id].map { " — ● \($0.level.label.lowercased())" } ?? ""
+                let stale = store.accounts[s.id]?.staleText.map { " — \($0.lowercased())" } ?? ""
+                let down = store.status.health[s.id].map { " — \($0.level.label.lowercased())" } ?? ""
                 let i = item(label + stale + down, #selector(toggleProvider(_:)))
                 i.indentationLevel = family == nil ? 0 : 1
                 i.representedObject = s.id
@@ -1021,7 +1014,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             i.isEnabled = false; accountsMenu.addItem(i)
         }
         for problem in reg.profileProblems {
-            let i = NSMenuItem(title: "⚠︎ \(problem)", action: nil, keyEquivalent: ""); i.isEnabled = false
+            let i = NSMenuItem(title: problem, action: nil, keyEquivalent: ""); i.isEnabled = false
             accountsMenu.addItem(i)
         }
         if !reg.profiles.isEmpty || !reg.profileProblems.isEmpty { accountsMenu.addItem(.separator()) }
@@ -1041,40 +1034,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         providers.addItem(.separator())
         providers.addItem(item(T.t("menu.downloadLogos"), #selector(downloadLogos)))
         if Logos.hasDownloaded { providers.addItem(item(T.t("menu.removeLogos"), #selector(removeLogos))) }
-        menu.addItem(submenu(T.t("menu.providers"), providers))
+        services.addItem(submenu(T.t("menu.providers"), providers))
+        menu.addItem(submenu(T.t("menu.services"), services))
 
-        let chart = item(T.t("menu.chart"), #selector(toggleChart))
-        chart.state = prefs.showChart ? .on : .off
-        menu.addItem(chart)
-        let devStats = item(T.t("menu.devStats"), #selector(toggleDevStats))
-        devStats.state = prefs.showDevStats ? .on : .off
-        menu.addItem(devStats)
-        let privatePRs = item(T.t("menu.privatePRs"), #selector(togglePrivatePRs))
-        privatePRs.state = prefs.includePrivatePRs ? .on : .off
-        menu.addItem(privatePRs)
-        let basis = NSMenu()
-        for (title, value) in [(T.t("menu.rankWorld"), "world"), (T.t("menu.rankKorea"), "korea")] {
-            let i = item(title, #selector(pickRankBasis(_:)))
-            i.representedObject = value
-            i.state = prefs.rankBasis == value ? .on : .off
-            basis.addItem(i)
+        if prefs.hudUserSized {
+            display.addItem(item(T.t("menu.resetWindowSize"), #selector(resetWindowSize)))
         }
-        menu.addItem(submenu(T.t("menu.rankBasis"), basis))
-        menu.addItem(githubAccountItem())
-        menu.addItem(item(T.t("menu.repoRoots"), #selector(pickRepoRoots)))
-        if !prefs.localRepoRoots.isEmpty {
-            menu.addItem(item(T.t("menu.repoRootsReset"), #selector(resetRepoRoots)))
+        let every = NSMenu()
+        for (title, secs) in [(T.t("menu.every1"), 60.0), (T.t("menu.every3"), 180.0),
+                              (T.t("menu.every5"), 300.0), (T.t("menu.every10"), 600.0)] {
+            let i = item(title, #selector(pickInterval(_:)))
+            i.representedObject = secs
+            i.state = prefs.refreshSeconds == secs ? .on : .off
+            every.addItem(i)
         }
-        let phone = item(T.t("menu.phoneSync"), #selector(showPhoneSync))
-        phone.state = prefs.phoneSync ? .on : .off
-        menu.addItem(phone)
-        let ticker = item(T.t("menu.showResetTicker"), #selector(toggleResetTicker))
-        ticker.state = prefs.showResetTicker ? .on : .off
-        menu.addItem(ticker)
-        let rumors = item(T.t("menu.includeRumors"), #selector(toggleRumors))
-        rumors.state = prefs.includeRumors ? .on : .off
-        menu.addItem(rumors)
-        menu.addItem(item(T.t("menu.resetFeedURL"), #selector(editResetFeedURL)))
+        display.addItem(submenu(T.t("menu.refreshEvery"), every))
+        let login = item(T.t("menu.launchAtLogin"), #selector(toggleLogin))
+        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        display.addItem(login)
         let colours = NSMenu()
         for (title, mode) in [(T.t("menu.iconPace"), IconColor.Mode.pace.rawValue),
                               (T.t("menu.iconUsage"), IconColor.Mode.usage.rawValue)] {
@@ -1083,9 +1060,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             i.state = prefs.iconColorMode == mode ? .on : .off
             colours.addItem(i)
         }
-        menu.addItem(submenu(T.t("menu.iconColor"), colours))
+        display.addItem(submenu(T.t("menu.iconColor"), colours))
+        menu.addItem(submenu(T.t("menu.display"), display))
+
+        let activity = NSMenu()
+        let chart = item(T.t("menu.chart"), #selector(toggleChart))
+        chart.state = prefs.showChart ? .on : .off
+        activity.addItem(chart)
+        let devStats = item(T.t("menu.devStats"), #selector(toggleDevStats))
+        devStats.state = prefs.showDevStats ? .on : .off
+        activity.addItem(devStats)
+        let privatePRs = item(T.t("menu.privatePRs"), #selector(togglePrivatePRs))
+        privatePRs.state = prefs.includePrivatePRs ? .on : .off
+        activity.addItem(privatePRs)
+        let basis = NSMenu()
+        for (title, value) in [(T.t("menu.rankWorld"), "world"), (T.t("menu.rankKorea"), "korea")] {
+            let i = item(title, #selector(pickRankBasis(_:)))
+            i.representedObject = value
+            i.state = prefs.rankBasis == value ? .on : .off
+            basis.addItem(i)
+        }
+        activity.addItem(submenu(T.t("menu.rankBasis"), basis))
+        activity.addItem(githubAccountItem())
+        activity.addItem(item(T.t("menu.repoRoots"), #selector(pickRepoRoots)))
+        if !prefs.localRepoRoots.isEmpty {
+            activity.addItem(item(T.t("menu.repoRootsReset"), #selector(resetRepoRoots)))
+        }
+        let phone = item(T.t("menu.phoneSync"), #selector(showPhoneSync))
+        phone.state = prefs.phoneSync ? .on : .off
+        activity.addItem(phone)
+        let ticker = item(T.t("menu.showResetTicker"), #selector(toggleResetTicker))
+        ticker.state = prefs.showResetTicker ? .on : .off
+        activity.addItem(ticker)
+        let rumors = item(T.t("menu.includeRumors"), #selector(toggleRumors))
+        rumors.state = prefs.includeRumors ? .on : .off
+        activity.addItem(rumors)
+        activity.addItem(item(T.t("menu.resetFeedURL"), #selector(editResetFeedURL)))
         if prefs.showDevStats, store.dev.counts != nil {
-            menu.addItem(item(T.t("menu.saveReceipt"), #selector(saveReceipt)))
+            activity.addItem(item(T.t("menu.saveReceipt"), #selector(saveReceipt)))
         }
 
         let a = store.alertSettings
@@ -1103,30 +1115,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         notes.addItem(.separator())
         notes.addItem(item(T.t("menu.editAlerts"), #selector(openAlerts)))
-        menu.addItem(submenu(T.t("menu.notifications"), notes))
+        activity.addItem(submenu(T.t("menu.notifications"), notes))
 
         let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
         if !stale.isEmpty {
             let i = NSMenuItem(title: T.t("menu.billingStale", stale.map(\.info.name).joined(separator: ", ")), action: nil, keyEquivalent: "")
             i.isEnabled = false
-            menu.addItem(i)
+            activity.addItem(i)
         }
-        menu.addItem(item(T.t("menu.calendarExport", "\(store.exportedEvents)"), #selector(openExport)))
-        menu.addItem(.separator())
+        activity.addItem(item(T.t("menu.calendarExport", "\(store.exportedEvents)"), #selector(openExport)))
+        menu.addItem(submenu(T.t("menu.activity"), activity))
 
-        let every = NSMenu()
-        for (title, secs) in [(T.t("menu.every1"), 60.0), (T.t("menu.every3"), 180.0),
-                              (T.t("menu.every5"), 300.0), (T.t("menu.every10"), 600.0)] {
-            let i = item(title, #selector(pickInterval(_:)))
-            i.representedObject = secs
-            i.state = prefs.refreshSeconds == secs ? .on : .off
-            every.addItem(i)
-        }
-        menu.addItem(submenu(T.t("menu.refreshEvery"), every))
-
-        let login = item(T.t("menu.launchAtLogin"), #selector(toggleLogin))
-        login.state = SMAppService.mainApp.status == .enabled ? .on : .off
-        menu.addItem(login)
+        let about = NSMenu()
+        let versionItem = NSMenuItem(title: Phosphor.identity, action: nil, keyEquivalent: "")
+        versionItem.isEnabled = false
+        about.addItem(versionItem)
+        about.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
+        about.addItem(item(T.t("menu.logs"), #selector(openLogs)))
+        menu.addItem(submenu(T.t("menu.about"), about))
         menu.addItem(.separator())
         menu.addItem(item(T.t("menu.quit"), #selector(quit), key: "q"))
     }
@@ -1237,6 +1243,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             try? sample.write(to: Paths.customProviders, atomically: true, encoding: .utf8)
         }
         NSWorkspace.shared.activateFileViewerSelecting([Paths.customProviders])
+    }
+    @objc private func openLogs() {
+        let dir = Paths.support
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(dir)
     }
     @objc private func openThemes() {
         let dir = ThemeRegistry.userDir

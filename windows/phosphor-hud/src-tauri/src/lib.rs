@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
@@ -809,13 +809,16 @@ pub fn run() {
                     }
                 });
             }
+            let korean = read_prefs(&support_dir()).language == "korean";
             let version_label = format!("Phosphor {}", env!("PHOSPHOR_VERSION"));
             let version = MenuItem::with_id(app, "version", version_label, false, None::<&str>)?;
-            let show = MenuItem::with_id(app, "show", "Show HUD", true, None::<&str>)?;
-            let hide = MenuItem::with_id(app, "hide", "Hide HUD", true, None::<&str>)?;
-            let login = MenuItem::with_id(app, "login", "Start at login", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&version, &show, &hide, &login, &quit])?;
+            let show = MenuItem::with_id(app, "show", if korean { "HUD 보기" } else { "Show HUD" }, true, None::<&str>)?;
+            let hide = MenuItem::with_id(app, "hide", if korean { "HUD 숨기기" } else { "Hide HUD" }, true, None::<&str>)?;
+            let login = MenuItem::with_id(app, "login", if korean { "로그인 시 실행" } else { "Launch at login" }, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", if korean { "Phosphor 종료" } else { "Quit Phosphor" }, true, None::<&str>)?;
+            let display = Submenu::with_items(app, if korean { "화면" } else { "Display" }, true, &[&login])?;
+            let about = Submenu::with_items(app, if korean { "정보" } else { "About" }, true, &[&version])?;
+            let menu = Menu::with_items(app, &[&show, &hide, &display, &about, &quit])?;
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
             let _tray = TrayIconBuilder::with_id("phosphor")
                 .menu(&menu)

@@ -1,3 +1,46 @@
+Phosphor 0.4.16
+
+Test build. The menu is grouped. Show HUD, Refresh now, and Quit stay at the top. Services holds providers, API keys, and row order. Display holds compact mode, theme, fold, opacity, click through, language, icon color, refresh interval, and launch at login. Activity holds the chart, GitHub rank, phone sync, ticker, and notifications. About holds the version, Update, and Logs. English and Korean use the same tree. The public latest release stays 0.4.10.
+
+Menu mapping, English and Korean together. The Korean label is the same item.
+
+| Before | After |
+| --- | --- |
+| Top, Phosphor version | About > Phosphor version |
+| Top, Hide HUD / Show HUD | Top |
+| Top, Refresh now | Top |
+| Top, API keys | Services > API keys |
+| Top, Update | About > Update |
+| Top, Theme | Display > Theme |
+| Top, Compact | Display > Compact |
+| Top, Fold | Display > Fold |
+| Top, Opacity | Display > Opacity |
+| Top, Click through | Display > Click through |
+| Top, Language | Display > Language |
+| Top, Providers, including the service list, More providers, Extra accounts, Show not-connected, Add custom provider, Reset order, Claude reset credits, Download logos, Remove logos | Services > Providers, same items |
+| Top, right-click Hide provider | Still the first item on a row right-click |
+| Top, Usage chart | Activity > Usage chart |
+| Top, GitHub PRs and efficiency | Activity |
+| Top, Include private PRs | Activity |
+| Top, Rank basis | Activity |
+| Top, GitHub account | Activity |
+| Top, Local repo folders, and reset when set | Activity |
+| Top, Phone sync | Activity |
+| Top, Show reset ticker | Activity |
+| Top, Include rumors | Activity |
+| Top, Reset feed URL | Activity |
+| Top, Icon color | Display > Icon color |
+| Top, Save monthly receipt, when stats are on | Activity |
+| Top, Notifications | Activity |
+| Top, Billing screens need a refresh, when stale | Activity |
+| Top, Calendar export | Activity |
+| Top, Refresh every | Display > Refresh every |
+| Top, Launch at login | Display > Launch at login |
+| Top, Quit | Top |
+| (new) | About > Logs, opens the Phosphor support folder |
+
+Windows tray: Show HUD, Hide HUD, Display > Launch at login, About > Phosphor version, Quit. The labels follow the saved language.
+
 Phosphor 0.4.15
 
 Test build. Google AI is listed once. Dragging a row handle saves the order and leaves the window where it is. Saving a Suno or Perplexity plan shows that plan and renewal date on the row immediately. The chart legend fits on two lines. The public latest release stays 0.4.10.
