@@ -63,7 +63,7 @@ struct RootView: View {
     }
 
     private func stripLine(_ theme: Theme, now: Date) -> String {
-        let header = theme.headerText(online: store.visible.count)
+        let header = T.surface(theme.headerText(online: store.visible.count))
         let title = header.count <= 18 ? header : "Φ"
         let gauges = store.visible.flatMap(\.gauges)
         guard let peak = gauges.max(by: { $0.usedPercent < $1.usedPercent }) else { return title }
@@ -86,7 +86,7 @@ struct RootView: View {
         let tipped = ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"]
         if tipped.contains(id), let snap = store.snapshots.first(where: { $0.id == id }) {
             let text = snap.windows.map { window in
-                "\(window.label) \(window.amountText ?? window.detail ?? "")"
+                "\(ProviderRow.shownLabel(window.label)) \(window.amountText ?? window.detail ?? "")"
             }.joined(separator: "\n")
             if DevinUsage.containsAccountIdentifier(text) { return T.t("devin.acuUnavailable") }
             return text
@@ -212,7 +212,7 @@ struct Header: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
-                Text(theme.headerText(online: count))
+                Text(T.surface(theme.headerText(online: count)))
                     .font(theme.font(11, .semibold))
                     .foregroundStyle(theme.dim)
                 if theme.cursor { BlinkCursor(color: theme.fg) }
@@ -433,7 +433,7 @@ struct ProviderRow: View {
             Circle()
                 .fill(health.level >= .partialOutage ? theme.danger : theme.warn)
                 .frame(width: 6, height: 6)
-                .help("\(health.level.label): \(health.summary) — \(health.pageURL)")
+                .help("\(T.t("health.\(health.level)")): \(health.summary) — \(health.pageURL)")
         }
     }
 
@@ -526,7 +526,7 @@ struct ProviderRow: View {
                         Text(note).font(theme.font(9)).foregroundStyle(theme.tint(snap.info))
                             .lineLimit(2).fixedSize(horizontal: false, vertical: true)
                     } else {
-                        Text(theme.name(m)).font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
+                        Text(theme.name(T.surface(m))).font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                     // Only for sign-in problems: not for rate limits or server errors.
@@ -550,7 +550,7 @@ struct ProviderRow: View {
         switch raw {
         case "INSTALLED": return T.t("row.installed")
         case "LOADED": return T.t("row.loaded")
-        default: return raw
+        default: return T.surface(raw)
         }
     }
 
@@ -1059,7 +1059,7 @@ final class HoverState: ObservableObject {
     func hover(_ inside: Bool, ready: Bool = true) {
         self.inside = inside
         if inside {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                 guard let self, self.inside, ready else { return }
                 self.showCard = true
             }

@@ -220,6 +220,15 @@ public enum GHAuthAccounts {
         if let current { add(current) }
         return out
     }
+
+    /// One checkmark. "Use current gh login" is checked only when nothing is saved.
+    /// A listed login is checked only when it is the saved account, even if that is also the gh login.
+    public static func mark(saved: String, login: String, isCurrentRow: Bool) -> Bool {
+        if isCurrentRow { return saved.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        let wanted = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !wanted.isEmpty else { return false }
+        return wanted.caseInsensitiveCompare(login) == .orderedSame
+    }
 }
 
 /// A GitHub login, or nil when the text is blank or not a login. Blank means "the current gh login".

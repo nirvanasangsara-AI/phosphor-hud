@@ -40,8 +40,8 @@ struct UsageChartView: View {
             Text(theme.name(showCost ? T.t("hud.chartCost") : T.t("hud.chartTokens")))
                 .font(theme.font(10, .semibold)).foregroundStyle(theme.dim)
             Spacer(minLength: 4)
-            scopeButton(title: showCost ? "tokens" : "cost",
-                        help: "Switch between tokens and estimated API-equivalent cost") {
+            scopeButton(title: T.surface(showCost ? "tokens" : "cost"),
+                        help: T.t("hud.chartToggle")) {
                 prefs.chartCost.toggle()
             }
             scopeButton(title: T.t(logs.allMacs ? "chart.allMacs" : "chart.thisMac"),

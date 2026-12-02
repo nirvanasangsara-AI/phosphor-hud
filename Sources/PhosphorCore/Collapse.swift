@@ -21,15 +21,18 @@ public struct CollapseState: Equatable, Sendable {
     public var held: Bool
     /// Auto mode: the pointer left an unheld panel and the collapse delay is running.
     public var armed: Bool
+    /// Double-click mode: hover opened a folded panel, and leaving folds it again.
+    public var hoverPeek: Bool
 
     public var pinned: Bool { mode == .pin }
 
-    public init(mode: CollapseMode, remembered: CollapseMode, expanded: Bool, held: Bool, armed: Bool) {
+    public init(mode: CollapseMode, remembered: CollapseMode, expanded: Bool, held: Bool, armed: Bool, hoverPeek: Bool = false) {
         self.mode = mode
         self.remembered = remembered == .pin ? .doubleClick : remembered
         self.expanded = expanded
         self.held = held
         self.armed = armed
+        self.hoverPeek = hoverPeek
     }
 
     public static let fresh = CollapseState(
@@ -92,14 +95,29 @@ public enum Collapse {
             next.expanded.toggle()
             next.held = false
             next.armed = false
+            next.hoverPeek = false
             return next
         case .pointerEntered:
+            if state.mode == .doubleClick, !state.expanded {
+                var next = state
+                next.expanded = true
+                next.hoverPeek = true
+                next.armed = false
+                return next
+            }
             guard state.mode == .auto else { return state }
             var next = state
             next.expanded = true
             next.armed = false
             return next
         case .pointerExited:
+            if state.mode == .doubleClick, state.hoverPeek {
+                var next = state
+                next.expanded = false
+                next.hoverPeek = false
+                next.armed = false
+                return next
+            }
             guard state.mode == .auto, state.expanded else { return state }
             var next = state
             if state.held {
@@ -136,6 +154,7 @@ public enum Collapse {
     /// Auto always starts folded. Pin always opens and keeps the previous non-pin mode.
     private static func apply(_ state: CollapseState, _ mode: CollapseMode) -> CollapseState {
         var next = state
+        next.hoverPeek = false
         switch mode {
         case .pin:
             if next.mode != .pin { next.remembered = next.mode }

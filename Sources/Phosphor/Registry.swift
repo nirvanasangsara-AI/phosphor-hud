@@ -101,7 +101,10 @@ enum APIKeys {
     }
 
     static func howTo(_ spec: ProviderSpec) -> String {
-        "Set \(spec.apiKeyEnv.map { "$\($0) or " } ?? "")Keychain item “\(spec.keychainService)”"
+        if let env = spec.apiKeyEnv {
+            return "Set $\(env) or Keychain item “\(spec.keychainService)”"
+        }
+        return "Set Keychain item “\(spec.keychainService)”"
     }
 
     /// Replaces Phosphor's own Keychain item. The secret is not written to a log.

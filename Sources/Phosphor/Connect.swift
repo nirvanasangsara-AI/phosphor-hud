@@ -19,91 +19,79 @@ enum Connect {
 
     static let supported = ["claude", "codex", "antigravity", "grok", "copilot", "muse", "gemini"]
 
-    static func plan(for id: String) -> Plan? {
-        let brew = Shell.which("brew")
-        let npm = Shell.which("npm")
-        func have(_ bin: String) -> String? { Shell.which(bin) }
-        func install(_ name: String, brewPkg: String?, npmPkg: String?) -> String {
-            if let brewPkg, let brew { return "\"\(brew)\" install \(brewPkg)" }
-            if let npmPkg, let npm { return "\"\(npm)\" install -g \(npmPkg)" }
-            return "echo 'Install \(name) first (Homebrew or npm not found).'; exit 1"
-        }
-        switch id {
-        case "claude":
-            let bin = have("claude")
-            return Plan(title: "Sign in to Claude Code", script: """
-                \(bin == nil ? install("Claude Code", brewPkg: "--cask claude-code", npmPkg: "@anthropic-ai/claude-code") : ":")
-                claude auth login
-                """)
-        case "codex":
-            let bin = have("codex")
-            return Plan(title: "Sign in to Codex with ChatGPT", script: """
-                \(bin == nil ? install("Codex CLI", brewPkg: "--cask codex", npmPkg: "@openai/codex") : ":")
-                codex login
-                """)
-        case "antigravity":
-            let bin = have("agy")
-            let installer = brew != nil ? "\"\(brew!)\" install --cask antigravity-cli"
-                : "curl -fsSL https://antigravity.google/cli/install.sh | bash"
-            return Plan(title: "Sign in to Antigravity", script: """
-                \(bin == nil ? installer + " || exit 1" : ":")
-                export PATH="$HOME/.local/bin:$PATH"
-                echo
-                echo "  Sign in with Google in the browser."
-                echo "  When agy is ready, type /quit here and Phosphor checks the connection."
-                echo
-                agy
-                """)
-        case "grok":
-            // Absolute path on purpose: a shell function named `grok` (e.g. an API-key wrapper)
-            // must not shadow the CLI's own login.
-            guard let bin = have("grok") else {
-                return Plan(title: "Grok CLI not found", script: "echo 'Install the Grok CLI from xAI, then press Connect again.'; exit 1")
-            }
-            return Plan(title: "Sign in to Grok", script: "\"\(bin)\" login")
-        case "copilot":
-            let bin = have("gh")
-            return Plan(title: "Sign in to GitHub (Copilot)", script: """
-                \(bin == nil ? install("GitHub CLI", brewPkg: "gh", npmPkg: nil) : ":")
-                gh auth login --hostname github.com --web --git-protocol https
-                """)
-        case "gemini":
-            let bin = have("gemini")
-            return Plan(title: "Sign in to Gemini CLI", script: """
-                \(bin == nil ? install("Gemini CLI", brewPkg: nil, npmPkg: "@google/gemini-cli") : ":")
-                echo
-                echo "  Choose Sign in with Google. Phosphor does not see the password."
-                echo
-                gemini
-                """)
-        case "muse":
-            // Meta's own installer (checks the launcher's sha256) puts `muse` in ~/.local/bin.
-            // `muse login` is a device-code flow: it shows a code, you approve it in the browser.
-            let bin = have("muse")
-            return Plan(title: "Sign in to Muse Code", script: """
-                \(bin == nil ? "curl -fsSL https://dev.meta.ai/install.sh | bash || exit 1" : ":")
-                export PATH="$HOME/.local/bin:$PATH"
-                echo
-                echo "  Open the link, check the code matches, and press Approve in the browser."
-                echo "  Nothing happens until you press Approve."
-                echo
-                muse login
-                """)
-        default:
-            return nil
-        }
+    private static func stepBinary(_ id: String) -> String {
+        ConnectCatalog.step(id: id, binaryPresent: true)?.binary ?? id
     }
 
-    enum Started { case opened, alreadyOpen, unsupported }
+    /// The command written into Terminal. Installers are not included.
+    private static func script(for step: ConnectStep) -> String {
+        let command = step.command ?? ""
+        if step.id == "grok", let bin = Shell.which("grok") { return "\"\(bin)\" login" }
+        if step.id == "antigravity" || step.id == "muse" {
+            return "export PATH=\"$HOME/.local/bin:$PATH\"\n\(command)"
+        }
+        return command
+    }
 
-    /// Opens Terminal running the plan, unless that sign-in is already open (then it's brought
-    /// to the front instead of opening a second window).
+    private enum Confirm { case cancel, proceed }
+
+    /// Cancel is the default button. Opening a page or copying a command does not run a sign-in.
+    @MainActor
+    private static func confirm(_ step: ConnectStep, name: String) -> Confirm {
+        let alert = NSAlert()
+        alert.messageText = name
+        alert.alertStyle = .informational
+        if let command = step.command {
+            alert.informativeText = T.t("connect.willRun", command)
+            alert.addButton(withTitle: T.t("menu.githubCancel"))
+            alert.addButton(withTitle: T.t("connect.continue"))
+            NSApp.activate(ignoringOtherApps: true)
+            return alert.runModal() == .alertSecondButtonReturn ? .proceed : .cancel
+        }
+        if step.id == "grok" {
+            alert.informativeText = T.t("connect.grokMissing")
+        } else if let install = step.installCommand, let page = step.page {
+            alert.informativeText = T.t("connect.notInstalled", name, install, page)
+        } else if let install = step.installCommand {
+            alert.informativeText = T.t("connect.notInstalledNoPage", name) + "\n\n" + install
+        } else {
+            alert.informativeText = T.t("connect.notInstalledNoPage", name)
+        }
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        if step.page != nil { alert.addButton(withTitle: T.t("connect.openPage")) }
+        if step.installCommand != nil { alert.addButton(withTitle: T.t("connect.copyCommand")) }
+        NSApp.activate(ignoringOtherApps: true)
+        let response = alert.runModal()
+        let openedPage = step.page != nil && response == .alertSecondButtonReturn
+        let copyIndex: NSApplication.ModalResponse = step.page != nil ? .alertThirdButtonReturn : .alertSecondButtonReturn
+        if openedPage, let page = step.page, let url = URL(string: page) {
+            NSWorkspace.shared.open(url)
+        } else if response == copyIndex, let install = step.installCommand {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(install, forType: .string)
+        }
+        return .cancel
+    }
+
+    enum Started { case opened, alreadyOpen, unsupported, cancelled }
+
+    /// Opens Terminal running the official sign-in, after a confirmation whose default is Cancel.
+    /// A missing CLI is never installed. The dialog shows the command and the page instead.
+    @MainActor
     static func start(_ id: String, name: String) -> Started {
         if isRunning(id) {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").first?.activate()
             return .alreadyOpen
         }
-        guard let plan = plan(for: id) else { return .unsupported }
+        guard let step = ConnectCatalog.step(id: id, binaryPresent: Shell.which(stepBinary(id)) != nil) else {
+            return .unsupported
+        }
+        switch confirm(step, name: name) {
+        case .cancel: return .cancelled
+        case .proceed: break
+        }
+        guard step.command != nil else { return .cancelled }
+        let plan = Plan(title: "Sign in to \(name)", script: script(for: step))
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? fm.removeItem(at: url(id, "failed"))
@@ -186,17 +174,26 @@ enum Connect {
     @MainActor
     static func editKey(_ id: String, saved: @escaping () -> Void) {
         guard let spec = ProviderCatalog.spec(id) else { return }
-        if case .apiKey(let raw, _) = ServiceConnect.kind(for: id), let page = URL(string: raw) {
-            NSWorkspace.shared.open(page)
-        }
+        let pageURL: URL? = {
+            if case .apiKey(let raw, _) = ServiceConnect.kind(for: id) { return URL(string: raw) }
+            return nil
+        }()
+        let ask = NSAlert()
+        ask.messageText = spec.name
+        ask.informativeText = T.t("connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
+        ask.addButton(withTitle: T.t("menu.githubCancel"))
+        ask.addButton(withTitle: T.t("connect.continue"))
+        NSApp.activate(ignoringOtherApps: true)
+        guard ask.runModal() == .alertSecondButtonReturn else { return }
+        if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
         alert.messageText = spec.name
         alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
-        alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.addButton(withTitle: T.t("menu.githubSave"))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
         let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         field.stringValue = ""
         guard !secret.isEmpty else { return }

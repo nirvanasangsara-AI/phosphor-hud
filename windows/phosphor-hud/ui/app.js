@@ -51,13 +51,19 @@ function reduceCollapse(state, event) {
   if (event.choose) return applyMode(state, event.choose);
   if (event === "double") {
     if (state.mode !== "doubleClick") return state;
-    return { ...state, expanded: !state.expanded, held: false, armed: false };
+    return { ...state, expanded: !state.expanded, held: false, armed: false, hoverPeek: false };
   }
   if (event === "enter") {
+    if (state.mode === "doubleClick" && !state.expanded) {
+      return { ...state, expanded: true, hoverPeek: true, armed: false };
+    }
     if (state.mode !== "auto") return state;
     return { ...state, expanded: true, armed: false };
   }
   if (event === "leave") {
+    if (state.mode === "doubleClick" && state.hoverPeek) {
+      return { ...state, expanded: false, hoverPeek: false, armed: false };
+    }
     if (state.mode !== "auto" || !state.expanded) return state;
     if (state.held) return { ...state, expanded: false, held: false, armed: false };
     return { ...state, armed: true };
@@ -88,6 +94,8 @@ const STRINGS = {
     keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
     keyNeeded: "API key needed", showUnavailable: "Show unavailable", connect: "Connect",
+    cancel: "Cancel", continue: "Continue",
+    openPage: "Open this page?\n{0}", runCommand: "Run this command in a terminal?\n{0}\n\nPhosphor will not install software.",
     logsLine: "Logs {0}D: {1} tokens", apiBit: " · ≈${0} API-equivalent",
     roiLine: "ROI {0}x over {1} days", plansLine: "Plans ${0} / month",
     mergedLine: "{0} · merged {1}/{2}/{3} · {4}",
@@ -107,6 +115,8 @@ const STRINGS = {
     keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
     keyNeeded: "API 키 필요", showUnavailable: "연결 없는 서비스 표시", connect: "연결",
+    cancel: "취소", continue: "계속",
+    openPage: "이 페이지를 열까요?\n{0}", runCommand: "터미널에서 이 명령을 실행할까요?\n{0}\n\nPhosphor는 설치하지 않습니다.",
     logsLine: "{0}일 로그: 토큰 {1}", apiBit: " · ≈${0} API 환산",
     roiLine: "ROI {0}배 · {1}일", plansLine: "요금제 월 ${0}",
     mergedLine: "{0} · 머지 {1}/{2}/{3} · {4}",
@@ -482,10 +492,45 @@ const CLI_LOGIN = {
   copilot: "gh auth login --hostname github.com --web --git-protocol https",
   muse: "muse login",
 };
+function confirmChoice(message) {
+  return new Promise((resolve) => {
+    const box = document.createElement("div");
+    box.style.cssText = "position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;z-index:50";
+    const card = document.createElement("div");
+    card.style.cssText = "max-width:360px;background:#1c1c1c;color:#fff;padding:14px;border-radius:8px;font:12px sans-serif";
+    const text = document.createElement("div");
+    text.textContent = message;
+    text.style.whiteSpace = "pre-wrap";
+    const row = document.createElement("div");
+    row.style.marginTop = "12px";
+    const cancel = document.createElement("button");
+    cancel.textContent = t("cancel");
+    cancel.type = "button";
+    const go = document.createElement("button");
+    go.textContent = t("continue");
+    go.type = "button";
+    go.style.marginLeft = "8px";
+    cancel.addEventListener("click", () => { box.remove(); resolve(false); });
+    go.addEventListener("click", () => { box.remove(); resolve(true); });
+    row.append(cancel, go);
+    card.append(text, row);
+    box.append(card);
+    document.body.append(box);
+    cancel.focus();
+  });
+}
 async function connectService(id) {
   if (!id) return;
-  if (KEY_PAGES[id]) await invoke("open_external", { url: KEY_PAGES[id] }).catch(() => {});
-  if (CLI_LOGIN[id]) await invoke("open_login", { command: CLI_LOGIN[id] }).catch(() => {});
+  if (KEY_PAGES[id]) {
+    const ok = await confirmChoice(tf("openPage", KEY_PAGES[id]));
+    if (!ok) return;
+    await invoke("open_external", { url: KEY_PAGES[id] }).catch(() => {});
+  }
+  if (CLI_LOGIN[id]) {
+    const ok = await confirmChoice(tf("runCommand", CLI_LOGIN[id]));
+    if (!ok) return;
+    await invoke("open_login", { command: CLI_LOGIN[id] }).catch(() => {});
+  }
   if (id === "perplexity" || id === "suno") {
     const plan = window.prompt(t("planPrompt"), "") ?? "";
     const renewal = window.prompt(t("renewalPrompt"), "") ?? "";

@@ -487,7 +487,7 @@ final class UsageStore: ObservableObject {
         }
         let name = snapshots.first { $0.id == id }?.info.name ?? ProviderInfo.lookup(id).name
         switch Connect.start(base, name: name) {
-        case .unsupported: return
+        case .unsupported, .cancelled: return
         case .alreadyOpen: break          // window brought to front; keep the current note
         case .opened:
             connectNotes[id] = id == "muse"

@@ -103,6 +103,34 @@ public enum L10n {
         return raw
     }
 
+    /// Korean mode keeps product names (Claude, Codex, VRAM) and environment-variable names,
+    /// and translates the surrounding words. English mode returns the text unchanged.
+    public static func chrome(_ raw: String, language: AppLanguage,
+                              preferredLanguages: [String] = Locale.preferredLanguages) -> String {
+        guard language.resolve(preferredLanguages: preferredLanguages) == .korean else { return raw }
+        if let hit = koSurface[raw] { return hit }
+        let notInstalled = " not installed"
+        if raw.hasSuffix(notInstalled) {
+            return String(raw.dropLast(notInstalled.count)) + " 설치 안 됨"
+        }
+        let notConnected = " not connected"
+        if raw.hasSuffix(notConnected) {
+            return String(raw.dropLast(notConnected.count)) + " 연결 안 됨"
+        }
+        if let key = raw.wholeMatch(of: /^Set \$([A-Z0-9_]+) or Keychain item “(.+)”$/) {
+            return "환경 변수 $\(key.1) 또는 키체인 “\(key.2)” 설정"
+        }
+        if let key = raw.wholeMatch(of: /^Set Keychain item “(.+)”$/) {
+            return "키체인 “\(key.1)” 설정"
+        }
+        if let hours = raw.wholeMatch(of: /^(\d+)H$/) { return "\(hours.1)시간" }
+        if let days = raw.wholeMatch(of: /^(\d+)D$/) { return "\(days.1)일" }
+        if let mins = raw.wholeMatch(of: /^(\d+)M$/) { return "\(mins.1)분" }
+        if let days = raw.wholeMatch(of: /^(\d+)D TOK$/) { return "\(days.1)일 토큰" }
+        if let days = raw.wholeMatch(of: /^(\d+)D EST$/) { return "\(days.1)일 추정" }
+        return raw
+    }
+
     /// True when the English and Korean tables define the same keys.
     public static var tablesMatch: Bool { Set(en.keys) == Set(ko.keys) }
 
@@ -132,6 +160,22 @@ public enum L10n {
         return raw
     }
 }
+
+private let koSurface: [String: String] = [
+    "Usage": "사용량",
+    "tokens": "토큰",
+    "cost": "비용",
+    "credits": "크레딧",
+    "EXTRA": "추가",
+    "TODAY": "오늘",
+    "EST": "추정",
+    "LIM": "한도",
+    "VRAM": "VRAM",
+    "key in Keychain": "키체인에 키 있음",
+    "subscription note": "구독 메모",
+    "Grok Bot app not installed": "Grok Bot 앱 설치 안 됨",
+    "GitHub CLI (gh) not installed": "GitHub CLI (gh) 설치 안 됨",
+]
 
 private let table: [ResolvedLanguage: [String: String]] = [
     .english: en,
@@ -189,6 +233,7 @@ private let en: [String: String] = [
     "hud.chartTokens": "Tokens · 14 days",
     "hud.chartCost": "API-equivalent cost · 14 days",
     "hud.chartHelp": "Show or hide the 14-day usage chart",
+    "hud.chartToggle": "Switch between tokens and estimated API-equivalent cost",
     "hud.readingLogs": "Reading local logs… (the first scan can take a few minutes)",
     "hud.noUsage": "No usage",
     "hud.today": "Today",
@@ -343,7 +388,7 @@ private let en: [String: String] = [
     "menu.refreshNow": "Refresh now",
     "menu.theme": "Theme",
     "menu.openThemes": "Open themes folder…",
-    "menu.compact": "Compact",
+    "menu.compact": "Show compact rows",
     "menu.collapse": "Collapse",
     "menu.collapsePin": "Pin",
     "menu.collapseDouble": "Double-click",
@@ -351,7 +396,7 @@ private let en: [String: String] = [
     "collapse.pinHelp": "Keep the panel open. Click again to restore the previous collapse mode.",
     "collapse.unpinHelp": "Unpin",
     "menu.opacity": "Opacity",
-    "menu.clickThrough": "Click through (hold ⌥ to move)",
+    "menu.clickThrough": "Use click-through (hold ⌥ to move)",
     "menu.language": "Language",
     "lang.english": "English",
     "lang.korean": "한국어",
@@ -368,14 +413,15 @@ private let en: [String: String] = [
     "menu.editAccounts": "Edit extra accounts…",
     "menu.showUnavailable": "Show services without a connection",
     "menu.addCustom": "Add custom service…",
+    "menu.customProvidersHelp": "Saving writes a sample ~/.config/phosphor/providers.json and shows it in Finder. Cancel leaves the folder unchanged.",
     "menu.resetOrder": "Reset order (drag ≡ on a row)",
     "menu.claudeResets": "Read Claude reset credits…",
     "menu.downloadLogos": "Download logos",
     "menu.removeLogos": "Remove logos",
     "menu.providers": "Visible services",
-    "menu.chart": "Usage chart (local logs)",
-    "menu.devStats": "GitHub PRs & efficiency (gh, read-only)",
-    "menu.showResetTicker": "Reset news",
+    "menu.chart": "Show usage chart (local logs)",
+    "menu.devStats": "Show GitHub PRs & efficiency (gh, read-only)",
+    "menu.showResetTicker": "Show reset news",
     "menu.includeRumors": "Include rumors",
     "menu.resetFeedURL": "Reset feed URL…",
     "menu.resetFeedTitle": "Reset feed URL",
@@ -391,7 +437,7 @@ private let en: [String: String] = [
     "ticker.hours": "{0}h",
     "ticker.days": "{0}d",
     "ticker.until": "until {0}",
-    "menu.phoneSync": "Phone sync (same Wi-Fi)…",
+    "menu.phoneSync": "Show phone sync (same Wi-Fi)…",
     "phone.title": "Phone sync",
     "phone.enable": "Share on this Wi-Fi",
     "phone.help": "Same Wi-Fi only. The phone stores a pairing token, not your logins. Off until you turn this on.",
@@ -417,6 +463,19 @@ private let en: [String: String] = [
     "menu.launchAtLogin": "Launch at login",
     "menu.quit": "Quit Phosphor",
     "menu.hideProvider": "Hide service — {0}",
+    "menu.setKeyEnv": "Set environment variable {0} or Keychain item “{1}”",
+    "menu.setKeychain": "Set Keychain item “{0}”",
+    "menu.bin": "bin {0}",
+    "menu.app": "app {0}",
+    "connect.willRun": "Phosphor will open Terminal and run this command:\n\n{0}\n\nA browser may open so you can sign in. Phosphor does not see the password.",
+    "connect.notInstalled": "{0} is not installed. Phosphor will not install it.\n\nCommand:\n{1}\n\nPage:\n{2}",
+    "connect.notInstalledNoPage": "{0} is not installed. Phosphor will not install it.\n\nInstall it from the vendor, then choose Connect again.",
+    "connect.grokMissing": "The Grok CLI is not installed. Install it from xAI, then choose Connect again. Phosphor will not install it.",
+    "connect.openPage": "Open page",
+    "connect.copyCommand": "Copy command",
+    "connect.continue": "Continue",
+    "connect.keyConfirm": "Open this key page, then paste the key. Phosphor stores it in the Keychain and never shows it.\n\n{0}",
+    "connect.copied": "Copied",
     "hud.show": "Show",
     "hud.connect": "Connect",
     "hud.perMonth": "/mo",
@@ -564,6 +623,7 @@ private let ko: [String: String] = [
     "hud.chartTokens": "토큰 · 14일",
     "hud.chartCost": "API 환산 비용 · 14일",
     "hud.chartHelp": "14일 사용량 차트를 보이거나 숨깁니다",
+    "hud.chartToggle": "토큰과 API 환산 비용 사이를 바꿉니다",
     "hud.readingLogs": "로컬 로그를 읽는 중… (처음에는 몇 분 걸릴 수 있습니다)",
     "hud.noUsage": "사용량 없음",
     "hud.today": "오늘",
@@ -715,7 +775,7 @@ private let ko: [String: String] = [
     "menu.refreshNow": "지금 새로고침",
     "menu.theme": "테마",
     "menu.openThemes": "테마 폴더 열기…",
-    "menu.compact": "컴팩트",
+    "menu.compact": "컴팩트 행 표시",
     "menu.collapse": "접기",
     "menu.collapsePin": "고정",
     "menu.collapseDouble": "더블클릭",
@@ -723,7 +783,7 @@ private let ko: [String: String] = [
     "collapse.pinHelp": "항상 펼칩니다. 다시 누르면 이전 접기 방식으로 돌아갑니다.",
     "collapse.unpinHelp": "고정을 해제합니다",
     "menu.opacity": "불투명도",
-    "menu.clickThrough": "클릭 통과 (옮기려면 ⌥)",
+    "menu.clickThrough": "클릭 통과 사용 (옮기려면 ⌥)",
     "menu.language": "언어",
     "lang.english": "English",
     "lang.korean": "한국어",
@@ -740,14 +800,15 @@ private let ko: [String: String] = [
     "menu.editAccounts": "추가 계정 편집…",
     "menu.showUnavailable": "연결 없는 서비스 표시",
     "menu.addCustom": "사용자 지정 서비스 추가…",
+    "menu.customProvidersHelp": "저장하면 예시 ~/.config/phosphor/providers.json을 만들고 Finder에서 보여 줍니다. 취소하면 파일을 만들지 않습니다.",
     "menu.resetOrder": "순서 재설정 (행의 ≡를 드래그)",
     "menu.claudeResets": "Claude 리셋 크레딧 읽기…",
     "menu.downloadLogos": "로고 내려받기",
     "menu.removeLogos": "내려받은 로고 삭제",
     "menu.providers": "표시할 서비스",
-    "menu.chart": "사용량 차트 (로컬 로그)",
-    "menu.devStats": "GitHub PR·효율 (gh, 읽기 전용)",
-    "menu.showResetTicker": "리셋 소식",
+    "menu.chart": "사용량 차트 표시 (로컬 로그)",
+    "menu.devStats": "GitHub PR·효율 표시 (gh, 읽기 전용)",
+    "menu.showResetTicker": "리셋 소식 표시",
     "menu.includeRumors": "루머 포함",
     "menu.resetFeedURL": "피드 주소 재설정…",
     "menu.resetFeedTitle": "피드 주소 재설정",
@@ -763,7 +824,7 @@ private let ko: [String: String] = [
     "ticker.hours": "{0}시간",
     "ticker.days": "{0}일",
     "ticker.until": "{0} 후",
-    "menu.phoneSync": "폰 동기화 (같은 Wi-Fi)…",
+    "menu.phoneSync": "폰 동기화 표시 (같은 Wi-Fi)…",
     "phone.title": "폰 동기화",
     "phone.enable": "이 Wi-Fi에서 공유",
     "phone.help": "같은 Wi-Fi에서만 연결됩니다. 폰에는 페어링 토큰만 저장되고, 로그인 정보는 가지 않습니다. 켜기 전에는 동작하지 않습니다.",
@@ -789,6 +850,19 @@ private let ko: [String: String] = [
     "menu.launchAtLogin": "로그인 시 실행",
     "menu.quit": "Phosphor 종료",
     "menu.hideProvider": "서비스 숨기기 — {0}",
+    "menu.setKeyEnv": "환경 변수 {0} 또는 키체인 “{1}” 설정",
+    "menu.setKeychain": "키체인 “{0}” 설정",
+    "menu.bin": "실행 파일 {0}",
+    "menu.app": "앱 {0}",
+    "connect.willRun": "터미널을 열고 이 명령을 실행합니다:\n\n{0}\n\n로그인 페이지가 열릴 수 있습니다. 비밀번호는 Phosphor가 보지 않습니다.",
+    "connect.notInstalled": "{0}이 설치되어 있지 않습니다. Phosphor는 설치하지 않습니다.\n\n명령:\n{1}\n\n페이지:\n{2}",
+    "connect.notInstalledNoPage": "{0}이 설치되어 있지 않습니다. Phosphor는 설치하지 않습니다.\n\n제공처에서 설치한 다음 다시 연결을 선택하세요.",
+    "connect.grokMissing": "Grok CLI가 설치되어 있지 않습니다. xAI에서 설치한 다음 다시 연결을 선택하세요. Phosphor는 설치하지 않습니다.",
+    "connect.openPage": "페이지 열기",
+    "connect.copyCommand": "명령 복사",
+    "connect.continue": "계속",
+    "connect.keyConfirm": "이 키 페이지를 연 다음 키를 붙여 넣으세요. 키체인에만 저장하고 화면에 표시하지 않습니다.\n\n{0}",
+    "connect.copied": "복사함",
     "hud.show": "보기",
     "hud.connect": "연결",
     "hud.perMonth": "/월",

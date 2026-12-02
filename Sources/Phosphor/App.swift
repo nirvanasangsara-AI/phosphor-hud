@@ -227,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.async { self?.applyPrefs() }
         }.store(in: &bag)
 
+        UserDefaults.standard.set(300, forKey: "NSInitialToolTipDelay")
         store.start()
         AppUpdateCenter.shared.check()
         if prefs.phoneSync { _ = PhoneSyncService.shared.start() }
@@ -406,11 +407,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let before = prefs.collapse
         let after = Collapse.reduce(before, event)
         // Within 8pt of a screen edge, auto-collapse tucks into that edge. Otherwise it folds to one line in place.
-        if before.mode == .auto, before.expanded, !after.expanded, let edge = autoDockEdge() {
+        if (before.mode == .auto || before.mode == .doubleClick), before.expanded, !after.expanded, let edge = autoDockEdge() {
             rememberExpandedFrame()
             var stay = before
             stay.armed = false
             stay.held = false
+            stay.hoverPeek = false
             stay.expanded = true
             prefs.collapse = stay
             armedTask?.cancel()
@@ -673,15 +675,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         reason: "dock-open")
             settleOpenDock()
         } else {
-            panel.dockEdge = nil
+            panel.dockEdge = edge
             panel.dockSize = nil
             panel.minSize = NSSize(width: 8, height: 8)
             panel.maxSize = NSSize(width: 10000, height: 10000)
-            let target = EdgeDock.strip(home, edge: edge, screen: screen)
+            let display = displayScreen(for: panel)
+            let target = EdgeDock.strip(home, edge: edge, screen: display)
             panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
                         reason: "dock-close", animate: animate)
         }
         panel.invalidateShadow()
+    }
+
+    /// Display frame, so a tucked strip sits on the screen edge rather than the Dock inset.
+    private func displayScreen(for panel: HUDPanel) -> SnapRect {
+        let frame = panel.frame
+        let probe = NSPoint(x: frame.minX + 1, y: frame.midY)
+        let host = NSScreen.screens.first { $0.frame.contains(probe) } ?? panel.screen ?? NSScreen.main
+        let full = host?.frame ?? frame
+        return SnapRect(x: full.minX, y: full.minY, width: full.width, height: full.height)
     }
 
     /// The screen under the strip, not the screen a too-wide frame mostly hangs over.
@@ -782,7 +794,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Auto-collapse watches the pointer against the window, including while another app is key.
     private func updateHoverPoll() {
-        let want = prefs.collapse.mode == .auto
+        let want = prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick
         if want, hoverPoll == nil {
             hoverPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
                 Task { @MainActor in self?.pollHover() }
@@ -795,8 +807,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func pollHover() {
-        guard prefs.collapse.mode == .auto, let panel else { return }
+        guard prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick, let panel else { return }
         let inside = panel.frame.contains(NSEvent.mouseLocation) && !panel.ignoresMouseEvents
+        if prefs.collapse.mode == .doubleClick {
+            if inside && !prefs.collapse.expanded {
+                sendCollapse(.pointerEntered)
+            } else if !inside && prefs.collapse.hoverPeek {
+                sendCollapse(.pointerExited)
+            }
+            return
+        }
         // A click can set the hold after the pointer was already recorded as outside.
         // Send the leave anyway, or the panel stays open for the rest of the session.
         if !inside && prefs.collapse.held && prefs.collapse.expanded {
@@ -964,8 +984,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             for s in rows {
                 let label: String
                 switch s.state {
-                case .unavailable(let why): label = "\(s.info.name) — \(why)"
-                case .error(let why): label = "\(s.info.name) — \(why)"
+                case .unavailable(let why): label = "\(s.info.name) — \(T.surface(why))"
+                case .error(let why): label = "\(s.info.name) — \(T.surface(why))"
                 default: label = s.info.name
                 }
                 let stale = store.accounts[s.id]?.staleText.map { " — \($0.lowercased())" } ?? ""
@@ -1001,8 +1021,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let h = NSMenuItem(title: title, action: nil, keyEquivalent: ""); h.isEnabled = false
             more.addItem(h)
             for spec in specs {
-                let how = reg.detected[spec.id] ?? reg.installed[spec.id]
+                let rawHow = reg.detected[spec.id] ?? reg.installed[spec.id]
                     ?? (spec.sources.contains(.apiKey) ? APIKeys.howTo(spec) : T.t("menu.notInstalled"))
+                let how = T.surface(rawHow)
                 let fam = ProviderFamilies.family(of: spec.id).map { "\($0.name) › " } ?? ""
                 let i = item("\(fam)\(spec.name) — \(how)", #selector(toggleCatalogProvider(_:)))
                 i.representedObject = spec.id
@@ -1124,8 +1145,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         activity.addItem(submenu(T.t("menu.notifications"), notes))
 
         let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
-        if !stale.isEmpty {
-            activity.addItem(item(T.t("menu.billingStale", stale.map(\.info.name).joined(separator: ", ")), #selector(openBillingScreens)))
+        let forcedBilling = ProcessInfo.processInfo.environment["PHOSPHOR_FORCE_BILLING"] == "1"
+        logBillingRefresh(stale.map(\.info.name), forced: forcedBilling)
+        if !stale.isEmpty || forcedBilling {
+            let names = stale.isEmpty ? "Claude" : stale.map(\.info.name).joined(separator: ", ")
+            activity.addItem(item(T.t("menu.billingStale", names), #selector(openBillingScreens)))
         }
         activity.addItem(item(T.t("menu.calendarExport", "\(store.exportedEvents)"), #selector(openExport)))
         menu.addItem(submenu(T.t("menu.activity"), activity))
@@ -1153,15 +1177,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let accounts = NSMenu()
         let current = item(T.t("menu.githubCurrent"), #selector(pickGitHubAccount(_:)))
         current.representedObject = ""
-        current.state = prefs.devAccount.isEmpty ? .on : .off
+        current.state = GHAuthAccounts.mark(saved: prefs.devAccount, login: "", isCurrentRow: true) ? .on : .off
         accounts.addItem(current)
         let listed = GHAuthAccounts.listed(saved: prefs.devAccount, known: store.dev.knownAccounts, current: store.dev.counts?.login)
         for login in listed {
             let i = item("@\(login)", #selector(pickGitHubAccount(_:)))
             i.representedObject = login
-            let saved = prefs.devAccount.caseInsensitiveCompare(login) == .orderedSame
-            let isCurrent = (store.dev.counts?.login ?? "").caseInsensitiveCompare(login) == .orderedSame
-            i.state = (saved || (prefs.devAccount.isEmpty && isCurrent)) ? .on : .off
+            i.state = GHAuthAccounts.mark(saved: prefs.devAccount, login: login, isCurrentRow: false) ? .on : .off
             accounts.addItem(i)
         }
         accounts.addItem(.separator())
@@ -1193,7 +1215,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if let value = sender.representedObject as? String { prefs.rankBasis = value }
     }
     @objc private func connectProvider(_ sender: NSMenuItem) {
-        if let id = sender.representedObject as? String { store.connect(id) }
+        guard let id = sender.representedObject as? String else { return }
+        afterMenu { [weak self] in self?.store.connect(id) }
     }
     @objc private func pickTheme(_ s: NSMenuItem) {
         if let id = s.representedObject as? String { prefs.theme = id }
@@ -1239,25 +1262,64 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSSound.beep()
         }
     }
+    /// Dialogs opened from a popped-up menu must wait until menu tracking ends.
+    private func afterMenu(_ work: @escaping () -> Void) {
+        NSApp.activate(ignoringOtherApps: true)
+        DispatchQueue.main.async(execute: work)
+    }
+
     @objc private func openConfig() {
+        afterMenu { [weak self] in self?.presentCustomProviders() }
+    }
+
+    private func presentCustomProviders() {
+        let url = Paths.customProviders
         let fm = FileManager.default
-        try? fm.createDirectory(at: Paths.config.appendingPathComponent("icons"), withIntermediateDirectories: true)
-        if !fm.fileExists(atPath: Paths.customProviders.path) {
-            let sample = """
-            [
-              {
-                "id": "perplexity",
-                "name": "Perplexity",
-                "color": "#20B8CD",
-                "command": "echo '{\\"plan\\":\\"Pro\\",\\"windows\\":[{\\"label\\":\\"1D\\",\\"used\\":12,\\"windowSeconds\\":86400}]}'"
-              }
-            ]
-            """
-            try? sample.write(to: Paths.customProviders, atomically: true, encoding: .utf8)
+        if fm.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+            return
         }
-        NSWorkspace.shared.activateFileViewerSelecting([Paths.customProviders])
+        let alert = NSAlert()
+        alert.messageText = T.t("menu.addCustom")
+        alert.informativeText = T.t("menu.customProvidersHelp")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let sample = """
+        [
+          {
+            "id": "example",
+            "name": "Example",
+            "color": "#20B8CD",
+            "command": "echo '{\\"plan\\":\\"Pro\\",\\"windows\\":[{\\"label\\":\\"1D\\",\\"used\\":12,\\"windowSeconds\\":86400}]}'"
+          }
+        ]
+        """
+        try? sample.write(to: url, atomically: true, encoding: .utf8)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     @objc private func openBillingScreens() {
+        afterMenu { [weak self] in self?.presentBillingScreens() }
+    }
+
+    /// `~/Library/Application Support/Phosphor/billing.log` records whether the refresh item was shown.
+    /// Launch with PHOSPHOR_FORCE_BILLING=1 to show the item when nothing is stale. It opens Claude's billing page.
+    private func logBillingRefresh(_ names: [String], forced: Bool) {
+        let line = "billing-refresh: \(names.isEmpty ? "none" : names.joined(separator: ", ")) forced=\(forced)\n"
+        let url = Paths.support.appendingPathComponent("billing.log")
+        try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
+        if FileManager.default.fileExists(atPath: url.path), let handle = try? FileHandle(forWritingTo: url) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
+        }
+        NSLog("%@", line.trimmingCharacters(in: .newlines))
+    }
+
+    private func presentBillingScreens() {
         let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
         var opened = false
         for snap in stale {
@@ -1267,6 +1329,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 opened = true
             }
         }
+        if !opened, ProcessInfo.processInfo.environment["PHOSPHOR_FORCE_BILLING"] == "1",
+           let raw = ProviderCatalog.spec("claude")?.billingURL, let url = URL(string: raw) {
+            NSWorkspace.shared.open(url)
+            opened = true
+        }
         if !opened { NSSound.beep() }
     }
     @objc private func openLogs() {
@@ -1275,9 +1342,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.open(dir)
     }
     @objc private func openThemes() {
-        let dir = ThemeRegistry.userDir
-        if !FileManager.default.fileExists(atPath: dir.path) { try? ThemeRegistry.export(to: dir.appendingPathComponent("built-in")) }
-        NSWorkspace.shared.open(dir)
+        afterMenu {
+            let dir = ThemeRegistry.userDir
+            if !FileManager.default.fileExists(atPath: dir.path) { try? ThemeRegistry.export(to: dir.appendingPathComponent("built-in")) }
+            NSWorkspace.shared.open(dir)
+        }
     }
     @objc private func toggleCatalogProvider(_ s: NSMenuItem) {
         guard let id = s.representedObject as? String else { return }
@@ -1301,6 +1370,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         store.dev.useAccount((sender.representedObject as? String) ?? "")
     }
     @objc private func editGitHubAccount() {
+        afterMenu { [weak self] in self?.presentGitHubAccount() }
+    }
+
+    private func presentGitHubAccount() {
         let alert = NSAlert()
         alert.messageText = T.t("menu.githubAccountTitle")
         alert.informativeText = T.t("menu.githubAccountHelp")
@@ -1314,6 +1387,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         store.dev.useAccount(field.stringValue)
     }
     @objc private func pickRepoRoots() {
+        afterMenu { [weak self] in self?.presentRepoRoots() }
+    }
+
+    private func presentRepoRoots() {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
@@ -1332,10 +1409,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleRumors() { prefs.includeRumors.toggle() }
     @objc private func editServiceKey(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
-        store.connect(id)
+        afterMenu { [weak self] in self?.store.connect(id) }
     }
 
     @objc private func editResetFeedURL() {
+        afterMenu { [weak self] in self?.presentResetFeed() }
+    }
+
+    private func presentResetFeed() {
         let alert = NSAlert()
         alert.messageText = T.t("menu.resetFeedTitle")
         alert.informativeText = T.t("menu.resetFeedHelp")
@@ -1354,7 +1435,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         prefs.iconColorMode = mode
         updateStatusIcon(store.snapshots)
     }
-    @objc private func showPhoneSync() { PhoneSyncPanel.shared.show(store: store) }
+    @objc private func showPhoneSync() { afterMenu { [weak self] in guard let self else { return }; PhoneSyncPanel.shared.show(store: self.store) } }
     @objc private func toggleChart() { prefs.showChart.toggle(); if prefs.showChart { store.logs.refreshIfDue() } }
     @objc private func toggleAlert(_ s: NSMenuItem) {
         guard let key = s.representedObject as? String else { return }
@@ -1375,10 +1456,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
     @objc private func openAlerts() {
+        afterMenu { [weak self] in self?.presentAlerts() }
+    }
+
+    private func presentAlerts() {
         if !FileManager.default.fileExists(atPath: UsageStore.alertSettingsFile.path) { store.alertSettings = store.alertSettings }
         reveal(UsageStore.alertSettingsFile, sample: "{}")
     }
     @objc private func openAccounts() {
+        afterMenu { [weak self] in self?.presentAccounts() }
+    }
+
+    private func presentAccounts() {
         // The example sits next to an empty list, so no made-up account ever shows as a row.
         let example = Paths.config.appendingPathComponent("accounts.example.json")
         if !FileManager.default.fileExists(atPath: example.path) {
@@ -1394,7 +1483,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         reveal(Paths.config.appendingPathComponent(ProfilesConfig.fileName), sample: "{ \"profiles\": [] }\n")
     }
     @objc private func openExport() {
-        NSWorkspace.shared.activateFileViewerSelecting([Paths.config.appendingPathComponent(EventsExport.fileName)])
+        afterMenu {
+            NSWorkspace.shared.activateFileViewerSelecting([Paths.config.appendingPathComponent(EventsExport.fileName)])
+        }
     }
     @objc private func quit() { NSApp.terminate(nil) }
 }

@@ -99,6 +99,20 @@ import Testing
         #expect(state.expanded)
     }
 
+    @Test func doubleClickHoverOpensAndLeaveFolds() {
+        var state = Collapse.reduce(.fresh, .doubleClick)
+        #expect(!state.expanded)
+        state = Collapse.reduce(state, .pointerEntered)
+        #expect(state.expanded)
+        #expect(state.hoverPeek)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(!state.expanded)
+        #expect(!state.hoverPeek)
+        state = Collapse.reduce(state, .doubleClick)
+        #expect(state.expanded)
+        #expect(Collapse.reduce(state, .pointerExited) == state)
+    }
+
     @Test func autoHoverOpensAndFoldsAfterTheDelay() {
         var state = Collapse.reduce(.fresh, .choose(.auto))
         #expect(!state.expanded)

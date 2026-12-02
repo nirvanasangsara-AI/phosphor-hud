@@ -114,7 +114,9 @@ final class HUDPanel: NSPanel {
     /// that contains the visible sliver, and the call is appended to dock.log.
     override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
         let host = screenForSliver(frameRect) ?? screen ?? NSScreen.main
-        guard let vis = host?.visibleFrame else {
+        let thin = frameRect.width <= EdgeDock.thickness + 2 || frameRect.height <= EdgeDock.thickness + 2
+        let bounds = thin ? host?.frame : host?.visibleFrame
+        guard let vis = bounds else {
             _ = DockLog.write("Phosphor dock \(frameReason ?? "setFrame"): no screen for \(Self.rectText(frameRect))",
                               directory: Paths.support)
             return frameRect

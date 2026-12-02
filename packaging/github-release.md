@@ -1,3 +1,19 @@
+Phosphor 0.4.18
+
+Test build. Connect no longer installs software. A confirmation dialog, with Cancel as the default, states the exact command or page before Terminal or a browser opens. If the CLI is missing, the dialog shows the official install command and page and does not run them.
+
+Localization rule: product names (Claude, Codex, VRAM, OpenCode) and environment-variable names (`$DEVIN_API_KEY`) stay as written. Every surrounding word follows the selected language. Korean examples: `환경 변수 $DEVIN_API_KEY 설정`, `5시간` / `7일` / `추가`, `토큰`, `사용량`, `실행 파일 opencode`, `앱 Android Studio.app`.
+
+Double-click collapse opens when the pointer is over a folded panel and folds again when the pointer leaves. A panel within 8 points of a display edge tucks onto that edge. The strip uses the display frame, not the Dock inset.
+
+`~/.config/phosphor/providers.json` is created only when Save is chosen in Add custom service.
+
+Tooltips use a 0.3 second delay.
+
+Billing refresh: each menu open appends a line to `~/Library/Application Support/Phosphor/billing.log` (`billing-refresh: none` or the service names). Launch with `PHOSPHOR_FORCE_BILLING=1` to show the item when nothing is stale. Choosing it opens Claude's billing page.
+
+The public latest release stays 0.4.10.
+
 Phosphor 0.4.17
 
 Test build. Korean mode uses Korean for the HUD lines that were still English, including the chart, the monthly total, and the GitHub strip. Countdown text stays on one line. Notification toggles are written to alerts.json and read back. A saved GitHub login stays in the account menu. Right-click the HUD background, or press Command-Shift-M, to open the full menu when the menu-bar icon is in the overflow. The public latest release stays 0.4.10.

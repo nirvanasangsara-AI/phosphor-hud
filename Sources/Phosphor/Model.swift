@@ -264,7 +264,8 @@ enum Fmt {
             return String(format: "$%.2f", v)
         }
         let n = compact(v)
-        return bare || u.isEmpty ? n : "\(n) \(u)"
+        let unitName = T.surface(u)
+        return bare || u.isEmpty ? n : "\(n) \(unitName)"
     }
 
     static func compact(_ v: Double) -> String {
