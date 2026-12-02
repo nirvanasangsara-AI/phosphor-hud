@@ -243,7 +243,7 @@ enum DialogAudit {
 
     /// The activation policy change is applied on a later turn. Keep asking until Phosphor is front.
     private static func becomeActive() {
-        let deadline = Date().addingTimeInterval(0.6)
+        let deadline = Date().addingTimeInterval(1.5)
         while Date() < deadline {
             Connect.activateFront()
             if NSApp.isActive,
@@ -518,13 +518,23 @@ enum DialogAudit {
                 note.text = "Cancel button has no screen frame panel=\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) vis=\(modal.isVisible)"
                 return
             }
-            for point in spots {
-                clickCG(point)
-                let until = Date().addingTimeInterval(0.25)
-                while NSApp.modalWindow != nil && Date() < until {
-                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            let buttons = NSApp.windows.flatMap { cancelButtons(in: $0) }
+            for button in buttons where !button.isHidden {
+                if let host = button.window {
+                    let screen = host.convertToScreen(button.convert(button.bounds, to: nil))
+                    if screen.width > 4, screen.height > 4 {
+                        clickCG(appKitToCG(NSPoint(x: screen.midX, y: screen.midY)))
+                    }
                 }
                 if NSApp.modalWindow == nil { break }
+                button.performClick(nil)
+                if NSApp.modalWindow == nil { break }
+            }
+            if NSApp.modalWindow != nil {
+                for point in spots {
+                    clickCG(point)
+                    if NSApp.modalWindow == nil { break }
+                }
             }
         }
         let response = Connect.run(panel)
@@ -618,7 +628,10 @@ enum DialogAudit {
         var found: [NSButton] = []
         func walk(_ view: NSView?) {
             guard let view else { return }
-            if let button = view as? NSButton, Connect.isCancelTitle(button.title) { found.append(button) }
+            if let button = view as? NSButton,
+               Connect.isCancelTitle(button.title) || button.keyEquivalent == "\u{1b}" {
+                found.append(button)
+            }
             view.subviews.forEach(walk)
         }
         walk(window.contentView)
