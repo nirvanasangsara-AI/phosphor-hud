@@ -93,7 +93,7 @@ struct Reorderable: ViewModifier {
                         model.grips[key] = nil
                         model.scopes[key] = nil
                     }
-                    .help("Drag to reorder")
+                    .help(T.t("row.drag"))
             }
             .onAppear { model.scopes[key] = scope }
             .offset(y: active ? model.offset : 0)
@@ -160,17 +160,16 @@ struct FamilyGroupView: View {
                     .frame(width: 12, height: 14).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(collapsed ? "Expand Google AI" : "Collapse Google AI")
+            .help(collapsed ? T.t("group.expand", family.name) : T.t("group.collapse", family.name))
             Text(theme.name(family.name)).font(theme.font(compact ? 11 : 13, .bold)).foregroundStyle(theme.fg)
             if let plan = account?.plan {
                 Text(theme.name(plan)).font(theme.font(10)).foregroundStyle(theme.dim).lineLimit(1)
             }
             Spacer(minLength: 4)
             if let a = account, let p = a.monthlyPrice {
-                Text(Fmt.money(p, a.currency) + theme.name("/mo")).font(theme.font(10, .semibold)).monospacedDigit()
+                Text(Fmt.money(p, a.currency) + theme.name(T.t("hud.perMonth"))).font(theme.font(10, .semibold)).monospacedDigit()
                     .foregroundStyle(theme.fg)
-                    .help("One Google AI subscription for every surface below; counted once in the monthly total. "
-                          + "Each surface still has its own separate meter at Google.")
+                    .help(T.t("group.googleHelp", family.name))
             }
         }
     }

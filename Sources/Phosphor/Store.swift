@@ -414,7 +414,7 @@ final class UsageStore: ObservableObject {
                                       price: price, credits: credits, source: a.screenSource ?? a.source,
                                       checkedAt: a.screenCheckedAt ?? accountsAt)
         }
-        let export = EventsExport.build(inputs)
+        let export = EventsExport.build(inputs, language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
         guard let data = try? export.encoded() else { return }
         try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
         try? data.write(to: Paths.config.appendingPathComponent(EventsExport.fileName), options: .atomic)
@@ -606,7 +606,8 @@ final class UsageStore: ObservableObject {
                            price: a.monthlyPrice.map { Fmt.money($0, a.currency) },
                            credits: a.credits.compactMap { c in c.expires.map { .init(title: c.title, amount: c.amount.isEmpty ? nil : c.amount, expires: $0) } })
         }
-        let fired = AlertEngine.evaluate(quotas: quotas, bills: bills, settings: alertSettings, memory: &alertMemory)
+        let fired = AlertEngine.evaluate(quotas: quotas, bills: bills, settings: alertSettings, memory: &alertMemory,
+                                         language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
         for a in fired { notify(title: a.title, body: a.body) }
         try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
         try? JSONEncoder().encode(alertMemory).write(to: Self.alertMemoryFile, options: .atomic)

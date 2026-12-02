@@ -94,12 +94,12 @@ struct RootView: View {
         let waiting = id == "claude" ? store.claudeWaiting : nil
         guard ["claude", "codex"].contains(id), let w = store.logs.snapshot.week[id], w.tokens > 0 else { return waiting }
         if !store.logs.pricesReady && w.cost == 0 {
-            let line = "Logs 7D: \(Fmt.compact(Double(w.tokens))) tokens · \(T.t("logs.priceMissing"))"
+            let line = T.t("logs.weekMissing", Fmt.compact(Double(w.tokens)), T.t("logs.priceMissing"))
             return waiting.map { "\($0).\n\(line)" } ?? line
         }
-        let cost = w.cost > 0 ? " · ≈\(Fmt.amount(w.cost, "usd")) API-equivalent" : ""
-        let unpriced = store.logs.pricesReady && w.unpricedTokens > 0 ? " (\(Fmt.compact(Double(w.unpricedTokens))) unpriced)" : ""
-        let line = "Logs 7D: \(Fmt.compact(Double(w.tokens))) tokens\(cost)\(unpriced)"
+        let cost = w.cost > 0 ? T.t("logs.apiBit", Fmt.amount(w.cost, "usd")) : ""
+        let unpriced = store.logs.pricesReady && w.unpricedTokens > 0 ? T.t("logs.unpricedBit", Fmt.compact(Double(w.unpricedTokens))) : ""
+        let line = T.t("logs.weekLine", Fmt.compact(Double(w.tokens)), cost, unpriced)
         return waiting.map { "\($0).\n\(line)" } ?? line
     }
 
@@ -532,7 +532,7 @@ struct ProviderRow: View {
                     // Only for sign-in problems: not for rate limits or server errors.
                     if let connect, note != nil || snap.needsSignIn {
                         Button(action: connect) {
-                            Text(theme.name(note != nil && Connect.pending.contains(snap.id) ? "Show" : "Connect")).font(theme.font(10, .semibold))
+                            Text(theme.name(note != nil && Connect.pending.contains(snap.id) ? T.t("hud.show") : T.t("hud.connect"))).font(theme.font(10, .semibold))
                                 .padding(.horizontal, 8).padding(.vertical, 2)
                                 .background(Capsule().fill(theme.tint(snap.info).opacity(0.22)))
                                 .foregroundStyle(theme.tint(snap.info))
@@ -1091,26 +1091,26 @@ struct AccountCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
             Text(name).font(.system(size: 13, weight: .semibold))
-                .background(HoverTipAnchor(text: pinned ? "Click again to close. Click outside the card to close it too." : "Click the card to keep it open."))
+                .background(HoverTipAnchor(text: pinned ? T.t("card.pinClose") : T.t("card.pinOpen")))
             if let stale = account.staleText {
-                Text("⚠︎ \(stale). Re-read the billing screen to update billing-screens.json.")
+                Text("⚠︎ " + T.t("card.stale", stale))
                     .font(.system(size: 11, weight: .medium)).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let health {
-                Text("● \(health.level.label): \(health.summary)")
+                Text("● \(T.t("health.\(health.level)")): \(health.summary)")
                     .font(.system(size: 11)).foregroundStyle(health.level >= .partialOutage ? .red : .yellow)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            field("Plan", account.plan.map { $0 + mark("plan") }, account.planNote)
-            field("Monthly price", account.monthlyPrice.map { p in
-                (p == 0 ? "Free" : Fmt.money(p, account.currency) + " / month") + mark("price")
+            field(T.t("card.plan"), account.plan.map { $0 + mark("plan") }, account.planNote)
+            field(T.t("card.monthlyPrice"), account.monthlyPrice.map { p in
+                (p == 0 ? T.t("card.free") : T.t("card.perMonth", Fmt.money(p, account.currency))) + mark("price")
             }, account.priceNote)
-            field("Next bill", account.nextBill.map { Fmt.shortDate($0) + mark("bill") }, account.billNote)
+            field(T.t("card.nextBill"), account.nextBill.map { Fmt.shortDate($0) + mark("bill") }, account.billNote)
             VStack(alignment: .leading, spacing: 2) {
-                Text("Reset & refill credits").font(.system(size: 10)).foregroundStyle(.secondary)
+                Text(T.t("card.credits")).font(.system(size: 10)).foregroundStyle(.secondary)
                 ForEach(account.credits, id: \.self) { c in
-                    Text("\(T.credit(c.title)) \(c.amount)" + (c.expires.map { " · expires \(Fmt.shortDate($0))" } ?? ""))
+                    Text("\(T.credit(c.title)) · \(c.amount)" + (c.expires.map { " · " + T.t("card.expires", Fmt.shortDate($0)) } ?? ""))
                         .font(.system(size: 12))
                         .background(HoverTipAnchor(text: pinned ? creditDetail(c) : ""))
                 }
@@ -1119,18 +1119,18 @@ struct AccountCard: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if account.credits.isEmpty && account.creditsNote == nil {
-                    Text("None").font(.system(size: 12))
+                    Text(T.t("card.none")).font(.system(size: 12))
                 }
             }
             if let logged {
                 Text(logged).font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                    .background(HoverTipAnchor(text: pinned ? "Counted from local session logs on this Mac. This is not a balance the provider reported." : ""))
+                    .background(HoverTipAnchor(text: pinned ? T.t("card.localLogs") : ""))
             }
             Divider()
-            Text("Read from: \(account.source)").font(.system(size: 10)).foregroundStyle(.secondary)
+            Text(T.t("card.readFrom", account.source)).font(.system(size: 10)).foregroundStyle(.secondary)
             if let checked = account.screenCheckedAt {
-                Text("* from \(account.screenSource ?? "the service's settings screen") · last checked \(Fmt.shortDate(checked))")
+                Text(T.t("card.screen", account.screenSource ?? T.t("card.screenDefault"), Fmt.shortDate(checked)))
                     .font(.system(size: 10)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -1141,22 +1141,22 @@ struct AccountCard: View {
     private func mark(_ f: String) -> String { account.fromScreen.contains(f) ? " *" : "" }
 
     private func creditDetail(_ c: CreditInfo) -> String {
-        var text = "\(T.credit(c.title)): \(c.amount). From \(account.source)."
-        if let expires = c.expires { text += " Expires \(Fmt.shortDate(expires))." }
+        var text = T.t("card.creditFrom", T.credit(c.title), c.amount, account.source)
+        if let expires = c.expires { text += T.t("card.creditExpires", Fmt.shortDate(expires)) }
         return text
     }
 
     @ViewBuilder
     private func field(_ label: String, _ value: String?, _ note: String?) -> some View {
         let detail = note ?? (value == nil
-            ? "\(label) was not in the reading from \(account.source)."
-            : "\(label) from \(account.source).")
+            ? T.t("card.missing", label, account.source)
+            : T.t("card.from", label, account.source))
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.system(size: 10)).foregroundStyle(.secondary)
             if let value {
                 Text(value).font(.system(size: 12, weight: .medium))
             } else {
-                Text("Couldn't read: \(note ?? "not reported")").font(.system(size: 11)).foregroundStyle(.secondary)
+                Text(T.t("card.couldnt", note ?? T.t("card.notReported"))).font(.system(size: 11)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

@@ -32,7 +32,9 @@ struct AccountInfo {
     var screenCheckedAt: Date?
     /// Why the billing-screen reading can't be trusted any more (next bill passed, > 30 days old).
     var staleReasons: [Staleness.Reason] = []
-    var staleText: String? { Staleness.summary(staleReasons) }
+    var staleText: String? {
+        Staleness.summary(staleReasons, language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
+    }
 
     init(source: String) { self.source = source }
 }

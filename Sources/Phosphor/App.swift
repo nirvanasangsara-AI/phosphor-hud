@@ -242,12 +242,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func askAboutLogos() {
         let a = NSAlert()
-        a.messageText = "Use official logos?"
-        a.informativeText = "Phosphor doesn't ship other companies' logos. It can download each service's icon from "
-            + "its own website (claude.com, chatgpt.com, gemini.google.com, …) into ~/.config/phosphor/icons.\n\n"
-            + "You can remove them any time from Providers → Remove Downloaded Logos."
-        a.addButton(withTitle: "Download Logos")
-        a.addButton(withTitle: "Keep Monograms")
+        a.messageText = T.t("menu.logoTitle")
+        a.informativeText = T.t("menu.logoBody")
+        a.addButton(withTitle: T.t("menu.downloadLogos"))
+        a.addButton(withTitle: T.t("menu.logoKeep"))
         NSApp.activate(ignoringOtherApps: true)
         let yes = a.runModal() == .alertFirstButtonReturn
         UserDefaults.standard.set(true, forKey: "logoPromptAnswered")
@@ -971,7 +969,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 default: label = s.info.name
                 }
                 let stale = store.accounts[s.id]?.staleText.map { " — \($0.lowercased())" } ?? ""
-                let down = store.status.health[s.id].map { " — \($0.level.label.lowercased())" } ?? ""
+                let down = store.status.health[s.id].map { " — " + T.t("health.\($0.level)") } ?? ""
                 let i = item(label + stale + down, #selector(toggleProvider(_:)))
                 i.indentationLevel = family == nil ? 0 : 1
                 i.representedObject = s.id

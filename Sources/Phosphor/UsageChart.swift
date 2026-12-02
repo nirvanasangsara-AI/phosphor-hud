@@ -359,14 +359,8 @@ struct UsageChartView: View {
     }
 
     private var helpText: String {
-        let whereFrom = logs.allMacs
-            ? "Combined from each Mac that has published a ledger. "
-            : "This Mac only. "
-        return whereFrom
-            + "Tokens counted from Claude Code / Codex / Gemini CLI / Cline / Roo Code logs, priced at "
-            + "API list rates (LiteLLM's public price table). Subscriptions don't bill this way: it shows what the same "
-            + "use would cost on the API. Models without a list price are counted but not priced. "
-            + "A tiny today bar is drawn taller so it stays visible; the Today number is the real amount."
+        let whereFrom = logs.allMacs ? T.t("hud.chartWhereAll") : T.t("hud.chartWhereOne")
+        return whereFrom + T.t("hud.chartTip")
     }
 
     private func color(for bar: ChartBar) -> Color {

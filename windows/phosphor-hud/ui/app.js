@@ -76,8 +76,8 @@ function reduceCollapse(state, event) {
 
 const STRINGS = {
   english: {
-    pin: "Pin", pinned: "Pinned", fold: "Fold", doubleClick: "Double-click", auto: "Auto-collapse",
-    pinHelp: "Keep the panel open. Click again to restore the previous fold mode.",
+    pin: "Pin", pinned: "Pinned", fold: "Collapse", doubleClick: "Double-click", auto: "Automatic",
+    pinHelp: "Keep the panel open. Click again to restore the previous collapse mode.",
     refresh: "Refresh", keys: "Keys", hide: "Hide", services: "Services to show",
     todayUnknown: "Today unavailable", balanceUnknown: "Balance unavailable",
     rankBasis: "Rank basis", world: "Worldwide", korea: "Korea", rankLoading: "Checking rank…",
@@ -88,9 +88,14 @@ const STRINGS = {
     keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
     keyNeeded: "API key needed", showUnavailable: "Show unavailable", connect: "Connect",
+    logsLine: "Logs {0}D: {1} tokens", apiBit: " · ≈${0} API-equivalent",
+    roiLine: "ROI {0}x over {1} days", plansLine: "Plans ${0} / month",
+    mergedLine: "{0} · merged {1}/{2}/{3} · {4}",
+    ghBlank: "GitHub CLI is not logged in, so PR counts stay blank.",
+    demo: "Demo data", githubPRs: "GitHub PRs", phone: "Phone sync",
   },
   korean: {
-    pin: "고정", pinned: "고정됨", fold: "접기 방식", doubleClick: "더블클릭", auto: "자동 접기",
+    pin: "고정", pinned: "고정됨", fold: "접기", doubleClick: "더블클릭", auto: "자동",
     pinHelp: "항상 펼칩니다. 다시 누르면 이전 접기 방식으로 돌아갑니다.",
     refresh: "새로고침", keys: "키", hide: "숨기기", services: "표시할 서비스",
     todayUnknown: "오늘 확인 불가", balanceUnknown: "잔액 확인 불가",
@@ -101,11 +106,21 @@ const STRINGS = {
     personalTop: "개인 상위", updateReady: "사용 가능", update: "업데이트", updateUnknown: "업데이트 확인 불가",
     keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
-    keyNeeded: "API 키 필요", showUnavailable: "연결되지 않은 서비스 표시", connect: "연결",
+    keyNeeded: "API 키 필요", showUnavailable: "연결 없는 서비스 표시", connect: "연결",
+    logsLine: "{0}일 로그: 토큰 {1}", apiBit: " · ≈${0} API 환산",
+    roiLine: "ROI {0}배 · {1}일", plansLine: "요금제 월 ${0}",
+    mergedLine: "{0} · 머지 {1}/{2}/{3} · {4}",
+    ghBlank: "GitHub CLI에 로그인되어 있지 않아 PR 수가 비어 있습니다.",
+    demo: "데모 데이터", githubPRs: "GitHub PR", phone: "폰 동기화",
   },
 };
 let uiLang = "english";
 function t(key) { return (STRINGS[uiLang] || STRINGS.english)[key] || STRINGS.english[key] || key; }
+function tf(key, ...args) {
+  let s = t(key);
+  args.forEach((a, i) => { s = s.split(`{${i}}`).join(String(a)); });
+  return s;
+}
 function applyChrome() {
   const pin = document.getElementById("pin");
   if (pin) {
@@ -251,13 +266,13 @@ function render(model) {
   }
 
   const f = model.footer || {};
-  const money = f.apiValue ? ` · ≈$${Number(f.apiValue).toFixed(2)} API-equivalent` : "";
-  const roi = f.roi ? `<div><strong>ROI ${Number(f.roi).toFixed(1)}x</strong> over ${f.days} days</div>` : "";
-  const monthly = f.monthlyUsd != null ? `<div>Plans $${Number(f.monthlyUsd).toFixed(0)} / month</div>` : "";
+  const money = f.apiValue ? tf("apiBit", Number(f.apiValue).toFixed(2)) : "";
+  const roi = f.roi ? `<div><strong>${escapeHtml(tf("roiLine", Number(f.roi).toFixed(1), f.days))}</strong></div>` : "";
+  const monthly = f.monthlyUsd != null ? `<div>${escapeHtml(tf("plansLine", Number(f.monthlyUsd).toFixed(0)))}</div>` : "";
   const dev = f.dev
-    ? `<div>${escapeHtml(f.dev.login)} · merged ${f.dev.mergedToday}/${f.dev.merged7}/${f.dev.merged30} · ${escapeHtml(f.dev.tierLabel)}</div>`
+    ? `<div>${escapeHtml(tf("mergedLine", f.dev.login, f.dev.mergedToday, f.dev.merged7, f.dev.merged30, f.dev.tierLabel))}</div>`
     : model.showDev
-      ? `<div>GitHub CLI is not logged in, so PR counts stay blank.</div>`
+      ? `<div>${escapeHtml(t("ghBlank"))}</div>`
       : "";
   const chart = chartHtml(model.chart);
   const rank = `<div class="rank-row"><select id="rank-basis" aria-label="${escapeHtml(t("rankBasis"))}"><option value="world">${escapeHtml(t("world"))}</option><option value="korea">${escapeHtml(t("korea"))}</option></select><div id="rank" class="rank">${escapeHtml(t("rankLoading"))}</div></div>`;
@@ -266,15 +281,15 @@ function render(model) {
     ${chart}
     ${rank}
     ${update}
-    <div>Logs ${f.days || 7}D: ${Number(f.tokens || 0).toLocaleString()} tokens${money}</div>
+    <div>${escapeHtml(tf("logsLine", f.days || 7, Number(f.tokens || 0).toLocaleString()))}${escapeHtml(money)}</div>
     ${roi}
     ${monthly}
     ${dev}
     <div>${escapeHtml(f.note || "")}</div>
     <div class="toggles">
-      <label><input id="demo" type="checkbox" ${model.demo ? "checked" : ""}/> Demo data</label>
-      <label><input id="dev" type="checkbox" ${model.showDev ? "checked" : ""}/> GitHub PRs</label>
-      <label><input id="phone-sync" type="checkbox"/> Phone sync</label>
+      <label><input id="demo" type="checkbox" ${model.demo ? "checked" : ""}/> ${escapeHtml(t("demo"))}</label>
+      <label><input id="dev" type="checkbox" ${model.showDev ? "checked" : ""}/> ${escapeHtml(t("githubPRs"))}</label>
+      <label><input id="phone-sync" type="checkbox"/> ${escapeHtml(t("phone"))}</label>
     </div>
   `;
   document.getElementById("demo").addEventListener("change", async (e) => {

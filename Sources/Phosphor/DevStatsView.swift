@@ -255,33 +255,32 @@ struct DevStatsDetail: View {
         let c = e.counts
         VStack(alignment: .leading, spacing: 6) {
             Text(theme.name("GitHub · \(c.login)")).font(theme.font(12, .bold)).foregroundStyle(theme.fg)
-                .background(HoverTipAnchor(text: pinned ? "Click again to close this card, or click outside it." : "Click the card to keep it open."))
-            grid([("", "today", "7D", "30D"),
-                  ("PRs merged", "\(c.mergedToday)", "\(c.merged7)", "\(c.merged30)"),
-                  ("PRs opened", "\(c.openedToday)", "\(c.opened7)", "\(c.opened30)"),
-                  ("Commits (GitHub)", "\(c.commitsToday)", "\(c.commits7)", "\(c.commits30)")])
+                .background(HoverTipAnchor(text: pinned ? T.t("dev.pinClose") : T.t("dev.pinOpen")))
+            grid([( "", T.t("dev.colToday"), T.t("dev.col7"), T.t("dev.col30")),
+                  (T.t("dev.prsMerged"), "\(c.mergedToday)", "\(c.merged7)", "\(c.merged30)"),
+                  (T.t("dev.prsOpened"), "\(c.openedToday)", "\(c.opened7)", "\(c.opened30)"),
+                  (T.t("dev.commitsGH"), "\(c.commitsToday)", "\(c.commits7)", "\(c.commits30)")])
             if let l7 = c.localCommits7, let l30 = c.localCommits30 {
                 let roots = (c.localRoots?.isEmpty == false ? c.localRoots! : ["~/Projects", "~/Developer", "~/code", "~/src", "~/workspace"]).joined(separator: ", ")
                 Text(theme.name(T.t("dev.localRoots", "\(c.localRepos ?? 0)", roots, "\(l7)", "\(l30)")))
                     .font(theme.font(9)).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true)
             }
-            weekly("Merged PRs / week", c.mergedWeeks)
-            weekly("Commits / week", c.commitWeeks)
+            weekly(T.t("dev.mergedWeek"), c.mergedWeeks)
+            weekly(T.t("dev.commitsWeek"), c.commitWeeks)
             Divider()
             Text(theme.name(T.t("dev.efficiency", "\(e.days)"))).font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
-            line(T.t("dev.apiValue"), Fmt.amount(e.apiValue, "usd") + " · \(Fmt.compact(Double(e.tokens))) tokens")
-            line("Subscriptions / month", e.spendText + (e.spendUSD.map { " ≈ " + Fmt.amount($0, "usd") } ?? ""))
-            if let r = e.roi { line("Subscription ROI", String(format: "%.1fx", r) + " (value ÷ \(e.days)/30 of monthly spend)") }
-            if let p = e.costPerPR { line("Cost per merged PR", e.money(p, store: store) + " (monthly spend ÷ 30D PRs)") }
-            if let v = e.valuePerPR { line("API value per PR", Fmt.amount(v, "usd")) }
-            if let t = e.tokensPerPR { line("Tokens per PR", Fmt.compact(t)) }
+            line(T.t("dev.apiValue"), Fmt.amount(e.apiValue, "usd") + " · " + T.t("dev.tokensNote", Fmt.compact(Double(e.tokens))))
+            line(T.t("dev.subsMonth"), e.spendText + (e.spendUSD.map { " ≈ " + Fmt.amount($0, "usd") } ?? ""))
+            if let r = e.roi { line(T.t("dev.subROI"), T.t("dev.roiNote", String(format: "%.1fx", r), "\(e.days)")) }
+            if let p = e.costPerPR { line(T.t("dev.costPR"), T.t("dev.costNote", e.money(p, store: store))) }
+            if let v = e.valuePerPR { line(T.t("dev.apiPerPR"), Fmt.amount(v, "usd")) }
+            if let t = e.tokensPerPR { line(T.t("dev.tokensPR"), Fmt.compact(t)) }
             Divider()
             Text(theme.name(placementLine(e.placement)))
                 .font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
             Text(theme.name(PRBenchmark.source))
                 .font(theme.font(8)).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true)
-            Text(theme.name("Not a live leaderboard. GitHub counts via gh api search (your gh login). "
-                            + "FX: open.er-api.com" + (dev.fxDate.map { " (\($0))" } ?? "") + ". Updated \(Fmt.clock(c.fetchedAt, now: Date()))."))
+            Text(theme.name(T.t("dev.notBoard", dev.fxDate.map { " (\($0))" } ?? "", Fmt.clock(c.fetchedAt, now: Date()))))
                 .font(theme.font(8)).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(12)
@@ -300,20 +299,13 @@ struct DevStatsDetail: View {
 
     private func lineDetail(_ k: String, _ v: String) -> String {
         switch k {
-        case T.t("dev.apiValue"), "API-equivalent value":
-            return "\(v). Tokens from local logs on this Mac, priced with the public list-price table. A subscription does not bill this amount."
-        case "Subscriptions / month":
-            return "\(v). Sum of the monthly prices each connected service reported. A missing price is left out."
-        case "Subscription ROI":
-            return "\(v). API-equivalent value divided by the part of the monthly subscription prices that falls in this window."
-        case "Cost per merged PR":
-            return "\(v). Monthly subscription total divided by merged pull requests in 30 days."
-        case "API value per PR":
-            return "\(v). API-equivalent value divided by merged pull requests in this window."
-        case "Tokens per PR":
-            return "\(v). Local-log tokens divided by merged pull requests in this window."
-        default:
-            return "\(k): \(v)"
+        case T.t("dev.apiValue"): return T.t("dev.detailApi", v)
+        case T.t("dev.subsMonth"): return T.t("dev.detailSubs", v)
+        case T.t("dev.subROI"): return T.t("dev.detailROI", v)
+        case T.t("dev.costPR"): return T.t("dev.detailCost", v)
+        case T.t("dev.apiPerPR"): return T.t("dev.detailValue", v)
+        case T.t("dev.tokensPR"): return T.t("dev.detailTokens", v)
+        default: return "\(k): \(v)"
         }
     }
 
@@ -334,21 +326,17 @@ struct DevStatsDetail: View {
 
     private func gridDetail(_ name: String) -> String {
         switch name {
-        case "PRs merged":
-            return "Pull requests GitHub search says this login merged. Columns are today, 7 days, and 30 days. Private repositories your gh login can see are included."
-        case "PRs opened":
-            return "Pull requests this login opened. The personal rank uses the public 7-day count unless Include private PRs is on."
-        case "Commits (GitHub)":
-            return "Commits GitHub search attributes to this login. Local git commits are counted separately and are not in these numbers."
-        default:
-            return name
+        case T.t("dev.prsMerged"): return T.t("dev.gridMerged")
+        case T.t("dev.prsOpened"): return T.t("dev.gridOpened")
+        case T.t("dev.commitsGH"): return T.t("dev.gridCommits")
+        default: return name
         }
     }
 
     private func weekly(_ title: String, _ weeks: [Int]) -> some View {
         let maxV = max(1, weeks.max() ?? 1)
         return VStack(alignment: .leading, spacing: 2) {
-            Text(theme.name(title + " (oldest → newest)")).font(theme.font(8)).foregroundStyle(theme.dim)
+            Text(theme.name(T.t("dev.weekOrder", title))).font(theme.font(8)).foregroundStyle(theme.dim)
             HStack(alignment: .bottom, spacing: 4) {
                 ForEach(Array(weeks.reversed().enumerated()), id: \.offset) { _, v in
                     VStack(spacing: 1) {
@@ -359,7 +347,7 @@ struct DevStatsDetail: View {
                 }
             }
         }
-        .background(HoverTipAnchor(text: pinned ? "\(title). Four weeks, oldest on the left. Each number is that week's GitHub search count." : ""))
+        .background(HoverTipAnchor(text: pinned ? T.t("dev.weekHelp", title) : ""))
     }
 }
 
@@ -370,15 +358,15 @@ enum Receipt {
     static func text(_ e: Efficiency, store: UsageStore) -> String {
         let c = e.counts
         var t = """
-        PHOSPHOR · \(c.login) · last 30 days
-        PRs merged \(c.merged30) · opened \(c.opened30) · commits \(c.commits30)
-        Velocity \(String(format: "%.1f", c.prsPerWeek)) PRs/wk · \(Int(c.commitsPerWeek.rounded())) commits/wk
-        API-equivalent value (\(e.days)D logs) \(Fmt.amount(e.apiValue, "usd")) · \(Fmt.compact(Double(e.tokens))) tokens
-        Subscriptions \(e.spendText)/mo
+        \(T.t("receipt.header", c.login))
+        \(T.t("receipt.counts", "\(c.merged30)", "\(c.opened30)", "\(c.commits30)"))
+        \(T.t("receipt.velocity", String(format: "%.1f", c.prsPerWeek), "\(Int(c.commitsPerWeek.rounded()))"))
+        \(T.t("receipt.api", "\(e.days)", Fmt.amount(e.apiValue, "usd"), Fmt.compact(Double(e.tokens))))
+        \(T.t("receipt.subs", e.spendText))
         """
-        if let r = e.roi { t += "\nROI \(String(format: "%.1f", r))x" }
-        if let p = e.costPerPR { t += " · \(e.money(p, store: store))/PR" }
-        t += "\n\(e.placement.label) vs LinearB 2026 merge-frequency benchmark"
+        if let r = e.roi { t += "\n" + T.t("receipt.roi", String(format: "%.1f", r)) }
+        if let p = e.costPerPR { t += T.t("receipt.per", e.money(p, store: store)) }
+        t += "\n" + T.t("receipt.bench", placementLine(e.placement))
         return t
     }
 
