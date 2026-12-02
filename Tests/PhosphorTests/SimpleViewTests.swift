@@ -1,0 +1,54 @@
+import AppKit
+import Testing
+@testable import Phosphor
+
+@Suite struct SimpleViewTests {
+    @Test func compactViewStartsOffAndRemembersAChoice() {
+        let name = "phosphor-simple-view-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        #expect(Prefs.restoredSimpleView(defaults) == false)
+        defaults.set(true, forKey: Prefs.simpleViewKey)
+        #expect(Prefs.restoredSimpleView(defaults) == true)
+        defaults.set(false, forKey: Prefs.simpleViewKey)
+        #expect(Prefs.restoredSimpleView(defaults) == false)
+    }
+
+    @Test func shortcutIsCommandShiftJ() {
+        #expect(KeyChord.isSimpleView([.command, .shift], "j"))
+        #expect(KeyChord.isSimpleView([.command, .shift], "J"))
+        #expect(!KeyChord.isSimpleView([.control], " "))
+        #expect(!KeyChord.isSimpleView([.command, .shift], "m"))
+        #expect(!KeyChord.isSimpleView([.command], "j"))
+    }
+
+    @Test func soonestQuotaIsTheLineAndLiveIsIgnored() {
+        let soon = Date(timeIntervalSince1970: 1_700_000_000)
+        let later = soon.addingTimeInterval(86_400)
+        let live = UsageWindow.meter("LIVE", used: 0, unit: "date")
+        let week = UsageWindow(label: "7D", usedPercent: 10, resetsAt: later, windowSeconds: 7 * 86_400)
+        let session = UsageWindow(label: "5H", usedPercent: 40, resetsAt: soon, windowSeconds: 5 * 3_600)
+        let reading = SimpleReading.of(windows: [live, week, session])
+        #expect(reading.text == "60%")
+        #expect(reading.bar == 60)
+        #expect(reading.resetsAt == soon)
+    }
+
+    @Test func aBalanceReplacesThePercent() {
+        let when = Date(timeIntervalSince1970: 1_700_000_000)
+        let credits = UsageWindow.balance("CREDITS", left: 25, total: 100, unit: "credits", resetsAt: when)
+        let reading = SimpleReading.of(windows: [credits])
+        #expect(reading.bar == 25)
+        #expect(reading.text.contains("25"))
+        #expect(reading.resetsAt == when)
+    }
+
+    @Test func aPlanOnlyRowKeepsTheRenewalCountdown() {
+        let when = Date(timeIntervalSince1970: 1_700_000_000)
+        let renew = UsageWindow.meter("RENEW", used: 0, unit: "date", resetsAt: when)
+        let reading = SimpleReading.of(windows: [renew])
+        #expect(reading.text == "—")
+        #expect(reading.bar == nil)
+        #expect(reading.resetsAt == when)
+    }
+}

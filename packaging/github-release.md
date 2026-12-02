@@ -1,3 +1,9 @@
+Phosphor 0.4.22
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Compact view puts each service on one line: its logo, its name, the main remaining percent or balance, a thin bar, and the reset countdown. Hover a line for the full row. Provider groups stay in order, without the group header. The usage chart, the monthly total, and the GitHub strip stay as they are in the full view. Display → Compact view toggles it, and so does Command-Shift-J. The choice is remembered. The full view is the default. The Korean menu title is 간단히 보기.
+
 Phosphor 0.4.21
 
 Test build. Not the public latest. The public latest stays 0.4.15.

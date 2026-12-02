@@ -198,6 +198,40 @@ struct ProviderSnapshot: Identifiable {
     var maxUsed: Double { gauges.map(\.usedPercent).max() ?? 0 }
 }
 
+/// The one number a compact service line shows: remaining quota, or the balance when that is the reading.
+struct SimpleReading: Equatable {
+    var text: String
+    /// Remaining share of a known limit, 0...100. Nil when there is nothing to draw a bar against.
+    var bar: Double?
+    var resetsAt: Date?
+
+    static func of(windows: [UsageWindow]) -> SimpleReading {
+        let real = windows.filter { $0.label != "LIVE" && $0.label != "RENEW" }
+        let pool = real.isEmpty ? windows : real
+        if let gauge = pool.filter(\.gauged).min(by: sooner) {
+            let text: String
+            if case .balance = gauge.measure, let amount = gauge.amountText {
+                text = amount
+            } else {
+                text = "\(Int(gauge.remainingPercent.rounded()))%"
+            }
+            return SimpleReading(text: text, bar: gauge.remainingPercent, resetsAt: gauge.resetsAt)
+        }
+        if let reading = pool.first(where: { $0.amountText != nil }) {
+            return SimpleReading(text: reading.amountText ?? "—", bar: nil, resetsAt: reading.resetsAt)
+        }
+        let renewal = windows.first { $0.label == "RENEW" && $0.resetsAt != nil }
+        return SimpleReading(text: "—", bar: nil, resetsAt: renewal?.resetsAt ?? pool.first?.resetsAt)
+    }
+
+    private static func sooner(_ a: UsageWindow, _ b: UsageWindow) -> Bool {
+        let left = a.resetsAt ?? .distantFuture
+        let right = b.resetsAt ?? .distantFuture
+        if left != right { return left < right }
+        return a.usedPercent > b.usedPercent
+    }
+}
+
 enum ProviderError: LocalizedError {
     case notConfigured(String)
     case expired(String)
@@ -343,6 +377,8 @@ final class Prefs: ObservableObject {
 
     @Published var theme: String { didSet { d.set(theme, forKey: "theme") } }
     @Published var compact: Bool { didSet { d.set(compact, forKey: "compact") } }
+    /// One line per service. Off until the user turns it on, and remembered after that.
+    @Published var simpleView: Bool { didSet { d.set(simpleView, forKey: Self.simpleViewKey) } }
     @Published var opacity: Double { didSet { d.set(opacity, forKey: "opacity") } }
     @Published var clickThrough: Bool { didSet { d.set(clickThrough, forKey: "clickThrough") } }
     @Published var showUnavailable: Bool { didSet { d.set(showUnavailable, forKey: "showUnavailable") } }
@@ -401,6 +437,7 @@ final class Prefs: ObservableObject {
     private init() {
         theme = d.string(forKey: "theme") ?? "clean"
         compact = d.bool(forKey: "compact")
+        simpleView = Self.restoredSimpleView(d)
         opacity = d.object(forKey: "opacity") as? Double ?? 1.0
         clickThrough = d.bool(forKey: "clickThrough")
         showUnavailable = d.bool(forKey: "showUnavailable")
@@ -433,6 +470,13 @@ final class Prefs: ObservableObject {
                                           expanded: d.object(forKey: "collapseExpanded") as? Bool)
         serviceDisplay = (d.dictionary(forKey: "serviceDisplay") as? [String: String]) ?? [:]
         subscriptionNotes = (d.dictionary(forKey: "subscriptionNotes") as? [String: String]) ?? [:]
+    }
+
+    static let simpleViewKey = "simpleView"
+
+    /// Missing key stays off, so the full view is what a new install shows.
+    static func restoredSimpleView(_ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: simpleViewKey) as? Bool ?? false
     }
 
     func subscription(for id: String) -> (plan: String, renewal: String) {

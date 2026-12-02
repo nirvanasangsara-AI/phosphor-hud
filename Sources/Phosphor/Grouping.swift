@@ -126,6 +126,16 @@ struct FamilyGroupView: View {
     private var account: AccountInfo? { store.accounts[family.billingProvider] }
 
     var body: some View {
+        if prefs.simpleView {
+            VStack(alignment: .leading, spacing: 3) {
+                memberRows
+            }
+        } else {
+            detailed
+        }
+    }
+
+    private var detailed: some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             header
             if collapsed {
@@ -133,20 +143,24 @@ struct FamilyGroupView: View {
                     .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                let scope = members.map(\.id)
-                ForEach(members) { s in
-                    ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
-                                connect: connectAction(s, store: store),
-                                note: store.connectNotes[s.id], account: store.accounts[s.id],
-                                health: store.status.health[s.id], logged: nil,
-                                logSnapshot: store.logs.snapshot)
-                        .reorderable(s.id, scope: scope, store: store, theme: theme)
-                }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(theme.dim.opacity(0.25)).frame(width: 1)
-                }
+                memberRows
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(theme.dim.opacity(0.25)).frame(width: 1)
+                    }
             }
+        }
+    }
+
+    private var memberRows: some View {
+        let scope = members.map(\.id)
+        return ForEach(members) { s in
+            ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
+                        connect: connectAction(s, store: store),
+                        note: store.connectNotes[s.id], account: store.accounts[s.id],
+                        health: store.status.health[s.id], logged: nil,
+                        logSnapshot: store.logs.snapshot)
+                .reorderable(s.id, scope: scope, store: store, theme: theme)
         }
     }
 

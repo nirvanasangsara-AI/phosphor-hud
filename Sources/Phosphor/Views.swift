@@ -145,7 +145,7 @@ struct RootView: View {
                     .font(theme.font(10))
                     .foregroundStyle(theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
-            } else if theme.layout == .raid {
+            } else if theme.layout == .raid && !prefs.simpleView {
                 RaidGrid(items: items, theme: theme, compact: prefs.compact, now: now, revivedAt: store.revivedAt)
                 if !prefs.compact, let line = store.log.last { CombatLog(line: line, theme: theme) }
                 if prefs.showChart { UsageChartView(logs: store.logs, theme: theme, extraLegend: devinLegend) }
@@ -431,12 +431,12 @@ struct ProviderRow: View {
 
     var body: some View {
         Group {
-            if compact { compactRow } else { fullRow }
+            if prefs.simpleView { simpleLine } else if compact { compactRow } else { fullRow }
         }
         .contentShape(Rectangle())
         .onTapGesture { if connect != nil { connect?() } }
         .onHover { inside in
-            hover.hover(inside, ready: account != nil || logged != nil)
+            hover.hover(inside, ready: prefs.simpleView || account != nil || logged != nil)
             let text = logged ?? snap.info.name
             if inside {
                 _ = HoverLog.write("hit id=\(snap.id) len=\(text.count) surface=panel", directory: Paths.support)
@@ -447,7 +447,11 @@ struct ProviderRow: View {
         }
         .popover(isPresented: hover.presented, arrowEdge: .leading) {
             Group {
-                if let account {
+                if prefs.simpleView {
+                    fullRow
+                        .padding(12)
+                        .frame(width: 340, alignment: .leading)
+                } else if let account {
                     AccountCard(name: snap.info.name, account: account, theme: theme, health: health, logged: logged, pinned: hover.pinned)
                 } else if let logged {
                     Text(logged)
@@ -496,6 +500,38 @@ struct ProviderRow: View {
 
     private var title: String {
         (theme.prompt.map { $0 + " " } ?? "") + theme.name(billingTitle(snap.id, snap.info.name))
+    }
+
+    /// Logo, name, the main remaining percent or balance, a thin bar, and the reset countdown.
+    private var simpleLine: some View {
+        let reading = SimpleReading.of(windows: snap.windows)
+        HStack(spacing: 6) {
+            Badge(info: snap.info, theme: theme, size: 16)
+            Text(theme.name(snap.info.name))
+                .font(theme.font(12, .semibold))
+                .foregroundStyle(theme.tint(snap.info))
+                .lineLimit(1)
+            statusDot
+            Spacer(minLength: 6)
+            Text(theme.name(reading.text))
+                .font(theme.font(11, .bold))
+                .monospacedDigit()
+                .foregroundStyle(theme.tint(snap.info))
+                .lineLimit(1)
+                .frame(minWidth: 36, alignment: .trailing)
+            SimpleBar(remaining: reading.bar, tint: theme.tint(snap.info), track: theme.track)
+                .frame(width: 64, height: 3)
+            Text(T.countdown(to: reading.resetsAt, now: now))
+                .font(theme.font(10))
+                .monospacedDigit()
+                .foregroundStyle(theme.tint(snap.info).opacity(0.85))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .frame(width: 58, alignment: .trailing)
+        }
+        .frame(minHeight: 18)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(snap.info.name) \(reading.text)")
     }
 
     private var compactRow: some View {
@@ -799,6 +835,25 @@ struct ForecastLine: View {
 }
 
 // MARK: - Bars
+
+/// A 3 pt track. Filled with what is left, matching the percent on the compact line.
+struct SimpleBar: View {
+    var remaining: Double?
+    var tint: Color
+    var track: Color
+
+    var body: some View {
+        GeometryReader { g in
+            let p = min(max(remaining ?? 0, 0), 100) / 100
+            ZStack(alignment: .leading) {
+                Capsule().fill(track.opacity(remaining == nil ? 0.35 : 1))
+                if p > 0 {
+                    Capsule().fill(tint).frame(width: max(2, g.size.width * p))
+                }
+            }
+        }
+    }
+}
 
 struct UsageBar: View {
     let percent: Double

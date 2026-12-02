@@ -4,6 +4,14 @@ import Combine
 import ServiceManagement
 import PhosphorCore
 
+/// Command-Shift-J toggles the compact service lines. Command-Shift-M opens the menu.
+enum KeyChord {
+    static func isSimpleView(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        flags.intersection(.deviceIndependentFlagsMask) == [.command, .shift]
+            && characters?.lowercased() == "j"
+    }
+}
+
 @main
 struct PhosphorMain {
     // NSApplication.delegate is weak — keep a strong reference for the app's lifetime.
@@ -174,6 +182,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "m" {
                 self?.showHUDMenu()
+                return nil
+            }
+            if KeyChord.isSimpleView(flags, event.charactersIgnoringModifiers), NSApp.modalWindow == nil {
+                self?.toggleSimpleView()
                 return nil
             }
             return event
@@ -957,6 +969,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let compact = item(T.t("menu.compact"), #selector(toggleCompact), key: "c")
         compact.state = prefs.compact ? .on : .off
         display.addItem(compact)
+        let simple = item(T.t("menu.simpleView"), #selector(toggleSimpleView), key: "j")
+        simple.keyEquivalentModifierMask = [.command, .shift]
+        simple.state = prefs.simpleView ? .on : .off
+        display.addItem(simple)
         display.addItem(submenu(T.t("menu.theme"), themes))
 
         let folds = NSMenu()
@@ -1283,6 +1299,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
     @objc private func toggleCompact() { prefs.compact.toggle() }
+    @objc private func toggleSimpleView() { prefs.simpleView.toggle() }
     @objc private func pickCollapseMode(_ sender: NSMenuItem) {
         guard let raw = sender.representedObject as? String, let mode = CollapseMode(rawValue: raw) else { return }
         sendCollapse(.choose(mode))
