@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-/// Launched as `Phosphor --dialog-audit` on the macOS runner.
+/// Launched as `Phosphor --dialog-audit` by the macOS packaging check.
 /// Opens every dialog the app can show, checks that it is key, and dismisses it
 /// with a real Return or Escape key event.
 private final class Note { var text: String? }
