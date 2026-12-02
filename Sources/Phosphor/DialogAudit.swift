@@ -500,15 +500,22 @@ enum DialogAudit {
     @MainActor
     private static func exerciseClickCancel(_ panel: NSSavePanel) -> String? {
         let note = Note()
+        let place = Note()
         _ = scheduleClick {
             if !NSApp.isActive { note.text = "app is not active"; return }
             guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow, NSApp.keyWindow === modal else {
                 note.text = "save panel is not key"
                 return
             }
+            if modal.frame.width < 80 || modal.frame.height < 40 {
+                modal.center()
+            }
+            let f = modal.frame
+            place.text = "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) vis=\(modal.isVisible)"
             let spots = cancelSpots(in: modal)
             guard !spots.isEmpty else {
-                note.text = "Cancel button has no screen frame"
+                let f = modal.frame
+                note.text = "Cancel button has no screen frame panel=\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) vis=\(modal.isVisible)"
                 return
             }
             for point in spots {
@@ -528,7 +535,7 @@ enum DialogAudit {
             let frames = NSApp.windows.filter(\.isVisible).map {
                 "\($0.className) \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))"
             }.joined(separator: "; ")
-            return "Cancel click did not close the panel (\(response.rawValue)) windows=[\(frames)]"
+            return "Cancel click did not close the panel (\(response.rawValue)) panel=\(place.text ?? "?") windows=[\(frames)]"
         }
         return hudKeyProblem()
     }
@@ -596,7 +603,8 @@ enum DialogAudit {
             guard screen.width > 8, screen.height > 8 else { continue }
             spots.append(appKitToCG(NSPoint(x: screen.midX, y: screen.midY)))
         }
-        for host in NSApp.windows where host.isVisible && !(host is HUDPanel) {
+        let hosts = [window] + NSApp.windows.filter { $0 !== window && $0.isVisible && !($0 is HUDPanel) }
+        for host in hosts {
             let frame = host.frame
             guard frame.width > 80, frame.height > 40 else { continue }
             for dx in [220.0, 160.0, 110.0] {
