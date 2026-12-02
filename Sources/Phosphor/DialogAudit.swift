@@ -502,7 +502,7 @@ enum DialogAudit {
         let note = Note()
         let place = Note()
         _ = scheduleClick {
-            if !NSApp.isActive { note.text = "app is not active"; return }
+            if !NSApp.isActive { Connect.activateFront() }
             guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow, NSApp.keyWindow === modal else {
                 note.text = "save panel is not key"
                 return
@@ -541,7 +541,8 @@ enum DialogAudit {
         AuditClock.ticket += 1
         drain()
         if let problem = note.text { return problem }
-        if response != .cancel {
+        let cancelled = response == .cancel || response.rawValue == 1001
+        if !cancelled {
             let frames = NSApp.windows.filter(\.isVisible).map {
                 "\($0.className) \(Int($0.frame.minX)),\(Int($0.frame.minY)) \(Int($0.frame.width))x\(Int($0.frame.height))"
             }.joined(separator: "; ")
