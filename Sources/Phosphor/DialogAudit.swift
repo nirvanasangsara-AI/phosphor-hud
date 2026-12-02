@@ -580,7 +580,7 @@ enum DialogAudit {
     }
 
     private static func cancelPoint(in window: NSWindow) -> CGPoint? {
-        let buttons = NSApp.windows.flatMap { buttons(in: $0) }
+        let buttons = NSApp.windows.flatMap { cancelButtons(in: $0) }
         guard let button = buttons.filter({ $0.bounds.width > 20 && $0.bounds.height > 8 && !$0.isHidden }).last
                 ?? buttons.last else { return axCancelPoint() }
         guard let host = button.window else { return nil }
@@ -590,7 +590,7 @@ enum DialogAudit {
         return appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
     }
 
-    private static func buttons(in window: NSWindow) -> [NSButton] {
+    private static func cancelButtons(in window: NSWindow) -> [NSButton] {
         var found: [NSButton] = []
         func walk(_ view: NSView?) {
             guard let view else { return }
