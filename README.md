@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.29
 
-Test build only. The receipt save panel uses the same path as export, so Cancel clicks register. Return writes the file. Dialogs activate the app and hand the keyboard back to the HUD. The first hover opens the right edge. A blank account, feed, or plan does not replace the saved value.
+Test build only. The receipt save panel uses the same path as export, so Cancel clicks register. Return writes the file. Dialogs activate the app and hand the keyboard back to the HUD. The first hover opens the right edge. A blank account, feed, or plan does not replace the saved value. Vertical drags move freely and snap only on release. Claude Max 20x is labeled Ultra.
 
 ## 0.4.28
 

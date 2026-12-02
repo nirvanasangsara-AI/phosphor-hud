@@ -71,6 +71,20 @@ public enum WindowSnap {
     }
 }
 
+/// A drag moves freely. The edge snap runs once, when the pointer is released.
+public enum PanelDrag {
+    public static func moving(_ proposed: SnapRect, screen: SnapRect) -> SnapRect {
+        PanelFrame.inside(proposed, screen: screen, edge: nil)
+    }
+
+    public static func released(_ proposed: SnapRect, screen: SnapRect,
+                                companions: [SnapRect] = [],
+                                config: SnapConfig = SnapConfig()) -> SnapRect {
+        let snapped = WindowSnap.snap(proposed, visibleScreen: screen, companions: companions, config: config)
+        return PanelFrame.inside(snapped, screen: screen, edge: nil)
+    }
+}
+
 /// A HUD that has been snapped to a screen edge tucks into a thin strip on that edge
 /// and slides back out when the pointer comes near, even if the pointer is not yet inside the panel.
 public enum DockEdge: String, Equatable, Sendable {

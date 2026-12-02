@@ -897,6 +897,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return failures
     }
 
+    /// Drops the panel at several heights on every display. A mid-screen release must stay there.
+    func dragAudit() -> [String] {
+        guard let panel else { return ["drag: no panel"] }
+        let screens = NSScreen.screens
+        if screens.isEmpty { return ["drag: no display"] }
+        var failures: [String] = []
+        for screen in screens {
+            let vis = screen.visibleFrame
+            let size = NSSize(width: min(320, vis.width * 0.4), height: min(200, vis.height * 0.3))
+            for fraction in [0.35, 0.5, 0.65] as [CGFloat] {
+                DockModel.shared.edge = nil
+                DockModel.shared.open = false
+                DockModel.shared.pinned = false
+                panel.dockEdge = nil
+                panel.dockSize = nil
+                let y = vis.minY + (vis.height - size.height) * fraction
+                let x = vis.minX + (vis.width - size.width) * 0.45
+                panel.place(NSRect(x: vis.minX + 20, y: vis.minY + 20, width: size.width, height: size.height),
+                            reason: "audit-drag-start")
+                panel.finishDrag(at: NSPoint(x: x, y: y), size: size)
+                let got = panel.frame
+                let name = "\(screen.localizedName) \(Int(fraction * 100))%"
+                if abs(got.minY - y) > 3 || abs(got.minX - x) > 3 {
+                    failures.append("drag \(name) landed (\(Int(got.minX)),\(Int(got.minY))) wanted (\(Int(x)),\(Int(y)))")
+                    print("FAIL drag \(name)")
+                } else {
+                    print("PASS drag \(name)")
+                }
+            }
+        }
+        return failures
+    }
+
     private func warpMouse(_ point: NSPoint) {
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let height = screen?.frame.height ?? point.y

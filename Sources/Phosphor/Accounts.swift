@@ -136,12 +136,9 @@ enum Accounts {
         var a = AccountInfo(source: "Claude Code's account cache (~/.claude.json)")
         let cfg = readJSONFile(Paths.home.appendingPathComponent(".claude.json")) ?? [:]
         let acct = cfg["oauthAccount"] as? [String: Any] ?? [:]
-        if let type = acct["organizationType"] as? String {
-            var plan = type.replacingOccurrences(of: "claude_", with: "").capitalized
-            if let tier = acct["organizationRateLimitTier"] as? String,
-               let m = tier.range(of: #"(\d+)x$"#, options: .regularExpression) {
-                plan += " " + tier[m]
-            }
+        let tier = acct["organizationRateLimitTier"] as? String ?? acct["rateLimitTier"] as? String
+        if let plan = PlanNames.claude(subscriptionType: acct["organizationType"] as? String ?? acct["subscriptionType"] as? String,
+                                       rateLimitTier: tier) {
             a.plan = plan
         } else {
             a.planNote = "Claude Code hasn't cached the plan"

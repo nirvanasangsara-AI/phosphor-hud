@@ -35,6 +35,22 @@ import Testing
         #expect(abs(out.maxX - (companion.minX - 4)) < 0.01)
     }
 
+    @Test func aVerticalMoveStaysPutUntilRelease() {
+        let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
+        let mid = SnapRect(x: 400, y: 300, width: 320, height: 200)
+        let moving = PanelDrag.moving(mid, screen: screen)
+        #expect(abs(moving.y - 300) < 0.01)
+        #expect(abs(moving.x - 400) < 0.01)
+        let released = PanelDrag.released(mid, screen: screen)
+        #expect(abs(released.y - 300) < 0.01)
+        let nearBottom = SnapRect(x: 400, y: 30, width: 320, height: 200)
+        let snapped = PanelDrag.released(nearBottom, screen: screen)
+        #expect(abs(snapped.minY - (screen.minY + 4)) < 0.01)
+        let nearSide = SnapRect(x: 2, y: 300, width: 320, height: 200)
+        let side = PanelDrag.moving(nearSide, screen: screen)
+        #expect(abs(side.x - 2) < 0.01)
+    }
+
     @Test func doesNotSnapOutsideThreshold() {
         let companion = SnapRect(x: 100, y: 200, width: 200, height: 200)
         let f = SnapRect(x: 400, y: 500, width: 200, height: 150)

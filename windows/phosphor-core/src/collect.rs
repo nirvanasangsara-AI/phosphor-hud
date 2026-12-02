@@ -350,7 +350,7 @@ fn claude_row(
                 ],
             ) {
                 Ok(body) => {
-                    let parsed = quota::claude_usage(&body);
+                    let parsed = quota::claude_usage(&body, row.plan.as_deref());
                     if parsed.windows.is_empty() {
                         row.status = "error".into();
                         row.message = Some("Claude usage response had no windows.".into());
@@ -439,10 +439,12 @@ fn read_claude(path: &Path, now: f64) -> ClaudeCred {
     else {
         return ClaudeCred::Unreadable;
     };
-    let plan = oauth
-        .get("subscriptionType")
-        .and_then(Value::as_str)
-        .map(timeutil::capitalized);
+    let plan = quota::claude_plan(
+        oauth.get("subscriptionType").and_then(Value::as_str),
+        oauth
+            .get("rateLimitTier")
+            .and_then(Value::as_str),
+    );
     let exp = oauth.get("expiresAt").and_then(timeutil::epoch_from_value);
     if let Some(exp) = exp {
         if exp < now {

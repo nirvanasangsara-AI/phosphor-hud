@@ -8,6 +8,10 @@ A dialog activates Phosphor before it appears, including when another app is fro
 
 The first hover opens a panel on the right edge and both right corners, the same as the left. A blank GitHub account, reset feed, or subscription keeps the saved value.
 
+Dragging the panel moves freely up and down. It snaps to an edge only when released within the snap distance.
+
+Claude Max 20x is shown as Ultra, and Max 5x as Max. Ultra with no 5-hour window shows the weekly bar only. Copilot Individual is shown as Pro. SuperGrok keeps its name.
+
 Phosphor 0.4.28
 
 Test build. Not the public latest. The public latest stays 0.4.15.

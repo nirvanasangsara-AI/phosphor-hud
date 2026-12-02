@@ -93,6 +93,11 @@ enum DialogAudit {
         for item in app.edgeAudit() {
             failures.append(item)
         }
+        print("AUDIT drag")
+        fflush(stdout)
+        for item in app.dragAudit() {
+            failures.append(item)
+        }
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
             // After the dialogs, the HUD may be key again. Yielding must be off.

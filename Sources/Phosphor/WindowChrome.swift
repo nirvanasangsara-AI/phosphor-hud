@@ -335,20 +335,41 @@ final class HUDPanel: NSPanel {
             let loc = NSEvent.mouseLocation
             if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: loc.x, toY: loc.y) { dragged = true }
             dockEdge = EdgeDock.edgeWhileDragging(saved: savedEdge, moved: dragged)
-            var next = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
-                                width: frame.width, height: frame.height)
+            let proposed = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
+                                    width: frame.width, height: frame.height)
             let bypass = ev.modifierFlags.contains(.option)
-            if !bypass, let vis = screenFor(frame: frame)?.visibleFrame {
-                next = WindowSnap.snap(next,
-                                       visibleScreen: SnapRect(x: vis.minX, y: vis.minY,
-                                                               width: vis.width, height: vis.height),
-                                       companions: CompanionWindows.frames(excluding: self),
-                                       bypass: false)
-            }
+            let next = bypass ? proposed : PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
             setFrameOrigin(NSPoint(x: next.x, y: next.y))
             invalidateShadow()
         }
-        if dragged { onDragEnd?() }
+        if dragged {
+            let proposed = SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
+            let bypass = NSEvent.modifierFlags.contains(.option)
+            if !bypass {
+                let next = PanelDrag.released(proposed, screen: visibleSnap(for: proposed),
+                                              companions: CompanionWindows.frames(excluding: self))
+                setFrameOrigin(NSPoint(x: next.x, y: next.y))
+            }
+            onDragEnd?()
+        }
+    }
+
+    /// The audit drops the panel at `origin` the way a pointer release does.
+    func finishDrag(at origin: NSPoint, size: NSSize) {
+        dockEdge = nil
+        let proposed = SnapRect(x: origin.x, y: origin.y, width: size.width, height: size.height)
+        let moving = PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
+        let released = PanelDrag.released(moving, screen: visibleSnap(for: moving),
+                                          companions: CompanionWindows.frames(excluding: self))
+        setFrame(NSRect(x: released.x, y: released.y, width: released.width, height: released.height),
+                 display: true, animate: false)
+        onDragEnd?()
+    }
+
+    private func visibleSnap(for proposed: SnapRect) -> SnapRect {
+        let rect = NSRect(x: proposed.x, y: proposed.y, width: proposed.width, height: proposed.height)
+        let vis = screenFor(frame: rect)?.visibleFrame ?? rect
+        return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
     }
 
     // MARK: Edge / corner resize
