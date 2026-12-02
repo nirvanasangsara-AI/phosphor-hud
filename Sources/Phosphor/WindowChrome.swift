@@ -349,7 +349,7 @@ final class HUDPanel: NSPanel {
                 let mouse = NSEvent.mouseLocation
                 let next = PanelDrag.released(proposed, screen: visibleSnap(for: proposed),
                                               companions: CompanionWindows.frames(excluding: self),
-                                              pointer: (x: mouse.x, y: mouse.y))
+                                              pointer: (x: Double(mouse.x), y: Double(mouse.y)))
                 setFrameOrigin(NSPoint(x: next.x, y: next.y))
             }
             onDragEnd?()
@@ -363,7 +363,7 @@ final class HUDPanel: NSPanel {
         let moving = PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
         let released = PanelDrag.released(moving, screen: visibleSnap(for: moving),
                                           companions: CompanionWindows.frames(excluding: self),
-                                          pointer: (x: origin.x + size.width / 2, y: origin.y + size.height / 2))
+                                          pointer: (x: Double(origin.x + size.width / 2), y: Double(origin.y + size.height / 2)))
         setFrame(NSRect(x: released.x, y: released.y, width: released.width, height: released.height),
                  display: true, animate: false)
         onDragEnd?()
