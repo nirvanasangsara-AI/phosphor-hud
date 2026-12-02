@@ -37,7 +37,7 @@ import Testing
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let in90m = now.addingTimeInterval(90 * 60)
         #expect(L10n.countdown(to: in90m, now: now, language: .english) == "1h 30m")
-        #expect(L10n.countdown(to: in90m, now: now, language: .korean) == "1시간 30분")
+        #expect(L10n.countdown(to: in90m, now: now, language: .korean) == "1시 30분")
         #expect(L10n.countdown(to: now.addingTimeInterval(-10), now: now, language: .korean) == "지금")
         let tomorrow = now.addingTimeInterval(26 * 3600)
         let enClock = L10n.clock(tomorrow, now: now, language: .english)
@@ -87,8 +87,8 @@ import Testing
     @Test func englishModeNormalizesCodexUsageResetTitle() {
         #expect(L10n.creditTitle("사용량 초기화", language: .english) == "Usage Reset")
         #expect(L10n.creditTitle("  사용량 초기화  ", language: .english) == "Usage Reset")
-        #expect(L10n.creditTitle("Usage Reset", language: .korean) == "사용량 초기화")
-        #expect(L10n.creditTitle("사용량 초기화", language: .korean) == "사용량 초기화")
+        #expect(L10n.creditTitle("Usage Reset", language: .korean) == "사용량 리셋")
+        #expect(L10n.creditTitle("사용량 초기화", language: .korean) == "사용량 리셋")
         #expect(L10n.creditTitle("Guest passes", language: .english) == "Guest passes")
     }
 

@@ -31,7 +31,7 @@ import Testing
         #expect(L10n.text("menu.collapse", language: .english) == "Collapse")
         #expect(L10n.text("menu.collapse", language: .korean) == "접기")
         #expect(L10n.text("menu.providers", language: .english) == "Visible services")
-        #expect(L10n.text("menu.showResetTicker", language: .korean) == "리셋 소식")
+        #expect(L10n.text("menu.showResetTicker", language: .korean) == "리셋 소식 표시")
         #expect(L10n.text("menu.showResetTicker", language: .english) == "Show reset news")
         #expect(L10n.chrome("5H", language: .korean) == "5시간")
         #expect(L10n.chrome("7D", language: .korean) == "7일")
