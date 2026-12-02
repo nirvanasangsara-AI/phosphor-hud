@@ -197,6 +197,8 @@ enum DialogAudit {
         let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
         down?.post(tap: .cghidEventTap)
         up?.post(tap: .cghidEventTap)
+        if let down, let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
+        if let up, let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
     }
 
     private static func thresholds() -> NSAlert {
