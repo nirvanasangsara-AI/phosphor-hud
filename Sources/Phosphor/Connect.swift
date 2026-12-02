@@ -68,6 +68,8 @@ enum Connect {
     static var front: NSAlert?
     /// Title of the button the last Return or Escape click activated.
     static var lastClickedTitle = ""
+    /// performClick can re-enter the key monitor. Ignore that nested call.
+    private static var clicking = false
     /// Titles seen on the window when that click was chosen.
     static var buttonDump = ""
 
@@ -149,6 +151,9 @@ enum Connect {
     /// Return clicks the button whose key equivalent is Return, which is the first button.
     @discardableResult
     static func clickDefault(in window: NSWindow) -> Bool {
+        if clicking { return true }
+        clicking = true
+        defer { clicking = false }
         let found = allButtons(window)
         buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         let tagged = found.filter { $0.tag == 1000 }
@@ -173,6 +178,9 @@ enum Connect {
     /// Escape clicks the Cancel button, or the only button on a one-button alert.
     @discardableResult
     static func clickEscape(in window: NSWindow) -> Bool {
+        if clicking { return true }
+        clicking = true
+        defer { clicking = false }
         let found = allButtons(window)
         buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })

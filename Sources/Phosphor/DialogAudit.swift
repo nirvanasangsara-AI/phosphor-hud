@@ -190,6 +190,7 @@ enum DialogAudit {
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 guard mine == AuditClock.ticket else { return }
+                NSApp.activate(ignoringOtherApps: true)
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
                 check()
                 postKey(code)
