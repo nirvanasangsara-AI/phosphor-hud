@@ -12,7 +12,7 @@ enum DialogAudit {
 
     @MainActor
     static func run(_ app: AppDelegate) -> Int32 {
-        print("AUDIT start")
+        print("AUDIT start \(Phosphor.version)")
         fflush(stdout)
         var failures: [String] = []
         func record(_ name: String, _ problem: String?) {
