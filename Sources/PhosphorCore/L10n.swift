@@ -702,7 +702,7 @@ private let ko: [String: String] = [
     "menu.githubCurrent": "현재 gh 로그인 사용",
     "menu.githubOther": "다른 계정…",
     "menu.repoRoots": "로컬 저장소 폴더…",
-    "menu.repoRootsReset": "저장소 폴더를 기본값으로",
+    "menu.repoRootsReset": "저장소 폴더 재설정",
     "credit.usageReset": "사용량 리셋",
 
     "menu.services": "서비스",
