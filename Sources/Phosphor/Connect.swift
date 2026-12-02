@@ -16,7 +16,7 @@ enum Connect {
             .appendingPathComponent("Phosphor/connect")
     }
 
-    static let supported = ["claude", "codex", "antigravity", "grok", "copilot", "muse"]
+    static let supported = ["claude", "codex", "antigravity", "grok", "copilot", "muse", "gemini"]
 
     static func plan(for id: String) -> Plan? {
         let brew = Shell.which("brew")
@@ -65,6 +65,15 @@ enum Connect {
             return Plan(title: "Sign in to GitHub (Copilot)", script: """
                 \(bin == nil ? install("GitHub CLI", brewPkg: "gh", npmPkg: nil) : ":")
                 gh auth login --hostname github.com --web --git-protocol https
+                """)
+        case "gemini":
+            let bin = have("gemini")
+            return Plan(title: "Sign in to Gemini CLI", script: """
+                \(bin == nil ? install("Gemini CLI", brewPkg: nil, npmPkg: "@google/gemini-cli") : ":")
+                echo
+                echo "  Choose Sign in with Google. Phosphor does not see the password."
+                echo
+                gemini
                 """)
         case "muse":
             // Meta's own installer (checks the launcher's sha256) puts `muse` in ~/.local/bin.
@@ -169,5 +178,75 @@ enum Connect {
     static func finish(_ id: String) {
         try? FileManager.default.removeItem(at: url(id, "started"))
         try? FileManager.default.removeItem(at: url(id, "failed"))
+    }
+
+    /// Opens the official key page and a secure field. The key is stored only after one
+    /// documented call accepts it, and it is never drawn.
+    @MainActor
+    static func editKey(_ id: String, saved: @escaping () -> Void) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        if case .apiKey(let raw, _) = ServiceConnect.kind(for: id), let page = URL(string: raw) {
+            NSWorkspace.shared.open(page)
+        }
+        let alert = NSAlert()
+        alert.messageText = spec.name
+        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        field.stringValue = ""
+        guard !secret.isEmpty else { return }
+        Task { @MainActor in
+            do {
+                try await APIKeys.store(spec, secret: secret)
+            } catch {
+                noteFailure("Could not save the key.")
+                return
+            }
+            if let why = await KeyCheck.validate(id: id, token: secret) {
+                await APIKeys.delete(spec)
+                noteFailure(why)
+                return
+            }
+            Prefs.shared.setDisplay(id, .always)
+            saved()
+        }
+    }
+
+    @MainActor
+    static func editSubscription(_ id: String, saved: @escaping () -> Void) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        let alert = NSAlert()
+        alert.messageText = spec.name
+        alert.informativeText = T.t("menu.planHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        let note = Prefs.shared.subscription(for: id)
+        let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
+        plan.placeholderString = T.t("menu.planName")
+        plan.stringValue = note.plan
+        let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        renewal.placeholderString = T.t("menu.renewalDate")
+        renewal.stringValue = note.renewal
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
+        box.addSubview(plan)
+        box.addSubview(renewal)
+        alert.accessoryView = box
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Prefs.shared.setSubscription(id: id, plan: plan.stringValue, renewal: renewal.stringValue)
+        Prefs.shared.setDisplay(id, .always)
+        saved()
+    }
+
+    @MainActor
+    private static func noteFailure(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = message
+        alert.informativeText = T.t("connect.keyRejected")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        alert.runModal()
     }
 }

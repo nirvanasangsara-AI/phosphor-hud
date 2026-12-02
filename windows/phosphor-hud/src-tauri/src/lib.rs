@@ -576,6 +576,54 @@ fn set_ui_language(language: String) {
 }
 
 #[tauri::command]
+fn open_external(url: String) {
+    const PAGES: &[&str] = &[
+        "https://app.devin.ai/settings/devin-api",
+        "https://elevenlabs.io/app/settings/api-keys",
+        "https://manus.im/app#settings/developers",
+        "https://platform.deepseek.com/api_keys",
+        "https://platform.heygen.com/api-keys",
+        "https://app.liveavatar.com/developers",
+        "https://open.higgsfield.ai",
+        "https://openrouter.ai/keys",
+        "https://platform.openai.com/api-keys",
+        "https://console.anthropic.com/settings/keys",
+        "https://aistudio.google.com/apikey",
+    ];
+    if !PAGES.contains(&url.as_str()) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+    }
+}
+
+#[tauri::command]
+fn open_login(command: String) {
+    const COMMANDS: &[&str] = &[
+        "claude auth login",
+        "codex login",
+        "gemini",
+        "grok login",
+        "agy",
+        "gh auth login --hostname github.com --web --git-protocol https",
+        "muse login",
+    ];
+    if !COMMANDS.contains(&command.as_str()) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", &command])
+            .spawn();
+    }
+}
+
+#[tauri::command]
 fn set_service_key(id: String, secret: String) -> bool {
     if !phosphor_core::catalog::keyed_ids().contains(&id.as_str()) {
         return false;
@@ -814,6 +862,8 @@ pub fn run() {
             set_show_unavailable,
             ui_language,
             set_ui_language,
+            open_external,
+            open_login,
             set_service_key,
             set_subscription,
             hud_state,

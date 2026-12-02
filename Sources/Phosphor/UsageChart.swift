@@ -291,21 +291,30 @@ struct UsageChartView: View {
         }
     }
 
+    private func legendChip(_ id: String) -> some View {
+        let name = ProviderInfo.lookup(id).name
+        return HStack(spacing: 3) {
+            Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
+            Text(theme.name(name))
+                .font(theme.font(8))
+                .foregroundStyle(theme.dim)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                }
+        .fixedSize(horizontal: true, vertical: true)
+        .help(name)
+    }
+
+    private var legendIDs: [String] {
+        var seen = Set<String>()
+        return (sourcesShown + extraLegend).filter { seen.insert($0).inserted }
+    }
+
     private var legend: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                ForEach(sourcesShown, id: \.self) { id in
-                    HStack(spacing: 3) {
-                        Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
-                        Text(theme.name(ProviderInfo.lookup(id).name)).font(theme.font(8)).foregroundStyle(theme.dim)
-                    }
-                }
-                ForEach(extraLegend, id: \.self) { id in
-                    HStack(spacing: 3) {
-                        Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
-                        Text(theme.name(ProviderInfo.lookup(id).name))
-                            .font(theme.font(8)).foregroundStyle(theme.dim)
-                    }
+            ChipWrap(spacing: 8, lineSpacing: 3) {
+                ForEach(legendIDs, id: \.self) { id in
+                    legendChip(id)
                 }
             }
             if logs.hostShares.count > 1 {
@@ -367,6 +376,50 @@ private struct HoverFrameKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// Legend chips wrap as whole items. A name stays on one line and truncates instead of breaking.
+struct ChipWrap: Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var used: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                used = max(used, x - spacing)
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        used = max(used, max(0, x - spacing))
+        return CGSize(width: min(used, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: size.width, height: size.height))
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
     }
 }
 

@@ -107,12 +107,21 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    private var refreshQueued = false
+
     func refresh() {
-        guard !refreshing else { return }
+        if refreshing {
+            refreshQueued = true
+            return
+        }
         refreshing = true
         Task {
             let loaded = await self.loadSnapshots()
             self.applyLoadedSnapshots(loaded)
+            if self.refreshQueued {
+                self.refreshQueued = false
+                self.refresh()
+            }
         }
     }
 
@@ -170,7 +179,7 @@ final class UsageStore: ObservableObject {
     }
 
     private func applyLoadedSnapshots(_ loaded: [ProviderSnapshot]) {
-        let annotated = decorate(history.annotate(loaded))
+        let annotated = decorate(history.annotate(withSavedSubscriptions(loaded)))
         narrate(annotated)
         snapshots = sorted(annotated)
         lastRefresh = Date()
@@ -216,7 +225,30 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// Default order, Google rows together, and whatever order the user dragged rows into.
+    /// A saved plan is part of the row set even when the refresh that was already running missed it.
+    private func withSavedSubscriptions(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
+        var snaps = snaps
+        for id in ["perplexity", "suno"] {
+            let note = Prefs.shared.subscription(for: id)
+            guard !note.plan.isEmpty || !note.renewal.isEmpty else { continue }
+            guard Prefs.shared.display(for: id) != .hidden else { continue }
+            guard !snaps.contains(where: { $0.id == id }), let spec = ProviderCatalog.spec(id) else { continue }
+            snaps.append(ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal))
+        }
+        return snaps
+    }
+
+    /// Puts a just-saved subscription on screen before the next full refresh returns.
+    func showSubscription(id: String) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        let note = Prefs.shared.subscription(for: id)
+        let snap = ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal)
+        if let i = snapshots.firstIndex(where: { $0.id == id }) { snapshots[i] = snap }
+        else { snapshots.append(snap) }
+        snapshots = sorted(snapshots)
+    }
+
+    /// Default order is alphabetical by display name until the user drags a row.
     private func sorted(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
         let names = Dictionary(snaps.map { ($0.id, $0.info.name) }, uniquingKeysWith: { a, _ in a })
         let ids = RowOrdering.sort(snaps.map(\.id), defaultOrder: order, custom: Prefs.shared.rowOrder) { names[$0] ?? $0 }
@@ -442,8 +474,27 @@ final class UsageStore: ObservableObject {
 
     /// Opens the official sign-in for `id` and polls just that provider until it connects.
     func connect(_ id: String) {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        switch ServiceConnect.kind(for: base) {
+        case .subscription:
+            Connect.editSubscription(base) { [weak self] in
+                self?.showSubscription(id: base)
+                self?.refresh()
+            }
+            return
+        case .apiKey:
+            Connect.editKey(base) { [weak self] in
+                Task { @MainActor in
+                    await ProviderRegistry.shared.rescan()
+                    self?.refresh()
+                }
+            }
+            return
+        case .cli, nil:
+            break
+        }
         let name = snapshots.first { $0.id == id }?.info.name ?? ProviderInfo.lookup(id).name
-        switch Connect.start(id, name: name) {
+        switch Connect.start(base, name: name) {
         case .unsupported: return
         case .alreadyOpen: break          // window brought to front; keep the current note
         case .opened:

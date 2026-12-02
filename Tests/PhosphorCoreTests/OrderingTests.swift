@@ -4,10 +4,13 @@ import Testing
 @Suite struct OrderingTests {
     let defaults = ["claude", "codex", "antigravity", "grok", "grokbot", "copilot", "muse"]
 
-    @Test func googleRowsStayTogetherAtAntigravitysPlace() {
+    @Test func anUnorderedListIsAlphabeticalByDisplayName() {
         let ids = ["vertex", "claude", "gemini", "grok", "codex", "antigravity", "ollama", "gemini-app"]
-        let out = RowOrdering.sort(ids, defaultOrder: defaults, custom: [])
-        #expect(out == ["claude", "codex", "antigravity", "gemini", "gemini-app", "vertex", "grok", "ollama"])
+        let names = ["vertex": "Vertex AI", "claude": "Claude Code", "gemini": "Gemini CLI",
+                     "grok": "Grok CLI", "codex": "Codex", "antigravity": "Antigravity",
+                     "ollama": "Ollama", "gemini-app": "Gemini app"]
+        let out = RowOrdering.sort(ids, defaultOrder: defaults, custom: [], name: { names[$0] ?? $0 })
+        #expect(out == ["antigravity", "claude", "codex", "gemini-app", "gemini", "grok", "ollama", "vertex"])
     }
 
     @Test func customOrderMovesWholeGroupAndMembers() {

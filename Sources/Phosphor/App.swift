@@ -471,6 +471,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         HostLedgers.allowReads = false
+        Shell.cancelAll()
+        URLSession.shared.getAllTasks { tasks in tasks.forEach { $0.cancel() } }
+        hoverPoll?.invalidate()
+        dockPoll?.invalidate()
+        optionPoll?.invalidate()
+        armedTask?.cancel()
+        panel?.contentView = nil
         panel?.suppressDockCheck = true
         panel?.quitting = true
         return .terminateNow
@@ -497,6 +504,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Accessibility and the user move the window without our place(). Drop the dock on that event.
     private func userChangedFrame(_ reason: String) {
         guard let panel, !panel.suppressDockCheck, !panel.quitting, DockModel.shared.edge != nil else { return }
+        // The opened dock sits inside the visible frame. That placement is not a user move.
+        if DockModel.shared.open { return }
         guard !stillTouchingEdge() else { return }
         releaseDockKeepingFrame(reason)
     }
@@ -778,6 +787,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func pollHover() {
         guard prefs.collapse.mode == .auto, let panel else { return }
         let inside = panel.frame.contains(NSEvent.mouseLocation) && !panel.ignoresMouseEvents
+        // A click can set the hold after the pointer was already recorded as outside.
+        // Send the leave anyway, or the panel stays open for the rest of the session.
+        if !inside && prefs.collapse.held && prefs.collapse.expanded {
+            hoverInside = false
+            sendCollapse(.pointerExited)
+            return
+        }
         guard inside != hoverInside else { return }
         hoverInside = inside
         sendCollapse(inside ? .pointerEntered : .pointerExited)
@@ -845,7 +861,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
         let keys = NSMenu()
-        for id in ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"] {
+        for id in ServiceConnect.apiKeyIDs + ["perplexity", "suno"] {
             let name = ProviderCatalog.spec(id)?.name ?? id
             let saved = ProviderRegistry.shared.detected[id] != nil
             let row = item(saved ? "\(name) · \(T.t("menu.keySaved"))" : name, #selector(editServiceKey(_:)))
@@ -1268,52 +1284,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func toggleRumors() { prefs.includeRumors.toggle() }
     @objc private func editServiceKey(_ sender: NSMenuItem) {
-        guard let id = sender.representedObject as? String, let spec = ProviderCatalog.spec(id) else { return }
-        if id == "perplexity" || id == "suno" {
-            editSubscription(spec)
-            return
-        }
-        let alert = NSAlert()
-        alert.messageText = spec.name
-        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
-        alert.addButton(withTitle: T.t("menu.githubSave"))
-        alert.addButton(withTitle: T.t("menu.githubCancel"))
-        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        alert.accessoryView = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !secret.isEmpty else { return }
-        Task { @MainActor in
-            try? await APIKeys.store(spec, secret: secret)
-            await ProviderRegistry.shared.rescan()
-            store.refresh()
-        }
-    }
-
-    private func editSubscription(_ spec: ProviderSpec) {
-        let alert = NSAlert()
-        alert.messageText = spec.name
-        alert.informativeText = T.t("menu.planHelp")
-        alert.addButton(withTitle: T.t("menu.githubSave"))
-        alert.addButton(withTitle: T.t("menu.githubCancel"))
-        let note = prefs.subscription(for: spec.id)
-        let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
-        plan.placeholderString = T.t("menu.planName")
-        plan.stringValue = note.plan
-        let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-        renewal.placeholderString = T.t("menu.renewalDate")
-        renewal.stringValue = note.renewal
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
-        box.addSubview(plan)
-        box.addSubview(renewal)
-        alert.accessoryView = box
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        prefs.setSubscription(id: spec.id, plan: plan.stringValue, renewal: renewal.stringValue)
-        prefs.setDisplay(spec.id, .always)
-        Task { @MainActor in
-            await ProviderRegistry.shared.rescan()
-            store.refresh()
-        }
+        guard let id = sender.representedObject as? String else { return }
+        store.connect(id)
     }
 
     @objc private func editResetFeedURL() {

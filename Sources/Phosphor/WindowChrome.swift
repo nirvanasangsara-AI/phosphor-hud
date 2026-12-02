@@ -175,6 +175,18 @@ final class HUDPanel: NSPanel {
             let thin = frame.width <= EdgeDock.thickness + 2 || frame.height <= EdgeDock.thickness + 2
             if thin {
                 MainActor.assumeIsolated { self.onStripClick?() }
+                let grab = NSEvent.mouseLocation
+                while true {
+                    guard let ev = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
+                                                   until: .distantFuture, inMode: .eventTracking, dequeue: true)
+                    else { break }
+                    if ev.type == .leftMouseUp { break }
+                    if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: NSEvent.mouseLocation.x, toY: NSEvent.mouseLocation.y) {
+                        dragWithSnap(from: event)
+                        break
+                    }
+                }
+                return
             }
             let p = event.locationInWindow
             if MainActor.assumeIsolated({ ReorderModel.shared.isGrip(CGPoint(x: p.x, y: frame.height - p.y)) }) {

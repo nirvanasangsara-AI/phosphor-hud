@@ -392,11 +392,16 @@ struct SubscriptionNoteSource: UsageSource {
     let spec: ProviderSpec
     func fetch() async -> [ProviderSnapshot] {
         let note = Prefs.shared.subscription(for: spec.id)
-        let reading = ServiceBalances.subscription(plan: note.plan, renewal: note.renewal)
-        let windows = KeyedBalanceWindows.make(reading)
-        return [ProviderSnapshot(info: ExtraSources.info(spec),
-                                 state: .ok(windows: windows, plan: reading.plan),
-                                 updatedAt: Date())]
+        return [ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal)]
+    }
+}
+
+extension ExtraSources {
+    static func subscriptionSnapshot(_ spec: ProviderSpec, plan: String, renewal: String) -> ProviderSnapshot {
+        let reading = ServiceBalances.subscription(plan: plan, renewal: renewal)
+        return ProviderSnapshot(info: info(spec),
+                                 state: .ok(windows: KeyedBalanceWindows.make(reading), plan: reading.plan),
+                                 updatedAt: Date())
     }
 }
 

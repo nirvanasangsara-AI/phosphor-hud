@@ -1395,25 +1395,10 @@ fn footer(
 }
 
 fn sort_rows(rows: &mut [ProviderRow]) {
-    fn rank(status: &str) -> i32 {
-        match status {
-            "ok" => 0,
-            "idle" => 1,
-            "error" => 2,
-            _ => 3,
-        }
-    }
-    fn index(id: &str) -> usize {
-        let base = id.split('@').next().unwrap_or(id);
-        catalog::CATALOG
-            .iter()
-            .position(|m| m.id == base)
-            .unwrap_or(999)
-    }
     rows.sort_by(|a, b| {
-        rank(&a.status)
-            .cmp(&rank(&b.status))
-            .then(index(&a.id).cmp(&index(&b.id)))
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
             .then(a.id.cmp(&b.id))
     });
 }

@@ -36,20 +36,21 @@ public enum RowOrdering {
                             name: (String) -> String = { $0 }) -> [String] {
         func idx(_ list: [String], _ k: String) -> Int { list.firstIndex(of: k) ?? Int.max }
         func base(_ id: String) -> String { String(id.split(separator: "@").first ?? Substring(id)) }
-        func unitDefault(_ unit: String) -> Int {
-            if let f = ProviderFamilies.all.first(where: { $0.key == unit }) {
-                return f.members.map { idx(defaultOrder, $0) }.min() ?? Int.max
-            }
-            return idx(defaultOrder, base(unit))
-        }
         func memberDefault(_ id: String) -> Int { ProviderFamilies.family(of: id).map { idx($0.members, base(id)) } ?? 0 }
+        _ = defaultOrder
+        if custom.isEmpty {
+            return ids.sorted { a, b in
+                let byName = name(a).localizedCaseInsensitiveCompare(name(b))
+                if byName != .orderedSame { return byName == .orderedAscending }
+                return a < b
+            }
+        }
         return ids.sorted { a, b in
             let ua = unitKey(a), ub = unitKey(b)
             if ua != ub {
-                let ka = (idx(custom, ua), unitDefault(ua), name(a)), kb = (idx(custom, ub), unitDefault(ub), name(b))
+                let ka = (idx(custom, ua), name(a)), kb = (idx(custom, ub), name(b))
                 if ka.0 != kb.0 { return ka.0 < kb.0 }
-                if ka.1 != kb.1 { return ka.1 < kb.1 }
-                return ka.2 != kb.2 ? ka.2 < kb.2 : ua < ub
+                return ka.1 != kb.1 ? ka.1.localizedCaseInsensitiveCompare(kb.1) == .orderedAscending : ua < ub
             }
             let ma = (idx(custom, a), memberDefault(a)), mb = (idx(custom, b), memberDefault(b))
             if ma.0 != mb.0 { return ma.0 < mb.0 }

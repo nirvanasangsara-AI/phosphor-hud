@@ -43,11 +43,29 @@ enum HTTP {
 }
 
 enum Shell {
+    private static let lock = NSLock()
+    private static var running: [Process] = []
+    /// Quit sets this so a Keychain lookup cannot keep the process alive.
+    private(set) static var cancelled = false
+
+    static func cancelAll() {
+        cancelled = true
+        lock.lock()
+        let procs = running
+        lock.unlock()
+        for p in procs where p.isRunning { p.terminate() }
+    }
+
     /// Runs a process off the main thread with a hard timeout. Returns stdout.
     static func run(_ path: String, _ args: [String], timeout: TimeInterval = 20,
                     env extra: [String: String] = [:], cwd: URL? = nil, tolerateFailure: Bool = false) async throws -> String {
+        if cancelled { throw ProviderError.notConfigured("quit") }
         try await withCheckedThrowingContinuation { cont in
             DispatchQueue.global(qos: .utility).async {
+                if cancelled {
+                    cont.resume(throwing: ProviderError.notConfigured("quit"))
+                    return
+                }
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: path)
                 p.arguments = args
@@ -63,11 +81,23 @@ enum Shell {
                     cont.resume(throwing: ProviderError.notConfigured("cannot run \(path)"))
                     return
                 }
+                lock.lock()
+                running.append(p)
+                lock.unlock()
+                defer {
+                    lock.lock()
+                    running.removeAll { $0 === p }
+                    lock.unlock()
+                }
                 let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 killer.cancel()
+                if cancelled {
+                    cont.resume(throwing: ProviderError.notConfigured("quit"))
+                    return
+                }
                 if p.terminationStatus == 0 || tolerateFailure {
                     cont.resume(returning: String(decoding: data, as: UTF8.self)
                         .trimmingCharacters(in: .whitespacesAndNewlines))

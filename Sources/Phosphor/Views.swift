@@ -156,7 +156,7 @@ struct RootView: View {
                     switch seg {
                     case .single(let s):
                         ProviderRow(snap: s, theme: theme, compact: prefs.compact, now: now, labelWidth: labelWidth,
-                                    connect: Connect.supported.contains(s.id) ? { store.connect(s.id) } : nil,
+                                    connect: connectAction(s, store: store),
                                     note: store.connectNotes[s.id], account: store.accounts[s.id],
                                     health: store.status.health[s.id], logged: loggedLine(s.id),
                                     logSnapshot: store.logs.snapshot)
@@ -342,6 +342,22 @@ struct BlinkCursor: View {
 
 // MARK: - List rows (Clean / Retro / Matrix / Glasses)
 
+func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)? {
+    let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+    switch ServiceConnect.kind(for: base) {
+    case .apiKey:
+        let needsKey = snap.windows.contains { $0.notice == "l10n:sub.keyNeeded" } || snap.needsSignIn
+        return needsKey ? { store.connect(base) } : nil
+    case .subscription:
+        return { store.connect(base) }
+    case .cli:
+        let signingIn = snap.needsSignIn || store.connectNotes[base] != nil
+        return signingIn ? { store.connect(base) } : nil
+    case nil:
+        return nil
+    }
+}
+
 struct ProviderRow: View {
     let snap: ProviderSnapshot
     let theme: Theme
@@ -365,6 +381,7 @@ struct ProviderRow: View {
             if compact { compactRow } else { fullRow }
         }
         .contentShape(Rectangle())
+        .onTapGesture { if connect != nil { connect?() } }
         .onHover { inside in
             hover.hover(inside, ready: account != nil || logged != nil)
             let text = logged ?? snap.info.name
@@ -1540,7 +1557,10 @@ struct HiddenServicesList: View {
                 .fixedSize(horizontal: false, vertical: true)
             let catalog = ProviderCatalog.all.map(\.id)
             let extra = store.snapshots.map(\.id).filter { !catalog.contains($0) }
-            let ids = catalog + extra
+            let names = Dictionary(ProviderCatalog.all.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            let ids = RowOrdering.sort(catalog + extra, defaultOrder: [], custom: prefs.rowOrder) { id in
+                store.snapshots.first { $0.id == id }?.info.name ?? names[id] ?? ProviderInfo.lookup(id).name
+            }
             ScrollView {
             ForEach(ids, id: \.self) { id in
                 let name = store.snapshots.first { $0.id == id }?.info.name ?? ProviderInfo.lookup(id).name

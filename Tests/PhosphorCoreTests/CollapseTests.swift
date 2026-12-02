@@ -132,11 +132,27 @@ import Testing
         #expect(!state.armed)
     }
 
-    @Test func clickOnAFoldedStripDoesNothingAndLeavingAFoldedStripDoesNothing() {
-        let folded = Collapse.reduce(.fresh, .choose(.auto))
-        #expect(Collapse.reduce(folded, .clickStrip) == folded)
-        #expect(Collapse.reduce(folded, .pointerExited) == folded)
-        #expect(Collapse.reduce(folded, .delayElapsed) == folded)
+    @Test func clickOnAFoldedStripOpensAndTheNextHoverCycleFoldsAgain() {
+        var state = Collapse.reduce(.fresh, .choose(.auto))
+        state = Collapse.reduce(state, .clickStrip)
+        #expect(state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(state.armed)
+        state = Collapse.reduce(state, .delayElapsed)
+        #expect(!state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerEntered)
+        state = Collapse.reduce(state, .clickStrip)
+        #expect(state.held)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(!state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerEntered)
+        state = Collapse.reduce(state, .pointerExited)
+        state = Collapse.reduce(state, .delayElapsed)
+        #expect(!state.expanded)
+        #expect(!state.held)
     }
 
     @Test func autoCollapseDocksAPanelOnTheEdgeAndFoldsOneInTheMiddle() {

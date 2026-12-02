@@ -131,7 +131,7 @@ struct FamilyGroupView: View {
                 let scope = members.map(\.id)
                 ForEach(members) { s in
                     ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
-                                connect: Connect.supported.contains(s.id) ? { store.connect(s.id) } : nil,
+                                connect: connectAction(s, store: store),
                                 note: store.connectNotes[s.id], account: store.accounts[s.id],
                                 health: store.status.health[s.id], logged: nil,
                                 logSnapshot: store.logs.snapshot)

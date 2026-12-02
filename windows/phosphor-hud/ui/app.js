@@ -67,7 +67,8 @@ function reduceCollapse(state, event) {
     return { ...state, expanded: false, armed: false };
   }
   if (event === "click") {
-    if (state.mode !== "auto" || !state.expanded) return state;
+    if (state.mode !== "auto") return state;
+    if (!state.expanded) return { ...state, expanded: true, held: false, armed: false };
     return { ...state, held: true, armed: false };
   }
   return state;
@@ -86,7 +87,7 @@ const STRINGS = {
     personalTop: "Personal top", updateReady: "available", update: "Update", updateUnknown: "Update unavailable",
     keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
-    keyNeeded: "API key needed", showUnavailable: "Show unavailable",
+    keyNeeded: "API key needed", showUnavailable: "Show unavailable", connect: "Connect",
   },
   korean: {
     pin: "고정", pinned: "고정됨", fold: "접기 방식", doubleClick: "더블클릭", auto: "자동 접기",
@@ -100,7 +101,7 @@ const STRINGS = {
     personalTop: "개인 상위", updateReady: "사용 가능", update: "업데이트", updateUnknown: "업데이트 확인 불가",
     keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
     planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
-    keyNeeded: "API 키 필요", showUnavailable: "연결되지 않은 서비스 표시",
+    keyNeeded: "API 키 필요", showUnavailable: "연결되지 않은 서비스 표시", connect: "연결",
   },
 };
 let uiLang = "english";
@@ -220,6 +221,11 @@ function render(model) {
       .map((row) => {
         const windows = (row.windows || []).map((w) => bar(w, row.color)).join("");
         const message = row.message === "API key needed" ? t("keyNeeded") : row.message;
+        const offerConnect = row.message === "API key needed" || row.id === "perplexity" || row.id === "suno"
+          || (CLI_LOGIN[row.id] && row.status !== "ok" && row.status !== "idle");
+        const connect = offerConnect
+          ? `<button type="button" data-connect="${escapeHtml(row.id)}">${escapeHtml(t("connect"))}</button>`
+          : "";
         const msg = message ? `<div class="msg">${escapeHtml(message)}</div>` : "";
         const detail = row.detail ? `<div class="detail">${escapeHtml(row.detail)}</div>` : "";
         const plan = row.plan ? `<span class="plan">${escapeHtml(row.plan)}</span>` : "";
@@ -234,10 +240,14 @@ function render(model) {
             ${windows}
             ${detail}
             ${msg}
+            ${connect}
           </section>
         `;
       })
       .join("");
+    rowsEl.querySelectorAll("[data-connect]").forEach((button) => {
+      button.addEventListener("click", () => connectService(button.getAttribute("data-connect")));
+    });
   }
 
   const f = model.footer || {};
@@ -435,6 +445,43 @@ invoke("app_version").then((version) => {
   document.querySelector(".name").textContent = `Phosphor ${version}`;
   document.title = `Phosphor ${version}`;
 });
+const KEY_PAGES = {
+  devin: "https://app.devin.ai/settings/devin-api",
+  elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
+  manus: "https://manus.im/app#settings/developers",
+  deepseek: "https://platform.deepseek.com/api_keys",
+  heygen: "https://platform.heygen.com/api-keys",
+  liveavatar: "https://app.liveavatar.com/developers",
+  higgsfield: "https://open.higgsfield.ai",
+  openrouter: "https://openrouter.ai/keys",
+  "openai-api": "https://platform.openai.com/api-keys",
+  "anthropic-api": "https://console.anthropic.com/settings/keys",
+  "gemini-api": "https://aistudio.google.com/apikey",
+};
+const CLI_LOGIN = {
+  claude: "claude auth login",
+  codex: "codex login",
+  gemini: "gemini",
+  grok: "grok login",
+  antigravity: "agy",
+  copilot: "gh auth login --hostname github.com --web --git-protocol https",
+  muse: "muse login",
+};
+async function connectService(id) {
+  if (!id) return;
+  if (KEY_PAGES[id]) await invoke("open_external", { url: KEY_PAGES[id] }).catch(() => {});
+  if (CLI_LOGIN[id]) await invoke("open_login", { command: CLI_LOGIN[id] }).catch(() => {});
+  if (id === "perplexity" || id === "suno") {
+    const plan = window.prompt(t("planPrompt"), "") ?? "";
+    const renewal = window.prompt(t("renewalPrompt"), "") ?? "";
+    await invoke("set_subscription", { id, plan, renewal });
+  } else if (KEY_PAGES[id]) {
+    const secret = window.prompt(t("secretPrompt"), "");
+    if (!secret) return;
+    await invoke("set_service_key", { id, secret });
+  }
+  refresh();
+}
 document.getElementById("keys")?.addEventListener("click", async () => {
   const id = window.prompt(t("keyPrompt"), "elevenlabs");
   if (!id) return;

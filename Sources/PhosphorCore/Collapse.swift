@@ -117,8 +117,15 @@ public enum Collapse {
             next.armed = false
             return next
         case .clickStrip:
-            guard state.mode == .auto, state.expanded else { return state }
+            guard state.mode == .auto else { return state }
             var next = state
+            if !state.expanded {
+                // A click on the folded line opens it. The next leave still folds it.
+                next.expanded = true
+                next.held = false
+                next.armed = false
+                return next
+            }
             next.held = true
             next.armed = false
             return next

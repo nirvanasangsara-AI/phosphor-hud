@@ -113,4 +113,9 @@ enum APIKeys {
                                 ["add-generic-password", "-s", service, "-a", "phosphor", "-w", secret, "-U"],
                                 timeout: 5)
     }
+
+    static func delete(_ spec: ProviderSpec) async {
+        _ = try? await Shell.run("/usr/bin/security",
+                                 ["delete-generic-password", "-s", spec.keychainService, "-a", "phosphor"], timeout: 5)
+    }
 }

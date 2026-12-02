@@ -1,3 +1,7 @@
+Phosphor 0.4.14
+
+Test build. An unconnected row opens that service's own connect flow: an official key page plus a secure field, an official CLI login in Terminal, or the plan and renewal fields for Perplexity Pro and Suno. A saved plan shows the row immediately. The service list and the HUD default to alphabetical order until a row is dragged. Legend names stay on one line. Quit cancels in-flight Keychain lookups. The public latest release stays 0.4.10.
+
 Phosphor 0.4.13
 
 Test build. Saving a Perplexity Pro or Suno plan name and renewal date shows that row: the plan, the renewal date, a countdown when the date parses, and live usage marked unavailable. The chart legend names the service and does not append "on the row". Devin, ElevenLabs, Manus, DeepSeek, HeyGen, LiveAvatar, and Higgsfield show an API-key-needed row when Show unavailable is on or the service is set to Always show. No usage number is invented. English mode uses English for the fold menu and the service list. The Windows language menu does the same. The public latest release stays 0.4.10.
