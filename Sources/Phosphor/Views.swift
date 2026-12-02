@@ -512,7 +512,7 @@ struct ProviderRow: View {
     /// Logo, name, the main remaining percent or balance, a thin bar, and the reset countdown.
     private var simpleLine: some View {
         let reading = SimpleReading.of(windows: snap.windows)
-        HStack(spacing: 6) {
+        return HStack(spacing: 6) {
             Badge(info: snap.info, theme: theme, size: 16)
             Text(theme.name(snap.info.name))
                 .font(theme.font(12, .semibold))
