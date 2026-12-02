@@ -1,4 +1,5 @@
 import AppKit
+import PhosphorCore
 
 /// "Connect" = run the service's own official sign-in (installing its CLI first if needed) in a
 /// Terminal window the user can see, then pick the result up the moment it finishes.

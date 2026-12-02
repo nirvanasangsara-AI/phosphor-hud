@@ -380,11 +380,11 @@ private struct HoverFrameKey: PreferenceKey {
 }
 
 /// Legend chips wrap as whole items. A name stays on one line and truncates instead of breaking.
-struct ChipWrap: Layout {
+struct ChipWrap: SwiftUI.Layout {
     var spacing: CGFloat = 8
     var lineSpacing: CGFloat = 3
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: SwiftUI.Layout.Subviews, cache: inout ()) -> CGSize {
         let maxWidth = proposal.width ?? .greatestFiniteMagnitude
         var x: CGFloat = 0
         var y: CGFloat = 0
@@ -405,7 +405,7 @@ struct ChipWrap: Layout {
         return CGSize(width: min(used, maxWidth), height: y + rowHeight)
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: SwiftUI.Layout.Subviews, cache: inout ()) {
         var x = bounds.minX
         var y = bounds.minY
         var rowHeight: CGFloat = 0
