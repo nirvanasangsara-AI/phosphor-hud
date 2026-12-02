@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import UniformTypeIdentifiers
 
 /// Launched as `Phosphor --dialog-audit` by the macOS packaging check.
 /// Opens every dialog the app can show, checks that it is key, and dismisses it
@@ -25,6 +26,7 @@ enum DialogAudit {
             fflush(stdout)
         }
 
+        record("activate over front app", activateOverFrontApp())
         record("thresholds return", exercise(thresholds(), key: 36, title: "Cancel"))
         record("thresholds escape", exercise(thresholds(), key: 53, title: "Cancel"))
         record("key confirm return", exercise(keyConfirm(), key: 36, title: "Cancel"))
@@ -46,10 +48,28 @@ enum DialogAudit {
         record("key rejected escape", exercise(keyRejected(), key: 53, title: "Cancel"))
         record("claude reset escape", exercise(claudeReset(), key: 53, title: "Cancel"))
         record("update failed escape", exercise(updateFailed(), key: 53, title: "Cancel"))
-        record("receipt save escape", exercise(savePanel(name: "phosphor-audit.png"), key: 53, expect: .cancel))
-        record("receipt save return", exercise(savePanel(name: "phosphor-audit.png"), key: 36, expect: .OK))
-        record("export save escape", exercise(savePanel(name: "events.json"), key: 53, expect: .cancel))
-        record("repo open escape", exercise(openPanel(), key: 53, expect: .cancel))
+        record("github empty return", emptyKeeps(seed: { Prefs.shared.devAccount = "octocat" },
+                                                  read: { Prefs.shared.devAccount },
+                                                  write: { Prefs.shared.devAccount = $0 },
+                                                  make: {
+                                                      let alert = gitHubAccount()
+                                                      let field = alert.accessoryView as? NSTextField ?? NSTextField()
+                                                      return (alert, [field])
+                                                  }))
+        record("reset feed empty return", emptyKeeps(seed: { Prefs.shared.resetFeedURL = "https://example.test/feed.json" },
+                                                      read: { Prefs.shared.resetFeedURL },
+                                                      write: { Prefs.shared.resetFeedURL = $0 },
+                                                      make: {
+                                                          let alert = resetFeed()
+                                                          let field = alert.accessoryView as? NSTextField ?? NSTextField()
+                                                          return (alert, [field])
+                                                      }))
+        record("subscription empty return", emptySubscription())
+        record("receipt cancel click", exerciseClickCancel(savePanel(name: "phosphor-audit.png", png: true)))
+        record("export cancel click", exerciseClickCancel(savePanel(name: "events.json", png: false)))
+        record("repo open cancel click", exerciseClickCancel(openPanel()))
+        record("receipt return writes file", exerciseSaveFile(name: "phosphor-audit.png", png: true))
+        record("export return writes file", exerciseSaveFile(name: "events.json", png: false))
         record("settings", exerciseWindow(id: "PhosphorSettings") {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -110,6 +130,7 @@ enum DialogAudit {
             let clicks = Connect.clickLog.joined(separator: ",")
             return "key did not dismiss the dialog clicks=[\(clicks)] live=[\(Connect.buttonDump)]"
         }
+        if let problem = hudKeyProblem() { return problem }
         if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
             let armed = alert.buttons.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
             let clicks = Connect.clickLog.joined(separator: ",")
@@ -159,7 +180,7 @@ enum DialogAudit {
         Connect.releaseHUDKey()
         if let problem = note.text { return problem }
         if window.isVisible { return "Escape did not close \(id)" }
-        return nil
+        return hudKeyProblem()
     }
 
     @MainActor
@@ -180,11 +201,18 @@ enum DialogAudit {
     }
 
     private static func keyProblem(expectingDefault: Bool) -> String? {
+        if !NSApp.isActive { return "app is not active" }
         if NSApp.keyWindow is HUDPanel { return "HUD panel is key" }
         guard let modal = NSApp.modalWindow else { return "no modal window" }
         if modal.isKeyWindow == false || NSApp.keyWindow !== modal { return "dialog is not key" }
         if expectingDefault, modal.defaultButtonCell == nil { return "no default button for Return" }
         return nil
+    }
+
+    private static func hudKeyProblem() -> String? {
+        if HUDPanel.yieldsKeyToDialog { return "HUD still yields key after close" }
+        if NSApp.keyWindow is HUDPanel { return nil }
+        return "HUD is not key after close"
     }
 
     /// Posts the key once the dialog is up. A later dialog invalidates the timeout
@@ -199,15 +227,6 @@ enum DialogAudit {
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
                 check()
                 postKey(code)
-                if let panel = NSApp.modalWindow as? NSSavePanel {
-                    if code == 53 {
-                        panel.cancel(nil)
-                        if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .cancel) }
-                    } else if code == 36 {
-                        panel.ok(nil)
-                        if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .OK) }
-                    }
-                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
@@ -385,11 +404,233 @@ enum DialogAudit {
         return alert
     }
 
-    private static func savePanel(name: String) -> NSSavePanel {
+    /// TextEdit is frontmost, then an alert must make Phosphor active before the key is handled.
+    @MainActor
+    private static func activateOverFrontApp() -> String? {
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
+        let deadline = Date().addingTimeInterval(4)
+        var front = false
+        while Date() < deadline {
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" {
+                front = true
+                break
+            }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        if !front { return "TextEdit did not become the front app" }
+        let problem = exercise(thresholds(), key: 53, title: "Cancel")
+        for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit") {
+            app.terminate()
+        }
+        if let problem { return problem }
+        if NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier {
+            return "Phosphor did not become the front app"
+        }
+        return nil
+    }
+
+    /// Return on a blank field must not replace what was already saved.
+    @MainActor
+    private static func emptyKeeps(seed: () -> Void, read: () -> String, write: (String) -> Void, make: () -> (NSAlert, [NSTextField])) -> String? {
+        seed()
+        let before = read()
+        let (alert, fields) = make()
+        let note = Note()
+        _ = schedule(36) { note.text = keyProblem(expectingDefault: false) }
+        let values = Connect.confirmText(alert, fields: fields)
+        AuditClock.ticket += 1
+        drain()
+        if let values { write(values.joined(separator: "\n")) }
+        if let problem = note.text { return problem }
+        if read() != before || values != nil { return "empty return changed the saved value" }
+        return hudKeyProblem()
+    }
+
+    @MainActor
+    private static func emptySubscription() -> String? {
+        let id = "audit-plan"
+        Prefs.shared.setSubscription(id: id, plan: "Pro", renewal: "2026-12-01")
+        let before = Prefs.shared.subscriptionNotes[id] ?? ""
+        let alert = NSAlert()
+        alert.messageText = "Plan"
+        alert.informativeText = "Renewal"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 220, height: 24))
+        let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 220, height: 52))
+        box.addSubview(plan)
+        box.addSubview(renewal)
+        alert.accessoryView = box
+        let note = Note()
+        _ = schedule(36) { note.text = keyProblem(expectingDefault: false) }
+        let values = Connect.confirmText(alert, fields: [plan, renewal])
+        AuditClock.ticket += 1
+        drain()
+        if let values {
+            Prefs.shared.setSubscription(id: id, plan: values.first ?? "", renewal: values.count > 1 ? values[1] : "")
+        }
+        if let problem = note.text { return problem }
+        if (Prefs.shared.subscriptionNotes[id] ?? "") != before || values != nil {
+            return "empty return changed the saved plan"
+        }
+        return hudKeyProblem()
+    }
+
+    @MainActor
+    private static func exerciseClickCancel(_ panel: NSSavePanel) -> String? {
+        let note = Note()
+        _ = scheduleClick {
+            if !NSApp.isActive { note.text = "app is not active"; return }
+            guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow, NSApp.keyWindow === modal else {
+                note.text = "save panel is not key"
+                return
+            }
+            guard let point = cancelPoint(in: modal) else {
+                note.text = "Cancel button has no screen frame"
+                return
+            }
+            clickCG(point)
+        }
+        let response = Connect.run(panel)
+        AuditClock.ticket += 1
+        drain()
+        if let problem = note.text { return problem }
+        if response != .cancel { return "Cancel click did not close the panel (\(response.rawValue))" }
+        return hudKeyProblem()
+    }
+
+    @MainActor
+    private static func exerciseSaveFile(name: String, png: Bool) -> String? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("phosphor-save-\(UUID().uuidString)")
+        do { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        catch { return "could not make a temp folder" }
+        let panel = NSSavePanel()
+        panel.directoryURL = dir
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = false
+        if png {
+            panel.allowedContentTypes = [.png]
+            panel.prompt = "Save"
+        }
+        let note = Note()
+        _ = schedule(36) {
+            if !NSApp.isActive { note.text = "app is not active"; return }
+            guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow else {
+                note.text = "save panel is not key"
+                return
+            }
+        }
+        let response = Connect.run(panel)
+        AuditClock.ticket += 1
+        drain()
+        if let problem = note.text { return problem }
+        guard response == .OK, let url = panel.url else {
+            return "Return did not confirm the save (\(response.rawValue))"
+        }
+        do { try Data("phosphor".utf8).write(to: url, options: .atomic) }
+        catch { return "Return confirmed but the file was not written" }
+        if !FileManager.default.fileExists(atPath: url.path) { return "file missing after Return" }
+        return hudKeyProblem()
+    }
+
+    private static func scheduleClick(_ check: @escaping () -> Void) -> Int {
+        AuditClock.ticket += 1
+        let mine = AuditClock.ticket
+        DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                guard mine == AuditClock.ticket else { return }
+                Connect.activateFront()
+                NSApp.modalWindow?.makeKeyAndOrderFront(nil)
+                check()
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            guard mine == AuditClock.ticket, NSApp.modalWindow != nil else { return }
+            NSApp.abortModal()
+        }
+        return mine
+    }
+
+    private static func cancelPoint(in window: NSWindow) -> CGPoint? {
+        if let button = cancelButton(in: window.contentView) ?? cancelButton(in: window.contentView?.superview) {
+            let local = button.convert(button.bounds, to: nil)
+            let screen = window.convertToScreen(local)
+            return appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
+        }
+        return axCancelPoint()
+    }
+
+    private static func cancelButton(in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton, Connect.isCancelTitle(button.title) { return button }
+        for sub in view.subviews {
+            if let found = cancelButton(in: sub) { return found }
+        }
+        return nil
+    }
+
+    private static func axCancelPoint() -> CGPoint? {
+        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        var focused: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+              let focused else { return nil }
+        return axCancel(unsafeBitCast(focused, to: AXUIElement.self))
+    }
+
+    private static func axCancel(_ element: AXUIElement) -> CGPoint? {
+        var role: CFTypeRef?
+        var title: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
+        AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
+        let roleName = role.map { $0 as? String } ?? nil
+        let name = title.map { $0 as? String } ?? nil
+        if roleName == (kAXButtonRole as String), let name, Connect.isCancelTitle(name) {
+            var frame: CFTypeRef?
+            if AXUIElementCopyAttributeValue(element, kAXFrameAttribute as CFString, &frame) == .success, let frame {
+                var rect = CGRect.zero
+                let value = unsafeBitCast(frame, to: AXValue.self)
+                if AXValueGetValue(value, .cgRect, &rect) {
+                    return CGPoint(x: rect.midX, y: rect.midY)
+                }
+            }
+        }
+        var children: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
+              let children else { return nil }
+        let list = children as? NSArray ?? []
+        for item in list {
+            let child = unsafeBitCast(item as AnyObject, to: AXUIElement.self)
+            if let point = axCancel(child) { return point }
+        }
+        return nil
+    }
+
+    private static func clickCG(_ point: CGPoint) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
+              let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else { return }
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+        if let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
+        if let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
+    }
+
+    private static func appKitToCG(_ point: NSPoint) -> CGPoint {
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height ?? NSScreen.screens.first?.frame.height ?? 0
+        return CGPoint(x: point.x, y: height - point.y)
+    }
+
+    private static func savePanel(name: String, png: Bool) -> NSSavePanel {
         let panel = NSSavePanel()
         panel.directoryURL = FileManager.default.temporaryDirectory
         panel.nameFieldStringValue = name
         panel.canCreateDirectories = false
+        if png {
+            panel.allowedContentTypes = [.png]
+            panel.prompt = "Save"
+        }
         return panel
     }
 

@@ -84,7 +84,9 @@ enum Connect {
         window.makeKeyAndOrderFront(nil)
         assignDefaultButton(alert)
         repairLiveButtons(alert)
-        return alert.runModal()
+        let response = alert.runModal()
+        textGates[ObjectIdentifier(alert)] = nil
+        return response
     }
 
     /// Copy Return and Escape onto the buttons AppKit actually shows.
@@ -95,6 +97,7 @@ enum Connect {
             guard let match = alert.buttons.first(where: { $0.title == button.title && !button.title.isEmpty }) else { continue }
             button.tag = match.tag
             button.keyEquivalent = match.keyEquivalent
+            button.isEnabled = match.isEnabled
         }
     }
 
@@ -109,9 +112,21 @@ enum Connect {
 
     /// The app is active, and the HUD panel is not allowed to become key, before the dialog shows.
     static func holdHUDKey() {
+        let wasAccessory = NSApp.activationPolicy() != .regular
         NSApp.setActivationPolicy(.regular)
         HUDPanel.yieldsKeyToDialog = true
         if let key = NSApp.keyWindow as? HUDPanel { key.resignKey() }
+        activateFront()
+        // Switching off accessory status applies on the next turn. Activate again then,
+        // or a prompt shown while Chrome is front keeps sending keys to Chrome.
+        if wasAccessory || !NSApp.isActive {
+            DispatchQueue.main.async { activateFront() }
+        }
+    }
+
+    /// Bring Phosphor in front of whichever app was active.
+    static func activateFront() {
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -122,6 +137,26 @@ enum Connect {
                 && window.identifier?.rawValue.hasPrefix("Phosphor") == true
         }
         HUDPanel.yieldsKeyToDialog = stillOpen
+        guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+        hud.makeKeyAndOrderFront(nil)
+    }
+
+    private static var textGates: [ObjectIdentifier: NonEmptyGate] = [:]
+
+    /// Save stays disabled until one field has text. An empty Return does not confirm.
+    static func requireNonEmpty(_ alert: NSAlert, fields: [NSTextField]) {
+        let gate = NonEmptyGate(button: alert.buttons.first, fields: fields)
+        textGates[ObjectIdentifier(alert)] = gate
+        gate.apply()
+    }
+
+    /// Runs the alert. Nil when the user cancels or every field is blank.
+    static func confirmText(_ alert: NSAlert, fields: [NSTextField]) -> [String]? {
+        requireNonEmpty(alert, fields: fields)
+        guard run(alert) == .alertFirstButtonReturn else { return nil }
+        let values = fields.map { $0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard values.contains(where: { !$0.isEmpty }) else { return nil }
+        return values
     }
 
     private static func assignDefaultButton(_ alert: NSAlert) {
@@ -172,10 +207,11 @@ enum Connect {
             ?? tagged.first
             ?? found.first { $0.keyEquivalent == "\r" }
         if let button {
+            guard button.isEnabled else { return false }
             activate(button)
             return true
         }
-        if let button = window.defaultButtonCell?.controlView as? NSButton {
+        if let button = window.defaultButtonCell?.controlView as? NSButton, button.isEnabled {
             activate(button)
             return true
         }
@@ -486,8 +522,8 @@ enum Connect {
         box.addSubview(plan)
         box.addSubview(renewal)
         alert.accessoryView = box
-        guard run(alert) == .alertFirstButtonReturn else { return }
-        Prefs.shared.setSubscription(id: id, plan: plan.stringValue, renewal: renewal.stringValue)
+        guard let values = confirmText(alert, fields: [plan, renewal]) else { return }
+        Prefs.shared.setSubscription(id: id, plan: values[0], renewal: values.count > 1 ? values[1] : "")
         Prefs.shared.setDisplay(id, .always)
         saved()
     }
@@ -499,6 +535,41 @@ enum Connect {
         alert.informativeText = T.t("connect.keyRejected")
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         run(alert)
+    }
+}
+
+/// Disables Save while every field is blank, including after the user deletes the text.
+final class NonEmptyGate: NSObject, NSTextFieldDelegate {
+    weak var button: NSButton?
+    let fields: [NSTextField]
+
+    init(button: NSButton?, fields: [NSTextField]) {
+        self.button = button
+        self.fields = fields
+        super.init()
+        for field in fields { field.delegate = self }
+        NotificationCenter.default.addObserver(self, selector: #selector(changed(_:)), name: NSControl.textDidChangeNotification, object: nil)
+    }
+
+    func controlTextDidChange(_ obj: Notification) { apply() }
+
+    @objc private func changed(_ note: Notification) {
+        guard let field = note.object as? NSTextField, fields.contains(where: { $0 === field }) else { return }
+        apply()
+    }
+
+    func apply() {
+        let filled = fields.contains { !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        button?.isEnabled = filled
+        guard let window = button?.window, let title = button?.title else { return }
+        func walk(_ view: NSView) {
+            if let live = view as? NSButton, live.title == title { live.isEnabled = filled }
+            view.subviews.forEach(walk)
+        }
+        if let content = window.contentView {
+            walk(content)
+            if let host = content.superview { walk(host) }
+        }
     }
 }
 

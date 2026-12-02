@@ -1,3 +1,13 @@
+Phosphor 0.4.29
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The receipt save panel opens after the menu closes, the same way export does, so the first Cancel click closes it. Return confirms a save panel without dropping the open-and-save service, and the file is written.
+
+A dialog activates Phosphor before it appears, including when another app is front. After it closes, the HUD is key again.
+
+The first hover opens a panel on the right edge and both right corners, the same as the left. A blank GitHub account, reset feed, or subscription keeps the saved value.
+
 Phosphor 0.4.28
 
 Test build. Not the public latest. The public latest stays 0.4.15.

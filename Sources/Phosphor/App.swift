@@ -232,14 +232,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 ?? (event.window as? NSSavePanel)
                 ?? (NSApp.keyWindow as? NSSavePanel)
             if let save {
+                // ok: and cancel: dismiss the panel. stopModal on top of that drops the
+                // open-and-save service, so Return confirms and no file is written.
                 if KeyChord.isEscape(flags, code) {
                     save.cancel(nil)
-                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .cancel) }
                     return nil
                 }
                 if code == 36, flags.intersection([.command, .control, .option]).isEmpty {
                     save.ok(nil)
-                    if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .OK) }
                     return nil
                 }
                 return event
@@ -315,6 +315,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.contentView = host
         panel.installEdgeTracking()
         panel.onPointerEntered = { [weak self] in self?.hoverOpenTucked() }
+        NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+            guard DockModel.shared.tucked else { return }
+            MainActor.assumeIsolated { self?.pollDock() }
+        }
 
         if staged {
             setUpStage()
@@ -857,33 +861,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ]
         var failures: [String] = []
         for (name, edge, origin) in spots {
-            DockModel.shared.pinned = false
-            DockModel.shared.edge = nil
-            DockModel.shared.open = false
-            dockBounds = nil
-            reopenAfter = nil
-            edgeReopen = .ready
-            wallSince = nil
-            panel.place(NSRect(x: origin.x, y: origin.y, width: 320, height: 360), reason: "audit-place")
-            tuckIntoEdge(edge)
-            warpMouse(NSPoint(x: vis.midX, y: vis.midY))
-            let hold = Date().addingTimeInterval(EdgeDock.reopenHold + 0.04)
-            while Date() < hold { pollDock() }
-            let strip = panel.frame
-            let hit = NSPoint(x: strip.midX, y: min(max(strip.midY, vis.minY + 2), vis.maxY - 2))
-            warpMouse(hit)
-            var opened = !DockModel.shared.tucked
-            let deadline = Date().addingTimeInterval(0.35)
-            while !opened && Date() < deadline {
-                pollDock()
-                opened = !DockModel.shared.tucked
+            var hits = 0
+            for _ in 0..<10 {
+                DockModel.shared.pinned = false
+                DockModel.shared.edge = nil
+                DockModel.shared.open = false
+                dockBounds = nil
+                reopenAfter = nil
+                edgeReopen = .ready
+                wallSince = nil
+                panel.place(NSRect(x: origin.x, y: origin.y, width: 320, height: 360), reason: "audit-place")
+                tuckIntoEdge(edge)
+                warpMouse(NSPoint(x: vis.midX, y: vis.midY))
+                let hold = Date().addingTimeInterval(EdgeDock.reopenHold + 0.04)
+                while Date() < hold { pollDock() }
+                let strip = panel.frame
+                let hit = NSPoint(x: strip.midX, y: min(max(strip.midY, vis.minY + 2), vis.maxY - 2))
+                warpMouse(hit)
+                var opened = !DockModel.shared.tucked
+                let deadline = Date().addingTimeInterval(0.35)
+                while !opened && Date() < deadline {
+                    pollDock()
+                    opened = !DockModel.shared.tucked
+                }
+                if opened { hits += 1 }
             }
-            if opened {
-                print("PASS edge \(name)")
+            if hits == 10 {
+                print("PASS edge \(name) 10/10")
             } else {
-                let whereNow = NSEvent.mouseLocation
-                failures.append("edge \(name) stayed tucked (mouse \(Int(whereNow.x)),\(Int(whereNow.y)) hit \(Int(hit.x)),\(Int(hit.y)))")
-                print("FAIL edge \(name)")
+                failures.append("edge \(name) \(hits)/10")
+                print("FAIL edge \(name) \(hits)/10")
             }
         }
         warpMouse(NSPoint(x: vis.midX, y: vis.midY))
@@ -1719,7 +1726,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc private func resetOrder() { store.resetOrder() }
     @objc private func rescanProviders() { Task { await store.registry.rescan(); store.refresh() } }
-    @objc private func saveReceipt() { Receipt.save(store: store) }
+    /// The export panel waits until the menu stops tracking. Opening the receipt panel
+    /// inside the menu action eats the first Cancel click.
+    @objc private func saveReceipt() {
+        afterMenu { [weak self] in
+            guard let self else { return }
+            Receipt.save(store: self.store)
+        }
+    }
     @objc private func toggleDevStats() {
         prefs.showDevStats.toggle()
         if prefs.showDevStats { store.dev.refreshIfDue(force: true); store.logs.refreshIfDue() }
@@ -1742,8 +1756,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.devAccount
         field.placeholderString = "login"
         alert.accessoryView = field
-        guard Connect.run(alert) == .alertFirstButtonReturn else { return }
-        store.dev.useAccount(field.stringValue)
+        guard let login = Connect.confirmText(alert, fields: [field])?.first else { return }
+        store.dev.useAccount(login)
     }
     @objc private func pickRepoRoots() {
         afterMenu { [weak self] in self?.presentRepoRoots() }
@@ -1786,8 +1800,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.resetFeedURL
         field.placeholderString = ResetFeed.feedURLPlaceholder
         alert.accessoryView = field
-        guard Connect.run(alert) == .alertFirstButtonReturn else { return }
-        prefs.resetFeedURL = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = Connect.confirmText(alert, fields: [field])?.first else { return }
+        prefs.resetFeedURL = url
         store.resetNews.refreshIfDue(force: true)
     }
     @objc private func pickIconColor(_ sender: NSMenuItem) {

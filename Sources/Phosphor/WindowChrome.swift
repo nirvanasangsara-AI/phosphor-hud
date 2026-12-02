@@ -114,16 +114,28 @@ final class HUDPanel: NSPanel {
         }
         view.addTrackingArea(NSTrackingArea(
             rect: view.bounds,
-            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            options: [.mouseEnteredAndExited, .mouseMoved, .activeAlways, .inVisibleRect],
             owner: self,
             userInfo: nil
         ))
     }
 
     override func mouseEntered(with event: NSEvent) {
+        noteStripHover()
+        super.mouseEntered(with: event)
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        noteStripHover()
+        updateResizeCursor(at: event.locationInWindow)
+        super.mouseMoved(with: event)
+    }
+
+    /// The right screen edge sometimes drops the first mouseEntered. A move over the strip
+    /// is the same hover.
+    private func noteStripHover() {
         let thin = frame.width <= EdgeDock.thickness + 2 || frame.height <= EdgeDock.thickness + 2
         if thin { MainActor.assumeIsolated { self.onPointerEntered?() } }
-        super.mouseEntered(with: event)
     }
 
     /// super.keyDown ends in NSBeep when nothing handles the key. Swallow it.
@@ -272,11 +284,6 @@ final class HUDPanel: NSPanel {
             return
         }
         super.sendEvent(event)
-    }
-
-    override func mouseMoved(with event: NSEvent) {
-        updateResizeCursor(at: event.locationInWindow)
-        super.mouseMoved(with: event)
     }
 
     private func updateResizeCursor(at p: NSPoint) {

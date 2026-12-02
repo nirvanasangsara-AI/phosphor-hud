@@ -64,7 +64,7 @@ audit_dialogs() {
   "$app/Contents/MacOS/Phosphor" --dialog-audit &
   PID=$!
   local second
-  for second in $(seq 1 120); do
+  for second in $(seq 1 180); do
     if ! kill -0 "$PID" >/dev/null 2>&1; then
       set +e
       wait "$PID"
