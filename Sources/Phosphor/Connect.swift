@@ -155,9 +155,36 @@ enum Connect {
         }
         HUDPanel.yieldsKeyToDialog = stillOpen
         guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
-        activateFront()
-        hud.orderFrontRegardless()
-        hud.makeKeyAndOrderFront(nil)
+        let deadline = Date().addingTimeInterval(0.4)
+        while Date() < deadline {
+            activateFront()
+            hud.orderFrontRegardless()
+            hud.makeKeyAndOrderFront(nil)
+            if NSApp.keyWindow === hud { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    /// `closing` is the window that just closed. It can still report itself visible inside windowDidClose.
+    static func releaseHUDKey(closing: NSWindow?) {
+        if let closing {
+            let stillOpen = NSApp.windows.contains { window in
+                window !== closing && window.isVisible && !(window is HUDPanel)
+                    && window.identifier?.rawValue.hasPrefix("Phosphor") == true
+            }
+            HUDPanel.yieldsKeyToDialog = stillOpen
+            guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+            let deadline = Date().addingTimeInterval(0.4)
+            while Date() < deadline {
+                activateFront()
+                hud.orderFrontRegardless()
+                hud.makeKeyAndOrderFront(nil)
+                if NSApp.keyWindow === hud { return }
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+            return
+        }
+        releaseHUDKey()
     }
 
     private static var textGates: [ObjectIdentifier: NonEmptyGate] = [:]

@@ -374,9 +374,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         HUDTips.install()
         if CommandLine.arguments.contains("--launch-prompt") {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
-                self?.auditLaunchPrompt()
-            }
+            // A background LSUIElement app can nap a 1.5s timer for longer than the check waits.
+            // Run the prompt on this turn, then wait until activation has settled before it is shown.
+            auditLaunchPrompt()
             return
         }
         if DialogAudit.enabled {
@@ -729,8 +729,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func startDockPoll() {
         guard dockPoll == nil else { return }
-        dockPoll = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.pollDock() }
+        dockPoll = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.pollDock() }
         }
     }
 
@@ -971,6 +971,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Cold-launch logo prompt. Another app is already front. Phosphor must become front.
     func auditLaunchPrompt() {
         let result = CommandLine.arguments.drop(while: { $0 != "--launch-prompt" }).dropFirst().first
+        if let result { try? "PROMPT".write(toFile: result, atomically: true, encoding: .utf8) }
         // waitUntilFront can take a second. A stop scheduled sooner fires before the alert exists.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
