@@ -102,21 +102,51 @@ enum Connect {
 
     private static func assignDefaultButton(_ alert: NSAlert) {
         let window = alert.window
-        let button = alert.buttons.first { $0.keyEquivalent == "\r" } ?? alert.buttons.first
-        if let cell = button?.cell as? NSButtonCell {
-            window.defaultButtonCell = cell
+        // The first button is Return. A following Cancel button is Escape.
+        // AppKit swaps these when a button is merely titled Cancel, which sent
+        // Return to Cancel and Escape to Save.
+        if let first = alert.buttons.first {
+            first.keyEquivalent = "\r"
+            if alert.buttons.count > 1 {
+                let second = alert.buttons[1]
+                second.keyEquivalent = isCancelTitle(second.title) || isCancelTitle(first.title) ? "\u{1b}" : ""
+                if isCancelTitle(first.title) { second.keyEquivalent = "" }
+            }
+            if let cell = first.cell as? NSButtonCell {
+                window.defaultButtonCell = cell
+            }
         }
+        let button = alert.buttons.first
         let field = firstTextField(in: window.contentView)
         let initial: NSView? = field ?? button
         window.initialFirstResponder = initial
         if let initial { window.makeFirstResponder(initial) }
     }
 
-    /// Escape clicks Cancel, or the only button on a one-button alert such as the hide hint.
+    /// Return clicks the button whose key equivalent is Return, which is the first button.
+    @discardableResult
+    static func clickDefault(in window: NSWindow) -> Bool {
+        let found = buttons(in: window.contentView)
+        if let button = found.first(where: { $0.keyEquivalent == "\r" }) {
+            button.performClick(nil)
+            return true
+        }
+        if let button = window.defaultButtonCell?.controlView as? NSButton {
+            button.performClick(nil)
+            return true
+        }
+        return false
+    }
+
+    /// Escape clicks the Cancel button, or the only button on a one-button alert.
     @discardableResult
     static func clickEscape(in window: NSWindow) -> Bool {
         let found = buttons(in: window.contentView)
-        if let cancel = found.first(where: { isCancelTitle($0.title) || $0.keyEquivalent == "\u{1b}" }) {
+        if let cancel = found.first(where: { isCancelTitle($0.title) }) {
+            cancel.performClick(nil)
+            return true
+        }
+        if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
             cancel.performClick(nil)
             return true
         }

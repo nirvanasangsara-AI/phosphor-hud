@@ -248,10 +248,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return event
             }
             if code == 36, flags.intersection([.command, .control, .option]).isEmpty, let modal = NSApp.modalWindow {
-                if let button = modal.defaultButtonCell?.controlView as? NSButton {
-                    button.performClick(nil)
-                    return nil
-                }
+                if Connect.clickDefault(in: modal) { return nil }
             }
             if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
                 if let modal = NSApp.modalWindow {
