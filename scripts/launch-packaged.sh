@@ -59,6 +59,35 @@ launch_for_15s() {
   echo "• $app stayed up for 15s"
 }
 
+# `open` while TextEdit is front. A direct exec of the binary is already the foreground process.
+launch_prompt() {
+  local app="$1"
+  local result="$WORK/launch-prompt.txt"
+  rm -f "$result"
+  open -a TextEdit
+  local second
+  for second in $(seq 1 10); do
+    sleep 0.3
+  done
+  open "$app" --args --launch-prompt "$result"
+  for second in $(seq 1 25); do
+    if [[ -f "$result" ]]; then
+      cat "$result"
+      if grep -q '^PASS' "$result"; then
+        echo "• launch prompt passed"
+        osascript -e 'tell application "TextEdit" to quit' >/dev/null 2>&1 || true
+        return
+      fi
+      echo "error: launch prompt failed" >&2
+      osascript -e 'tell application "TextEdit" to quit' >/dev/null 2>&1 || true
+      exit 1
+    fi
+    sleep 1
+  done
+  echo "error: launch prompt did not finish" >&2
+  exit 1
+}
+
 audit_dialogs() {
   local app="$1"
   "$app/Contents/MacOS/Phosphor" --dialog-audit &
@@ -87,6 +116,7 @@ audit_dialogs() {
 
 unzip -q "$ZIP" -d "$WORK/zip"
 assert_bundle "$WORK/zip/Phosphor.app"
+launch_prompt "$WORK/zip/Phosphor.app"
 audit_dialogs "$WORK/zip/Phosphor.app"
 launch_for_15s "$WORK/zip/Phosphor.app"
 

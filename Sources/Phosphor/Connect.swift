@@ -70,6 +70,10 @@ enum Connect {
     static var lastClickedTitle = ""
     /// Every button a key activated, in order. A second entry means a second key arrived.
     static var clickLog: [String] = []
+    /// Return reached a modal whose default button did not take it. AppKit then beeps.
+    static var passedThroughReturns = 0
+    /// True when the alert was shown only after Phosphor was already the front app.
+    static var shownWhileActive = false
     /// performClick can re-enter the key monitor. Ignore that nested call.
     private static var clicking = false
     /// Titles seen on the window when that click was chosen.
@@ -84,6 +88,7 @@ enum Connect {
         window.makeKeyAndOrderFront(nil)
         assignDefaultButton(alert)
         repairLiveButtons(alert)
+        shownWhileActive = NSApp.isActive
         let response = alert.runModal()
         textGates[ObjectIdentifier(alert)] = nil
         return response

@@ -33,6 +33,7 @@ enum DialogAudit {
         record("key confirm escape", exercise(keyConfirm(), key: 53, title: "Cancel"))
         record("key entry escape", exercise(keyEntry(), key: 53, title: "Cancel"))
         record("key entry return", exercise(keyEntry(), key: 36, title: "Save"))
+        record("hide hint one click", hideHintClicks())
         record("hide hint return", exercise(HideHint.alert(), key: 36, title: T.t("menu.ok")))
         record("hide hint escape", exercise(HideHint.alert(), key: 53, title: T.t("menu.ok")))
         record("logo prompt escape", exercise(logoPrompt(), key: 53, title: "Keep monograms"))
@@ -70,6 +71,8 @@ enum DialogAudit {
         record("repo open cancel click", exerciseClickCancel(openPanel()))
         record("receipt return writes file", exerciseSaveFile(name: "phosphor-audit.png", png: true))
         record("export return writes file", exerciseSaveFile(name: "events.json", png: false))
+        record("settings window key", app.auditCloseSettings())
+        record("phone window key", app.auditClosePhone())
         record("settings", exerciseWindow(id: "PhosphorSettings") {
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200),
                                   styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -429,6 +432,50 @@ enum DialogAudit {
         return alert
     }
 
+    /// One real click on OK must dismiss the hint. A second click means the first was swallowed.
+    @MainActor
+    private static func hideHintClicks() -> String? {
+        let alert = HideHint.alert()
+        var clicks = 0
+        _ = scheduleClick {
+            let window = NSApp.modalWindow ?? alert.window
+            window.makeKeyAndOrderFront(nil)
+            guard let button = window.contentView.flatMap({ okButton(in: $0) })
+                    ?? okButton(in: window.contentView?.superview) else {
+                return
+            }
+            let host = button.window ?? window
+            let screen = host.convertToScreen(button.convert(button.bounds, to: nil))
+            let point = appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
+            clicks += 1
+            clickCG(point)
+            let until = Date().addingTimeInterval(0.35)
+            while NSApp.modalWindow != nil && Date() < until {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+            if NSApp.modalWindow != nil {
+                clicks += 1
+                clickCG(point)
+            }
+        }
+        _ = Connect.run(alert)
+        AuditClock.ticket += 1
+        drain()
+        if clicks == 0 { return "OK button was not clicked" }
+        if clicks > 1 { return "OK needed \(clicks) clicks" }
+        if NSApp.modalWindow != nil { return "OK click did not close the hint" }
+        return nil
+    }
+
+    private static func okButton(in view: NSView?) -> NSButton? {
+        guard let view else { return nil }
+        if let button = view as? NSButton, button.title == T.t("menu.ok") || button.title == "OK" { return button }
+        for sub in view.subviews {
+            if let found = okButton(in: sub) { return found }
+        }
+        return nil
+    }
+
     /// TextEdit is frontmost, then an alert must make Phosphor active before the key is handled.
     @MainActor
     private static func activateOverFrontApp() -> String? {
@@ -459,6 +506,7 @@ enum DialogAudit {
     private static func emptyKeeps(seed: () -> Void, read: () -> String, write: (String) -> Void, make: () -> (NSAlert, [NSTextField])) -> String? {
         seed()
         let before = read()
+        let beeps = Connect.passedThroughReturns
         let (alert, fields) = make()
         let note = Note()
         _ = schedule(36) { note.text = keyProblem(expectingDefault: false) }
@@ -468,6 +516,7 @@ enum DialogAudit {
         if let values { write(values.joined(separator: "\n")) }
         if let problem = note.text { return problem }
         if read() != before || values != nil { return "empty return changed the saved value" }
+        if Connect.passedThroughReturns > beeps { return "empty return was passed to the system and beeps" }
         return hudKeyProblem()
     }
 
@@ -476,6 +525,7 @@ enum DialogAudit {
         let id = "audit-plan"
         Prefs.shared.setSubscription(id: id, plan: "Pro", renewal: "2026-12-01")
         let before = Prefs.shared.subscriptionNotes[id] ?? ""
+        let beeps = Connect.passedThroughReturns
         let alert = NSAlert()
         alert.messageText = "Plan"
         alert.informativeText = "Renewal"
@@ -500,6 +550,7 @@ enum DialogAudit {
         if (Prefs.shared.subscriptionNotes[id] ?? "") != before || values != nil {
             return "empty return changed the saved plan"
         }
+        if Connect.passedThroughReturns > beeps { return "empty return was passed to the system and beeps" }
         return hudKeyProblem()
     }
 

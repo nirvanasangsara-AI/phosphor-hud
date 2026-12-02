@@ -255,6 +255,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let alert = Connect.front { Connect.repairLiveButtons(alert) }
             if code == 36, flags.intersection([.command, .control, .option]).isEmpty, let modal = NSApp.modalWindow {
                 if Connect.clickDefault(in: modal) { return nil }
+                Connect.passedThroughReturns += 1
             }
             if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
                 if let modal = NSApp.modalWindow {
@@ -366,6 +367,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         HUDTips.install()
+        if CommandLine.arguments.contains("--launch-prompt") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                self?.auditLaunchPrompt()
+            }
+            return
+        }
         if DialogAudit.enabled {
             let code = DialogAudit.run(self)
             exit(code)
@@ -877,12 +884,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let hold = Date().addingTimeInterval(EdgeDock.reopenHold + 0.04)
                 while Date() < hold { pollDock() }
                 let strip = panel.frame
-                let hit = NSPoint(x: strip.midX, y: min(max(strip.midY, vis.minY + 2), vis.maxY - 2))
+                let display = screen.frame
+                let hit: NSPoint
+                switch edge {
+                case .left: hit = NSPoint(x: display.minX + 1, y: min(max(strip.midY, display.minY + 2), display.maxY - 2))
+                case .right: hit = NSPoint(x: display.maxX - 1, y: min(max(strip.midY, display.minY + 2), display.maxY - 2))
+                case .bottom: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: display.minY + 1)
+                case .top: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: display.maxY - 1)
+                }
                 warpMouse(hit)
+                // A warp does not send mouseEntered. Only the app's own position poll may open the strip.
                 var opened = !DockModel.shared.tucked
-                let deadline = Date().addingTimeInterval(0.35)
+                let deadline = Date().addingTimeInterval(0.6)
                 while !opened && Date() < deadline {
-                    pollDock()
+                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
                     opened = !DockModel.shared.tucked
                 }
                 if opened { hits += 1 }
@@ -898,6 +913,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return failures
     }
 
+    /// The real Settings and Phone windows. Closing them must hand key back to the HUD.
+    func auditCloseSettings() -> String? {
+        SettingsWindow.show(store: store)
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "PhosphorSettings" }) else {
+            return "Settings window did not open"
+        }
+        window.performClose(nil)
+        if NSApp.keyWindow is HUDPanel { return nil }
+        return "HUD is not key after Settings closed"
+    }
+
+    func auditClosePhone() -> String? {
+        PhoneSyncPanel.shared.show(store: store)
+        guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "PhosphorPhone" }) else {
+            return "Phone window did not open"
+        }
+        window.performClose(nil)
+        if NSApp.keyWindow is HUDPanel { return nil }
+        return "HUD is not key after Phone sync closed"
+    }
+
+    /// Cold-launch logo prompt. Another app is already front. Phosphor must become front.
+    func auditLaunchPrompt() {
+        let result = CommandLine.arguments.drop(while: { $0 != "--launch-prompt" }).dropFirst().first
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
+        }
+        askAboutLogos()
+        let ok = Connect.shownWhileActive
+        let line = ok ? "PASS launch prompt active" : "FAIL launch prompt active shownWhileActive=\(Connect.shownWhileActive)"
+        print(line)
+        fflush(stdout)
+        if let result {
+            try? line.write(toFile: result, atomically: true, encoding: .utf8)
+        }
+        exit(ok ? 0 : 1)
+    }
+
     /// Drops the panel at several heights on every display. A mid-screen release must stay there.
     func dragAudit() -> [String] {
         guard let panel else { return ["drag: no panel"] }
@@ -906,7 +959,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         var failures: [String] = []
         for screen in screens {
             let vis = screen.visibleFrame
-            let size = NSSize(width: min(320, vis.width * 0.4), height: min(200, vis.height * 0.3))
+            // A short panel never puts its top near the menu bar. The MacBook's 35% case does.
+            let size = NSSize(width: min(320, vis.width * 0.4), height: max(120, vis.height - 20))
             for fraction in [0.35, 0.5, 0.65] as [CGFloat] {
                 DockModel.shared.edge = nil
                 DockModel.shared.open = false
@@ -920,7 +974,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 panel.finishDrag(at: NSPoint(x: x, y: y), size: size)
                 let got = panel.frame
                 let name = "\(screen.localizedName) \(Int(fraction * 100))%"
-                if abs(got.minY - y) > 3 || abs(got.minX - x) > 3 {
+                if abs(got.minY - y) > 2 || abs(got.minX - x) > 2 {
                     failures.append("drag \(name) landed (\(Int(got.minX)),\(Int(got.minY))) wanted (\(Int(x)),\(Int(y)))")
                     print("FAIL drag \(name)")
                 } else {
