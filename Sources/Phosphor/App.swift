@@ -166,6 +166,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
         panel.onStripClick = { [weak self] in self?.openTuckedStrip() }
+        panel.onGripEnd = { [weak self] key in
+            guard let self, let scope = ReorderModel.shared.scopes[key] else { return }
+            ReorderModel.shared.finish(key, scope: scope, store: self.store)
+        }
         panel.delegate = self
         CollapseInput.send = { [weak self] event in
             self?.sendCollapse(event)
@@ -945,27 +949,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if prefs.hudUserSized {
             providers.addItem(item(T.t("menu.resetWindowSize"), #selector(resetWindowSize)))
         }
-        var lastFamily: String?
-        for s in store.snapshots {
-            let fam = ProviderFamilies.family(of: s.id)
-            if let fam, fam.id != lastFamily {
+        for unit in FamilyLayout.units(store.snapshots.map(\.id)) {
+            let rows: [ProviderSnapshot]
+            let family: ProviderFamily?
+            switch unit {
+            case .single(let id):
+                family = nil
+                rows = store.snapshots.filter { $0.id == id }
+            case .family(let fam, let ids):
+                family = fam
+                rows = ids.compactMap { id in store.snapshots.first { $0.id == id } }
                 let h = NSMenuItem(title: fam.name, action: nil, keyEquivalent: ""); h.isEnabled = false
                 providers.addItem(h)
             }
-            lastFamily = fam?.id
-            let label: String
-            switch s.state {
-            case .unavailable(let why): label = "\(s.info.name) — \(why)"
-            case .error(let why): label = "\(s.info.name) — ⚠︎ \(why)"
-            default: label = s.info.name
+            for s in rows {
+                let label: String
+                switch s.state {
+                case .unavailable(let why): label = "\(s.info.name) — \(why)"
+                case .error(let why): label = "\(s.info.name) — ⚠︎ \(why)"
+                default: label = s.info.name
+                }
+                let stale = store.accounts[s.id]?.staleText.map { " — ⚠︎ \($0.lowercased())" } ?? ""
+                let down = store.status.health[s.id].map { " — ● \($0.level.label.lowercased())" } ?? ""
+                let i = item(label + stale + down, #selector(toggleProvider(_:)))
+                i.indentationLevel = family == nil ? 0 : 1
+                i.representedObject = s.id
+                i.state = prefs.display(for: s.id) == .hidden ? .off : .on
+                providers.addItem(i)
             }
-            let stale = store.accounts[s.id]?.staleText.map { " — ⚠︎ \($0.lowercased())" } ?? ""
-            let down = store.status.health[s.id].map { " — ● \($0.level.label.lowercased())" } ?? ""
-            let i = item(label + stale + down, #selector(toggleProvider(_:)))
-            i.indentationLevel = fam == nil ? 0 : 1
-            i.representedObject = s.id
-            i.state = prefs.display(for: s.id) == .hidden ? .off : .on
-            providers.addItem(i)
         }
         let offline = store.snapshots.filter {
             !$0.isConnected && Connect.supported.contains($0.id)

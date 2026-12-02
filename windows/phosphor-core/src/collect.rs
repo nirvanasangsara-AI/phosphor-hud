@@ -233,6 +233,7 @@ pub fn load_hud(opt: &HudOptions<'_>) -> HudModel {
     for row in &mut rows {
         fill_facts(row, &ledger, opt);
     }
+    dedupe_rows(&mut rows);
     sort_rows(&mut rows);
     let footer = footer(opt, &ledger, &screens);
     let chart = crate::chart::build_chart(&ledger, opt.prices, opt.now, opt.tz_offset_secs);
@@ -1394,6 +1395,11 @@ fn footer(
     }
 }
 
+fn dedupe_rows(rows: &mut Vec<ProviderRow>) {
+    let mut seen = std::collections::HashSet::new();
+    rows.retain(|row| seen.insert(row.id.clone()));
+}
+
 fn sort_rows(rows: &mut [ProviderRow]) {
     rows.sort_by(|a, b| {
         a.name
@@ -1685,6 +1691,7 @@ fn demo_model(now: f64, tz: i32) -> HudModel {
     rows.push(fixed_row("antigravity"));
     rows.push(fixed_row("muse"));
     rows.push(fixed_row("grokbot"));
+    dedupe_rows(&mut rows);
     sort_rows(&mut rows);
     HudModel {
         rows,

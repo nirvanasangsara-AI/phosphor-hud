@@ -65,6 +65,8 @@ final class HUDPanel: NSPanel {
     var quitting = false
     /// A click on the tucked strip opens it. The panel does not know the dock model.
     var onStripClick: (@MainActor () -> Void)?
+    /// A grip drag finished. The window frame is unchanged.
+    var onGripEnd: (@MainActor (String) -> Void)?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -189,8 +191,9 @@ final class HUDPanel: NSPanel {
                 return
             }
             let p = event.locationInWindow
-            if MainActor.assumeIsolated({ ReorderModel.shared.isGrip(CGPoint(x: p.x, y: frame.height - p.y)) }) {
-                super.sendEvent(event)
+            let top = CGPoint(x: p.x, y: frame.height - p.y)
+            if let key = MainActor.assumeIsolated({ ReorderModel.shared.gripKey(at: top) }) {
+                trackGrip(key, from: event)
                 return
             }
             if let edge = ResizeEdge.at(p, size: frame.size) {
@@ -224,6 +227,31 @@ final class HUDPanel: NSPanel {
         } else {
             NSCursor.arrow.set()
         }
+    }
+
+    /// The ≡ handle consumes the mouse. The window origin is not part of this drag.
+    private func trackGrip(_ key: String, from start: NSEvent) {
+        let origin = frame.origin
+        let movable = isMovableByWindowBackground
+        isMovableByWindowBackground = false
+        defer { isMovableByWindowBackground = movable }
+        let startTop = frame.height - start.locationInWindow.y
+        MainActor.assumeIsolated { ReorderModel.shared.dragging = key }
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
+            guard let ev = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
+                                           until: deadline, inMode: .eventTracking, dequeue: true)
+            else { break }
+            if ev.type == .leftMouseUp { break }
+            let dy = (frame.height - ev.locationInWindow.y) - startTop
+            MainActor.assumeIsolated { ReorderModel.shared.offset = dy }
+        }
+        MainActor.assumeIsolated {
+            self.onGripEnd?(key)
+            ReorderModel.shared.dragging = nil
+            ReorderModel.shared.offset = 0
+        }
+        if frame.origin != origin { setFrameOrigin(origin) }
     }
 
     // MARK: Magnetic drag

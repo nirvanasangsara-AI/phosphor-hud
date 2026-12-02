@@ -225,17 +225,9 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// A saved plan is part of the row set even when the refresh that was already running missed it.
+    /// A saved plan replaces whatever row is already on screen, including one built before the save.
     private func withSavedSubscriptions(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
-        var snaps = snaps
-        for id in ["perplexity", "suno"] {
-            let note = Prefs.shared.subscription(for: id)
-            guard !note.plan.isEmpty || !note.renewal.isEmpty else { continue }
-            guard Prefs.shared.display(for: id) != .hidden else { continue }
-            guard !snaps.contains(where: { $0.id == id }), let spec = ProviderCatalog.spec(id) else { continue }
-            snaps.append(ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal))
-        }
-        return snaps
+        SubscriptionRows.apply(snaps) { id in Prefs.shared.subscription(for: id) }
     }
 
     /// Puts a just-saved subscription on screen before the next full refresh returns.

@@ -31,6 +31,24 @@ import Testing
         #expect(RowOrdering.merge(custom: ["x", "a", "b"], scope: ["b", "a"]) == ["b", "a", "x"])
     }
 
+    @Test func googleAIIsOneGroupEvenWhenNamesAreApart() {
+        let ids = ["claude", "gemini", "codex", "antigravity", "gemini", "vertex"]
+        let units = FamilyLayout.units(ids)
+        let families = units.compactMap { unit -> [String]? in
+            if case .family(let family, let members) = unit, family.id == "google" { return members }
+            return nil
+        }
+        #expect(families == [["gemini", "antigravity", "vertex"]])
+    }
+
+    @Test func legendStopsAtTwoLines() {
+        let widths = Array(repeating: CGFloat(70), count: 12)
+        let pack = LegendRows.pack(widths: widths, maxWidth: 330, maxLines: 2, spacing: 4, overflowWidth: 28)
+        #expect(pack.shown < 12)
+        #expect(pack.shown + pack.overflow == 12)
+        #expect(pack.shown >= 4)
+    }
+
     @Test func familyLookup() {
         #expect(ProviderFamilies.family(of: "gemini-api")?.id == "google")
         #expect(ProviderFamilies.family(of: "codex") == nil)

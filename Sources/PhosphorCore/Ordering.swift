@@ -26,6 +26,67 @@ public enum ProviderFamilies {
     }
 }
 
+/// One pass over row ids. A family is a single unit even when alphabetical order
+/// separates its members, and a repeated id is kept once.
+public enum FamilyLayout {
+    public enum Unit: Equatable, Sendable {
+        case single(String)
+        case family(ProviderFamily, [String])
+    }
+
+    public static func units(_ ids: [String]) -> [Unit] {
+        var seen = Set<String>()
+        var members: [String: [String]] = [:]
+        var order: [String] = []
+        for id in ids {
+            guard seen.insert(id).inserted else { continue }
+            let key = ProviderFamilies.family(of: id)?.key ?? id
+            if members[key] == nil { order.append(key) }
+            members[key, default: []].append(id)
+        }
+        return order.map { key in
+            let rows = members[key] ?? []
+            if let family = ProviderFamilies.all.first(where: { $0.key == key }) {
+                return .family(family, rows)
+            }
+            return .single(rows[0])
+        }
+    }
+}
+
+/// How many legend chips fit on `maxLines` at `maxWidth`. The rest is an overflow count.
+public enum LegendRows {
+    public static func pack(widths: [CGFloat], maxWidth: CGFloat, maxLines: Int = 2,
+                            spacing: CGFloat = 4, overflowWidth: CGFloat = 28) -> (shown: Int, overflow: Int) {
+        guard !widths.isEmpty, maxWidth > 0, maxLines > 0 else { return (0, widths.count) }
+        func lines(for count: Int, reserveOverflow: Bool) -> Int {
+            var line = 1
+            var x: CGFloat = 0
+            let limit = maxWidth - (reserveOverflow ? overflowWidth + spacing : 0)
+            for width in widths.prefix(count) {
+                let next = x == 0 ? width : x + spacing + width
+                if next > maxWidth, x > 0 {
+                    line += 1
+                    x = width
+                } else {
+                    x = next
+                }
+                if line == maxLines, x > limit, reserveOverflow { return maxLines + 1 }
+            }
+            return line
+        }
+        if lines(for: widths.count, reserveOverflow: false) <= maxLines {
+            return (widths.count, 0)
+        }
+        var fit = 0
+        for count in 1...widths.count {
+            if lines(for: count, reserveOverflow: true) <= maxLines { fit = count }
+            else { break }
+        }
+        return (fit, widths.count - fit)
+    }
+}
+
 /// Row order in the HUD: top-level units (a single row, or a whole family group) and, inside a group,
 /// its members. A custom order (from dragging rows) wins; anything not in it keeps the default order
 /// after the ones that are.

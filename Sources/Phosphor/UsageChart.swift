@@ -293,14 +293,15 @@ struct UsageChartView: View {
 
     private func legendChip(_ id: String) -> some View {
         let name = ProviderInfo.lookup(id).name
-        return HStack(spacing: 3) {
-            Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
+        return HStack(spacing: 2) {
+            Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 4, height: 4)
             Text(theme.name(name))
-                .font(theme.font(8))
+                .font(theme.font(7))
                 .foregroundStyle(theme.dim)
                 .lineLimit(1)
                 .truncationMode(.tail)
-                }
+                .frame(maxWidth: 72, alignment: .leading)
+        }
         .fixedSize(horizontal: true, vertical: true)
         .help(name)
     }
@@ -310,11 +311,28 @@ struct UsageChartView: View {
         return (sourcesShown + extraLegend).filter { seen.insert($0).inserted }
     }
 
+    private var legendPack: (shown: [String], overflow: [String]) {
+        let widths = legendIDs.map { id -> CGFloat in
+            let count = min(ProviderInfo.lookup(id).name.count, 12)
+            return CGFloat(count) * 4.2 + 8
+        }
+        let fit = LegendRows.pack(widths: widths, maxWidth: 330, maxLines: 2, spacing: 4, overflowWidth: 28)
+        return (Array(legendIDs.prefix(fit.shown)), Array(legendIDs.dropFirst(fit.shown)))
+    }
+
     private var legend: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ChipWrap(spacing: 8, lineSpacing: 3) {
-                ForEach(legendIDs, id: \.self) { id in
+        let pack = legendPack
+        return VStack(alignment: .leading, spacing: 2) {
+            ChipWrap(spacing: 4, lineSpacing: 2) {
+                ForEach(pack.shown, id: \.self) { id in
                     legendChip(id)
+                }
+                if !pack.overflow.isEmpty {
+                    Text("+\(pack.overflow.count)")
+                        .font(theme.font(7, .semibold))
+                        .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                        .help(pack.overflow.map { ProviderInfo.lookup($0).name }.joined(separator: ", "))
                 }
             }
             if logs.hostShares.count > 1 {

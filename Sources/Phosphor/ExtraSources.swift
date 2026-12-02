@@ -396,6 +396,23 @@ struct SubscriptionNoteSource: UsageSource {
     }
 }
 
+enum SubscriptionRows {
+    static let ids: Set<String> = ["perplexity", "suno"]
+
+    /// The saved plan and renewal replace any older row for that id, including one that still says the date is unset.
+    static func apply(_ snaps: [ProviderSnapshot], note: (String) -> (plan: String, renewal: String)) -> [ProviderSnapshot] {
+        var seen = Set<String>()
+        return snaps.compactMap { snap in
+            guard seen.insert(snap.id).inserted else { return nil }
+            let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+            guard Self.ids.contains(base), let spec = ProviderCatalog.spec(base) else { return snap }
+            let saved = note(base)
+            guard !saved.plan.isEmpty || !saved.renewal.isEmpty else { return snap }
+            return ExtraSources.subscriptionSnapshot(spec, plan: saved.plan, renewal: saved.renewal)
+        }
+    }
+}
+
 extension ExtraSources {
     static func subscriptionSnapshot(_ spec: ProviderSpec, plan: String, renewal: String) -> ProviderSnapshot {
         let reading = ServiceBalances.subscription(plan: plan, renewal: renewal)

@@ -1,3 +1,7 @@
+Phosphor 0.4.15
+
+Test build. Google AI is listed once. Dragging a row handle saves the order and leaves the window where it is. Saving a Suno or Perplexity plan shows that plan and renewal date on the row immediately. The chart legend fits on two lines. The public latest release stays 0.4.10.
+
 Phosphor 0.4.14
 
 Test build. An unconnected row opens that service's own connect flow: an official key page plus a secure field, an official CLI login in Terminal, or the plan and renewal fields for Perplexity Pro and Suno. A saved plan shows the row immediately. The service list and the HUD default to alphabetical order until a row is dragged. Legend names stay on one line. Quit cancels in-flight Keychain lookups. The public latest release stays 0.4.10.

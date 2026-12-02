@@ -35,6 +35,7 @@ struct RootView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .coordinateSpace(name: "phosphor-hud")
     }
 
     /// One line: the title, the highest usage, and the soonest reset. The window keeps this height while folded.

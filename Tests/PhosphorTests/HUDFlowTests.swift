@@ -113,4 +113,68 @@ import PhosphorCore
         let waited = HostLedgers.deferOffCaller { Thread.sleep(forTimeInterval: 0.3) }
         #expect(waited < 0.5)
     }
+
+    @Test @MainActor func draggingTheReorderHandleSavesRowOrderAndDoesNotMoveTheWindow() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let panel = HUDPanel()
+        panel.setFrame(NSRect(x: 200, y: 180, width: 330, height: 280), display: false)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        let origin = panel.frame.origin
+        let previous = Prefs.shared.rowOrder
+        defer {
+            Prefs.shared.rowOrder = previous
+            ReorderModel.shared.grips = [:]
+            ReorderModel.shared.frames = [:]
+            ReorderModel.shared.scopes = [:]
+            ReorderModel.shared.dragging = nil
+            ReorderModel.shared.offset = 0
+        }
+        Prefs.shared.rowOrder = []
+        ReorderModel.shared.frames = [
+            "claude": CGRect(x: 0, y: 10, width: 300, height: 28),
+            "codex": CGRect(x: 0, y: 40, width: 300, height: 28),
+            "grok": CGRect(x: 0, y: 80, width: 300, height: 28),
+        ]
+        ReorderModel.shared.grips["codex"] = CGRect(x: 2, y: 40, width: 18, height: 18)
+        ReorderModel.shared.scopes["codex"] = ["claude", "codex", "grok"]
+        let store = UsageStore(demo: true)
+        panel.onGripEnd = { key in
+            guard let scope = ReorderModel.shared.scopes[key] else { return }
+            ReorderModel.shared.finish(key, scope: scope, store: store)
+        }
+        func mouse(_ type: NSEvent.EventType, _ y: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: 8, y: y),
+                               modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: panel.windowNumber, context: nil,
+                               eventNumber: 7, clickCount: 1, pressure: 1)!
+        }
+        let downY = panel.frame.height - 49
+        let dragY = panel.frame.height - 100
+        NSApp.postEvent(mouse(.leftMouseDragged, dragY), atStart: false)
+        NSApp.postEvent(mouse(.leftMouseUp, dragY), atStart: false)
+        panel.sendEvent(mouse(.leftMouseDown, downY))
+        #expect(panel.frame.origin == origin)
+        #expect(Prefs.shared.rowOrder == ["claude", "grok", "codex"])
+    }
+
+    @Test func savingASunoPlanShowsThePlanAndDateOnTheRow() throws {
+        let spec = try #require(ProviderCatalog.spec("suno"))
+        let stale = ExtraSources.subscriptionSnapshot(spec, plan: "", renewal: "")
+        let shown = SubscriptionRows.apply([stale]) { id in
+            #expect(id == "suno")
+            return ("Premier", "2026-12-15")
+        }
+        let row = try #require(shown.first)
+        #expect(row.plan == "Premier")
+        let text = row.windows.map { $0.notice ?? $0.detail ?? "" }.joined(separator: " ")
+        #expect(text.contains("2026-12-15"))
+        #expect(!text.contains("renewal date not set"))
+        let perplexity = try #require(ProviderCatalog.spec("perplexity"))
+        let also = SubscriptionRows.apply([ExtraSources.subscriptionSnapshot(perplexity, plan: "", renewal: "")]) { _ in
+            ("Pro", "2027-01-02")
+        }
+        #expect(also[0].plan == "Pro")
+        #expect(also[0].windows.contains { ($0.notice ?? "").contains("2027-01-02") })
+    }
 }

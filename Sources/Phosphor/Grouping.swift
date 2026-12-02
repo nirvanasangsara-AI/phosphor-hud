@@ -14,18 +14,19 @@ enum HUDSegment: Identifiable {
         }
     }
 
-    /// Items arrive already sorted (family members adjacent), so consecutive members form a group.
+    /// One group per family, even when alphabetical order splits Gemini, Antigravity, and Vertex.
+    /// A repeated provider id is drawn once.
     static func build(_ items: [ProviderSnapshot]) -> [HUDSegment] {
-        var out: [HUDSegment] = []
-        for s in items {
-            if let f = ProviderFamilies.family(of: s.id) {
-                if case .group(let g, let members)? = out.last, g == f { out[out.count - 1] = .group(f, members + [s]) }
-                else { out.append(.group(f, [s])) }
-            } else {
-                out.append(.single(s))
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        return FamilyLayout.units(items.map(\.id)).compactMap { unit in
+            switch unit {
+            case .single(let id):
+                return byID[id].map { .single($0) }
+            case .family(let family, let ids):
+                let members = ids.compactMap { byID[$0] }
+                return members.isEmpty ? nil : .group(family, members)
             }
         }
-        return out
     }
 }
 
@@ -41,7 +42,14 @@ final class ReorderModel: ObservableObject {
     @Published var dragging: String?
     @Published var offset: CGFloat = 0
 
-    func isGrip(_ p: CGPoint) -> Bool { grips.values.contains { $0.insetBy(dx: -3, dy: -3).contains(p) } }
+    var scopes: [String: [String]] = [:]
+
+    /// `point` is top-left window coordinates, the same space as `frame(in: .named("phosphor-hud"))`.
+    func gripKey(at point: CGPoint) -> String? {
+        grips.first { _, rect in rect.insetBy(dx: -8, dy: -6).contains(point) }?.key
+    }
+
+    func isGrip(_ p: CGPoint) -> Bool { gripKey(at: p) != nil }
 
     func finish(_ key: String, scope: [String], store: UsageStore) {
         defer { dragging = nil; offset = 0 }
@@ -70,27 +78,24 @@ struct Reorderable: ViewModifier {
         let gripOpacity = active ? 0.9 : (hover.on && model.dragging == nil ? 0.45 : 0)
         content
             .onHover { hover.on = $0 }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frames[key] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phosphor-hud")) } action: { model.frames[key] = $0 }
             .overlay(alignment: .topLeading) {
                 Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 7, weight: .bold))
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(theme.dim.opacity(gripOpacity))
-                    .animation(.easeOut(duration: 0.15), value: gripOpacity)
-                    .frame(width: 10, height: 16)
+                    .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
-                    // Sit in the left margin. An alignment guide (not .offset) so the reported frame,
-                    // which the panel hit-tests, matches where the grip is drawn.
-                    .alignmentGuide(.leading) { _ in 12 }
-                    .alignmentGuide(.top) { _ in -1 }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.grips[key] = $0 }
-                    .onDisappear { model.grips[key] = nil }
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { v in model.dragging = key; model.offset = v.translation.height }
-                            .onEnded { _ in model.finish(key, scope: scope, store: store) }
-                    )
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phosphor-hud")) } action: { rect in
+                        model.grips[key] = rect
+                        model.scopes[key] = scope
+                    }
+                    .onDisappear {
+                        model.grips[key] = nil
+                        model.scopes[key] = nil
+                    }
                     .help("Drag to reorder")
             }
+            .onAppear { model.scopes[key] = scope }
             .offset(y: active ? model.offset : 0)
             .zIndex(active ? 1 : 0)
             .shadow(color: .black.opacity(active ? 0.5 : 0), radius: 6)
