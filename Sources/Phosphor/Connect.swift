@@ -150,26 +150,33 @@ enum Connect {
         if let initial { window.makeFirstResponder(initial) }
     }
 
+    /// The buttons that actually dismiss the alert. The window can contain extra buttons
+    /// that are not part of the alert, so a count of every NSButton is the wrong list.
+    private static func alertButtons(in window: NSWindow) -> [NSButton] {
+        if let front, front.window === window {
+            return front.buttons
+        }
+        return allButtons(window)
+    }
+
     /// Return clicks the button whose key equivalent is Return, which is the first button.
     @discardableResult
     static func clickDefault(in window: NSWindow) -> Bool {
         if clicking { return true }
         clicking = true
         defer { clicking = false }
-        let found = allButtons(window)
+        let found = alertButtons(in: window)
         buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         let tagged = found.filter { $0.tag == 1000 }
         let button = tagged.first { !isCancelTitle($0.title) }
             ?? tagged.first
             ?? found.first { $0.keyEquivalent == "\r" }
         if let button {
-            noteClick(button)
-            button.performClick(nil)
+            activate(button)
             return true
         }
         if let button = window.defaultButtonCell?.controlView as? NSButton {
-            noteClick(button)
-            button.performClick(nil)
+            activate(button)
             return true
         }
         return false
@@ -181,25 +188,37 @@ enum Connect {
         if clicking { return true }
         clicking = true
         defer { clicking = false }
-        let found = allButtons(window)
+        let found = alertButtons(in: window)
         buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
-            noteClick(cancel)
-            cancel.performClick(nil)
+            activate(cancel)
             return true
         }
         if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
-            noteClick(cancel)
-            cancel.performClick(nil)
+            activate(cancel)
             return true
         }
         if found.count == 1 {
-            noteClick(found[0])
-            found[0].performClick(nil)
+            activate(found[0])
+            return true
+        }
+        // Cancel is the default on this alert, so Escape closes it too.
+        if let cancel = found.first(where: { $0.tag == 1000 && isCancelTitle($0.title) }) {
+            activate(cancel)
             return true
         }
         return false
+    }
+
+    /// Click the alert button. performClick does not always end the modal for a button
+    /// titled Cancel, so stop the modal with that button's response if it is still up.
+    private static func activate(_ button: NSButton) {
+        noteClick(button)
+        let tag = button.tag
+        button.performClick(nil)
+        guard NSApp.modalWindow != nil, tag >= 1000 else { return }
+        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: tag))
     }
 
     /// Record the button, then clear its key equivalent so performClick cannot post that key

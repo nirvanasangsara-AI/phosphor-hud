@@ -106,7 +106,10 @@ enum DialogAudit {
         _ = ticket
         drain()
         if let problem = note.text { return problem }
-        if response == .abort { return "key did not dismiss the dialog" }
+        if response == .abort {
+            let clicks = Connect.clickLog.joined(separator: ",")
+            return "key did not dismiss the dialog clicks=[\(clicks)] live=[\(Connect.buttonDump)]"
+        }
         if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
             let armed = alert.buttons.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
             let clicks = Connect.clickLog.joined(separator: ",")
@@ -228,6 +231,9 @@ enum DialogAudit {
               let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return }
         // One delivery. Also posting to the HID tap leaves a second copy that the next
         // modal run loop receives, and that copy clicks the next dialog's other button.
+        // A bare CGEvent Escape also sets the Function flag, which is not Escape.
+        down.flags = CGEventFlags(rawValue: 0)
+        up.flags = CGEventFlags(rawValue: 0)
         if let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
         if let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
     }

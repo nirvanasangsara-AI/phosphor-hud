@@ -40,7 +40,9 @@ enum KeyChord {
     }
 
     static func isEscape(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
-        normalized(flags).isEmpty && keyCode == escape
+        // A synthesized Escape often carries the Function flag. It is still Escape.
+        let mods = normalized(flags).subtracting(.function)
+        return mods.isEmpty && keyCode == escape
     }
 }
 
