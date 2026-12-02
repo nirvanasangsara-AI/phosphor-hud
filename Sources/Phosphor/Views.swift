@@ -555,7 +555,7 @@ struct ProviderRow: View {
     }
 
     static func labelWidth(_ windows: [UsageWindow], theme: Theme) -> CGFloat {
-        let longest = windows.map { theme.name($0.label).count }.max() ?? 0
+        let longest = windows.map { theme.name(shownLabel($0.label)).count }.max() ?? 0
         return max(34, CGFloat(longest) * 7.2 + 4)
     }
 
@@ -617,7 +617,7 @@ struct WindowLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text(theme.name(Self.shownLabel(w.label)))
+                Text(theme.name(ProviderCard.shownLabel(w.label)))
                     .font(theme.font(10, .medium))
                     .foregroundStyle(tint)
                     .lineLimit(1)
