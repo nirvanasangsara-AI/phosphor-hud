@@ -142,6 +142,10 @@ struct PhosphorMain {
             RunLoop.main.run()
         }
         UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
+        if let i = CommandLine.arguments.firstIndex(of: "--launch-prompt"), i + 1 < CommandLine.arguments.count {
+            let path = CommandLine.arguments[i + 1]
+            try? "STARTED".write(toFile: path, atomically: true, encoding: .utf8)
+        }
         let app = NSApplication.shared
         let delegate = AppDelegate()
         PhosphorMain.delegate = delegate
@@ -255,6 +259,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if let alert = Connect.front { Connect.repairLiveButtons(alert) }
             if code == 36, flags.intersection([.command, .control, .option]).isEmpty, let modal = NSApp.modalWindow {
                 if Connect.clickDefault(in: modal) { return nil }
+                // A disabled Save button must not beep. Swallow Return and keep the saved value.
+                if Connect.suppressesReturn(in: modal) { return nil }
                 Connect.passedThroughReturns += 1
             }
             if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
@@ -391,6 +397,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     // MARK: Official logos (asked once; never bundled)
 
     private func askAboutLogos() {
+        waitUntilFront()
         let a = NSAlert()
         a.messageText = T.t("menu.logoTitle")
         a.informativeText = T.t("menu.logoBody")
@@ -401,6 +408,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let yes = Connect.run(a) == .alertFirstButtonReturn
         UserDefaults.standard.set(true, forKey: "logoPromptAnswered")
         if yes { downloadLogos() }
+    }
+
+    /// setActivationPolicy does not take effect in the same turn as launch. Wait until Phosphor is front.
+    private func waitUntilFront() {
+        let deadline = Date().addingTimeInterval(1.2)
+        while Date() < deadline {
+            Connect.activateFront()
+            if NSApp.isActive { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 
     @objc private func downloadLogos() {
@@ -817,8 +834,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The brief hold is over. A pointer on the strip now is a hover, not the exit.
         edgeReopen = .ready
         self.reopenAfter = nil
+        let display = panel.screen?.frame
+        let displayRect = display.map { SnapRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
         let onStrip = EdgeDock.nearStrip(x: mouse.x, y: mouse.y, strip: strip)
             || EdgeDock.inCorner(x: mouse.x, y: mouse.y, edge: edge, screen: screen, strip: strip)
+            || (displayRect.map { EdgeDock.onScreenEdge(x: mouse.x, y: mouse.y, edge: edge, screen: $0, strip: strip) } ?? false)
         if onStrip {
             wallSince = nil
             openTuckedStrip()
@@ -889,8 +909,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 switch edge {
                 case .left: hit = NSPoint(x: display.minX + 1, y: min(max(strip.midY, display.minY + 2), display.maxY - 2))
                 case .right: hit = NSPoint(x: display.maxX - 1, y: min(max(strip.midY, display.minY + 2), display.maxY - 2))
-                case .bottom: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: display.minY + 1)
-                case .top: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: display.maxY - 1)
+                case .bottom: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: max(strip.minY + 1, display.minY + 1))
+                case .top: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: min(strip.maxY - 1, display.maxY - 1))
                 }
                 warpMouse(hit)
                 // A warp does not send mouseEntered. Only the app's own position poll may open the strip.

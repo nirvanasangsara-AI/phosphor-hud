@@ -35,6 +35,16 @@ import Testing
         #expect(abs(out.maxX - (companion.minX - 4)) < 0.01)
     }
 
+    @Test func aTallPanelAt35PercentIsNotPulledUp() {
+        let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
+        let height = screen.height - 16
+        let y = screen.minY + (screen.height - height) * 0.35
+        let proposed = SnapRect(x: 400, y: y, width: 320, height: height)
+        let pointer = (x: proposed.midX, y: proposed.midY)
+        let out = PanelDrag.released(proposed, screen: screen, pointer: pointer)
+        #expect(abs(out.y - y) < 2)
+    }
+
     @Test func aVerticalMoveStaysPutUntilRelease() {
         let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
         let mid = SnapRect(x: 400, y: 300, width: 320, height: 200)

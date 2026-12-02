@@ -70,13 +70,15 @@ launch_prompt() {
   for second in $(seq 1 10); do
     sleep 0.3
   done
-  open "$app" --args --launch-prompt "$result"
+  open -n -W "$app" --args --launch-prompt "$result" &
+  local opener=$!
   for second in $(seq 1 25); do
-    if [[ -f "$result" ]]; then
+    if [[ -f "$result" ]] && grep -q '^PASS\|^FAIL' "$result"; then
       cat "$result"
       if grep -q '^PASS' "$result"; then
         echo "• launch prompt passed"
         osascript -e 'tell application "TextEdit" to quit' >/dev/null 2>&1 || true
+        wait "$opener" >/dev/null 2>&1 || true
         return
       fi
       echo "error: launch prompt failed" >&2

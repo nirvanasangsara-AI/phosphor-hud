@@ -85,7 +85,9 @@ enum Connect {
         front = alert
         defer { front = nil; releaseHUDKey() }
         let window = alert.window
-        window.makeKeyAndOrderFront(nil)
+        // Above the floating HUD, and not shown before the modal session. Ordering it
+        // front early puts the first click on the HUD or uses it up making the window key.
+        window.level = .modalPanel
         assignDefaultButton(alert)
         repairLiveButtons(alert)
         shownWhileActive = NSApp.isActive
@@ -223,6 +225,13 @@ enum Connect {
             return true
         }
         return false
+    }
+
+    /// Return on an empty field. The default button is disabled, so the key must not reach NSBeep.
+    static func suppressesReturn(in window: NSWindow) -> Bool {
+        let found = alertButtons(in: window)
+        guard let button = found.first(where: { $0.tag == 1000 }) ?? found.first else { return false }
+        return !button.isEnabled
     }
 
     /// Escape clicks the Cancel button, or the only button on a one-button alert.

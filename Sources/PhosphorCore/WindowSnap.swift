@@ -77,11 +77,21 @@ public enum PanelDrag {
         PanelFrame.inside(proposed, screen: screen, edge: nil)
     }
 
+    /// `pointer` is where the mouse was released. A tall panel's top can sit within the snap
+    /// distance of the menu bar while the pointer is in the middle. Only the edge the pointer
+    /// is actually near snaps, so a 35% release does not jump upward.
     public static func released(_ proposed: SnapRect, screen: SnapRect,
                                 companions: [SnapRect] = [],
-                                config: SnapConfig = SnapConfig()) -> SnapRect {
+                                config: SnapConfig = SnapConfig(),
+                                pointer: (x: Double, y: Double)? = nil) -> SnapRect {
         let snapped = WindowSnap.snap(proposed, visibleScreen: screen, companions: companions, config: config)
-        return PanelFrame.inside(snapped, screen: screen, edge: nil)
+        guard let pointer else { return PanelFrame.inside(snapped, screen: screen, edge: nil) }
+        let nearX = pointer.x - screen.minX <= config.threshold || screen.maxX - pointer.x <= config.threshold
+        let nearY = pointer.y - screen.minY <= config.threshold || screen.maxY - pointer.y <= config.threshold
+        var kept = proposed
+        if nearX { kept.x = snapped.x }
+        if nearY { kept.y = snapped.y }
+        return PanelFrame.inside(kept, screen: screen, edge: nil)
     }
 }
 
@@ -321,6 +331,26 @@ public enum EdgeDock {
     /// Hovering the tucked strip, or the 2-point screen edge, is enough to open it.
     public static func wantsOpen(pointerX: Double, pointerY: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
         hoverTarget(x: pointerX, y: pointerY, strip: strip, edge: edge, screen: screen, home: home)
+    }
+
+    /// A cursor warp onto the screen edge does not send mouseEntered. The edge pixel still counts,
+    /// even when the strip sits a few points in from the bezel.
+    public static func onScreenEdge(x: Double, y: Double, edge: DockEdge, screen: SnapRect, strip: SnapRect, band: Double = 28) -> Bool {
+        let along: Bool
+        switch edge {
+        case .left, .right:
+            along = y >= strip.minY - band && y <= strip.maxY + band
+            let on = edge == .left
+                ? x >= screen.minX - 2 && x <= screen.minX + band
+                : x <= screen.maxX + 2 && x >= screen.maxX - band
+            return on && along
+        case .bottom, .top:
+            along = x >= strip.minX - band && x <= strip.maxX + band
+            let on = edge == .bottom
+                ? y >= screen.minY - 2 && y <= screen.minY + band
+                : y <= screen.maxY + 2 && y >= screen.maxY - band
+            return on && along
+        }
     }
 
     public static func nearStrip(x: Double, y: Double, strip: SnapRect, slop: Double = hoverSlop) -> Bool {

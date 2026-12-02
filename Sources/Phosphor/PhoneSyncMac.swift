@@ -202,7 +202,7 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
 
     func noteSnapshots() { if window?.isVisible == true { refresh() } }
 
-    func windowWillClose(_ notification: Notification) {
+    func windowDidClose(_ notification: Notification) {
         Connect.releaseHUDKey()
     }
 

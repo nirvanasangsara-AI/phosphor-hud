@@ -31,7 +31,7 @@ enum SettingsWindow {
 
 /// Lets the HUD take key again after Settings closes.
 private final class WindowCloser: NSObject, NSWindowDelegate {
-    func windowWillClose(_ notification: Notification) {
+    func windowDidClose(_ notification: Notification) {
         Connect.releaseHUDKey()
     }
 }

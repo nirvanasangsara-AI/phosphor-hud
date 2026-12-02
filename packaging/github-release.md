@@ -1,3 +1,11 @@
+Phosphor 0.4.30
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The logo prompt at launch activates Phosphor before it appears, including when another app is already front. The hide hint's OK button takes one click. Return in an empty account, feed, or plan field is silent and keeps the saved value. Closing Settings or Phone sync hands the keyboard back to the HUD.
+
+A cursor jump onto a tucked edge opens the panel, including the right side. A tall panel released at 35 percent of the screen stays there instead of jumping toward the menu bar.
+
 Phosphor 0.4.29
 
 Test build. Not the public latest. The public latest stays 0.4.15.
