@@ -209,6 +209,11 @@ final class HUDPanel: NSPanel {
             }
             let before = frame.origin
             dragWithSnap(from: event)
+            if frame.origin == before {
+                MainActor.assumeIsolated {
+                    if DockModel.shared.edge != nil { DockModel.shared.pinned = true }
+                }
+            }
             if frame.origin == before,
                let up = NSEvent.mouseEvent(with: .leftMouseUp, location: event.locationInWindow,
                                            modifierFlags: event.modifierFlags, timestamp: event.timestamp,

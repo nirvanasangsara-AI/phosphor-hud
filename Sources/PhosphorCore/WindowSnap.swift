@@ -131,6 +131,30 @@ public enum EdgeDock {
                       top: abs(frame.maxY - screen.maxY))
     }
 
+    /// The edge to tuck against. A corner is within range of two sides; the closer side wins.
+    /// The top and bottom of the usable screen count too, so the menu bar and Dock do not
+    /// keep a window that the user pushed there from collapsing.
+    public static func attach(frame: SnapRect, display: SnapRect, visible: SnapRect, tolerance: Double) -> (edge: DockEdge, screen: SnapRect)? {
+        func distance(_ edge: DockEdge, on screen: SnapRect) -> Double {
+            let d = edgeDistances(frame, on: screen)
+            switch edge {
+            case .left: return d.left
+            case .right: return d.right
+            case .bottom: return d.bottom
+            case .top: return d.top
+            }
+        }
+        let onDisplay = edge(of: frame, on: display, tolerance: tolerance)
+        let onVisible = edge(of: frame, on: visible, tolerance: tolerance)
+        switch (onDisplay, onVisible) {
+        case let (d?, v?):
+            return distance(d, display) <= distance(v, visible) ? (d, display) : (v, visible)
+        case let (d?, nil): return (d, display)
+        case let (nil, v?): return (v, visible)
+        case (nil, nil): return nil
+        }
+    }
+
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
     public static func edge(of frame: SnapRect, on screen: SnapRect, tolerance: Double = 18) -> DockEdge? {
         let d = edgeDistances(frame, on: screen)

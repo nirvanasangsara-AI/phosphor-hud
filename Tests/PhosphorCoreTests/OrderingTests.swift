@@ -11,7 +11,7 @@ import Testing
                      "grok": "Grok CLI", "codex": "Codex", "antigravity": "Antigravity",
                      "ollama": "Ollama", "gemini-app": "Gemini app"]
         let out = RowOrdering.sort(ids, defaultOrder: defaults, custom: [], name: { names[$0] ?? $0 })
-        #expect(out == ["antigravity", "claude", "codex", "gemini-app", "gemini", "grok", "ollama", "vertex"])
+        #expect(out == ["claude", "antigravity", "gemini", "gemini-app", "vertex", "grok", "ollama", "codex"])
     }
 
     @Test func customOrderMovesWholeGroupAndMembers() {
@@ -78,6 +78,17 @@ import Testing
             return nil
         }
         #expect(singles == ["deepseek"])
+        let tiered = RowOrdering.sort(["suno", "codex", "openai-api", "deepseek"], defaultOrder: [], custom: ["deepseek", "suno", "codex"],
+                                      name: { $0 }, tier: { id in
+            switch id {
+            case "codex": return RowOrdering.Tier.usage.rawValue
+            case "suno": return RowOrdering.Tier.plan.rawValue
+            default: return RowOrdering.Tier.needsConnecting.rawValue
+            }
+        })
+        #expect(tiered == ["codex", "openai-api", "suno", "deepseek"])
+        #expect(RowOrdering.tier(base: "suno", connected: true, readableUsage: false, hasPlan: true, evidence: true) == .plan)
+        #expect(RowOrdering.tier(base: "higgsfield", connected: false, readableUsage: false, hasPlan: false, evidence: false) == .unused)
         #expect(FamilyLayout.units(["codex"]).compactMap { if case .single(let id) = $0 { return id } else { return nil } } == ["codex"])
     }
 }

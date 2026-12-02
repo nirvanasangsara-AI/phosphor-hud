@@ -1,3 +1,13 @@
+Phosphor 0.4.21
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Dragging the HUD to any screen edge or corner tucks it into that edge. Moving the pointer onto that edge opens it. A click keeps it open. Dragging the open panel moves it, and dropping it on an edge tucks it again.
+
+Services with a readable balance or usage come first, then plan-only rows such as Perplexity and Suno, then rows that need connecting. A provider group stays together and takes the rank of its best row. Drag order applies inside that rank. Services with no install, login, or past connection are folded into one line, "N unused services" / "N개 미사용 서비스". Connect is not offered on those rows. Higgsfield is unchanged: an id:secret key and usage history only.
+
+Suno, Higgsfield, and the other catalog services have logo sources. Key and connect dialogs use that service's icon instead of the Phosphor icon. A logo appears after the existing logo download, which runs again for ids that were missing.
+
 Phosphor 0.4.20
 
 Test build. Not the public latest. The public latest stays 0.4.15.

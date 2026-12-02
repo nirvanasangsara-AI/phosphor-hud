@@ -170,6 +170,7 @@ struct RootView: View {
                 }
                 if prefs.showChart { UsageChartView(logs: store.logs, theme: theme, extraLegend: devinLegend) }
             }
+            UnusedServices(store: store, theme: theme, now: now)
             PanelIdentity(theme: theme)
         }
         .id(prefs.language)   // redraw burn-rate lines and menus when the language changes
@@ -305,6 +306,42 @@ private struct CollapseStripGestures: ViewModifier {
 /// The leading box is reserved for a logo image; Φ is the text stand-in until one exists.
 /// Color is each theme's `dim`, the same muted ink as secondary labels, so it stays
 /// legible on Clean, Retro, Matrix, Glasses, and Raid without a second palette.
+struct UnusedServices: View {
+    @ObservedObject var store: UsageStore
+    let theme: Theme
+    let now: Date
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var open = false
+
+    var body: some View {
+        let rows = store.unused
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                Button {
+                    open.toggle()
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: open ? "chevron.down" : "chevron.right")
+                            .font(.system(size: 9, weight: .bold))
+                        Text(theme.name(T.t("unused.fold", "\(rows.count)")))
+                            .font(theme.font(11, .semibold))
+                        Spacer(minLength: 0)
+                    }
+                    .foregroundStyle(theme.dim)
+                }
+                .buttonStyle(.plain)
+                if open || prefs.showUnavailable {
+                    ForEach(rows) { snap in
+                        ProviderRow(snap: snap, theme: theme, compact: true, now: now,
+                                    connect: nil, note: nil, account: store.accounts[snap.id],
+                                    health: store.status.health[snap.id], logged: nil, logSnapshot: nil)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct PanelIdentity: View {
     let theme: Theme
 
@@ -358,6 +395,7 @@ func billingTitle(_ id: String, _ name: String) -> String {
 
 @MainActor
 func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)? {
+    if UsageStore.tier(of: snap) == .unused { return nil }
     let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
     switch ServiceConnect.kind(for: base) {
     case .apiKey:
@@ -1327,6 +1365,13 @@ final class HoverTipHost: NSView {
 }
 
 // MARK: - Badge (monogram, or user-supplied icon)
+
+enum ServiceIcon {
+    static func image(_ id: String) -> NSImage {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        return IconCache.image(base) ?? NSApp.applicationIconImage
+    }
+}
 
 enum IconCache {
     private static var store: [String: NSImage?] = [:]

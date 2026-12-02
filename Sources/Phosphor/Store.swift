@@ -240,10 +240,39 @@ final class UsageStore: ObservableObject {
         snapshots = sorted(snapshots)
     }
 
-    /// Default order is alphabetical by display name until the user drags a row.
+    private func tierValue(_ id: String, in snaps: [ProviderSnapshot]) -> Int {
+        guard let snap = snaps.first(where: { $0.id == id }) else { return RowOrdering.Tier.unused.rawValue }
+        return Self.tier(of: snap).rawValue
+    }
+
+    static func tier(of snap: ProviderSnapshot) -> RowOrdering.Tier {
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        let usage = snap.windows.contains { window in
+            if window.label == "LIVE" || window.label == "RENEW" { return false }
+            switch window.measure {
+            case .quota: return window.usedPercent > 0 || window.gauged
+            case .meter(let used, _): return used > 0
+            case .balance(let left, let total, _): return (total ?? left) > 0
+            }
+        }
+        let saved = Prefs.shared.subscription(for: base)
+        let hasPlan = !(snap.plan ?? "").isEmpty || !saved.plan.isEmpty
+        let evidence = registryInstalled(base) || !saved.plan.isEmpty || !saved.renewal.isEmpty
+        return RowOrdering.tier(base: base, connected: snap.isConnected, readableUsage: usage,
+                                hasPlan: hasPlan, evidence: evidence)
+    }
+
+    private static func registryInstalled(_ id: String) -> Bool {
+        let registry = ProviderRegistry.shared
+        return registry.installed[id] != nil || registry.detected[id] != nil
+    }
+
+    /// Default order is usage, then a saved plan, then a row that needs connecting.
     private func sorted(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
         let names = Dictionary(snaps.map { ($0.id, $0.info.name) }, uniquingKeysWith: { a, _ in a })
-        let ids = RowOrdering.sort(snaps.map(\.id), defaultOrder: order, custom: Prefs.shared.rowOrder) { names[$0] ?? $0 }
+        let ids = RowOrdering.sort(snaps.map(\.id), defaultOrder: order, custom: Prefs.shared.rowOrder, name: { names[$0] ?? $0 }) {
+            self.tierValue($0, in: snaps)
+        }
         let byID = Dictionary(snaps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { byID[$0] }
     }
@@ -533,9 +562,17 @@ final class UsageStore: ObservableObject {
     }
 
     /// Snapshots that should be drawn given current prefs.
+    var unused: [ProviderSnapshot] {
+        snapshots.filter { snap in
+            Prefs.shared.display(for: snap.id) != .hidden && Self.tier(of: snap) == .unused
+        }
+    }
+
     var visible: [ProviderSnapshot] {
         let p = Prefs.shared
-        return snapshots.filter { p.include($0) }.map { s in
+        return snapshots.filter { snap in
+            p.display(for: snap.id) != .hidden && Self.tier(of: snap) != .unused
+        }.map { s in
             guard let a = accounts[s.id], a.planOverridden, let plan = a.plan else { return s }
             var s = s; s.planOverride = plan; return s
         }

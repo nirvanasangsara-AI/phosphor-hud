@@ -53,6 +53,7 @@ enum Connect {
         let alert = NSAlert()
         alert.messageText = name
         alert.alertStyle = .informational
+        alert.icon = ServiceIcon.image(step.id)
         if let command = step.command {
             alert.informativeText = T.t("connect.willRun", command)
             alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -194,6 +195,7 @@ enum Connect {
         }()
         let ask = NSAlert()
         ask.messageText = spec.name
+        ask.icon = ServiceIcon.image(id)
         let admin = id == "openai-api" || id == "anthropic-api"
         ask.informativeText = T.t(admin ? "connect.adminKey" : "connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
         ask.addButton(withTitle: T.t("menu.githubCancel"))
@@ -204,6 +206,7 @@ enum Connect {
         if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
         alert.messageText = spec.name
+        alert.icon = ServiceIcon.image(id)
         alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         alert.addButton(withTitle: T.t("menu.githubSave"))
@@ -235,6 +238,7 @@ enum Connect {
         guard let spec = ProviderCatalog.spec(id) else { return }
         let alert = NSAlert()
         alert.messageText = spec.name
+        alert.icon = ServiceIcon.image(id)
         alert.informativeText = T.t("menu.planHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))

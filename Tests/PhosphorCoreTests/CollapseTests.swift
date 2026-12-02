@@ -184,5 +184,11 @@ import Testing
         #expect(miniPanel.maxX == 3200)
         #expect(distances.right == 0)
         #expect(Collapse.dockEdge(of: miniPanel, on: mini) == .right)
+        let display = SnapRect(x: 0, y: 0, width: 1440, height: 900)
+        let visible = SnapRect(x: 0, y: 80, width: 1440, height: 780)
+        let corner = SnapRect(x: 1440 - 330, y: 900 - 400, width: 330, height: 400)
+        #expect(EdgeDock.attach(frame: corner, display: display, visible: visible, tolerance: 8)?.edge == .right)
+        let underBar = SnapRect(x: 400, y: 660, width: 330, height: 200)
+        #expect(EdgeDock.attach(frame: underBar, display: display, visible: visible, tolerance: 8)?.edge == .top)
     }
 }

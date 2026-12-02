@@ -114,6 +114,8 @@ final class DockModel: ObservableObject {
     static let shared = DockModel()
     @Published var edge: DockEdge?
     @Published var open = false
+    /// A click keeps the expanded panel open. A drag clears it.
+    @Published var pinned = false
     var tucked: Bool { edge != nil && !open }
 }
 
@@ -134,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var hoverPoll: Timer?
     private var dockPoll: Timer?
     private var dockHome: SnapRect?
+    /// The rectangle the strip is flush with: the display, or the usable screen at the menu bar or Dock.
+    private var dockBounds: SnapRect?
     /// When the pointer first touched the screen edge. Opening waits for `EdgeDock.wallDwell`.
     private var wallSince: Date?
     private var hoverInside = false
@@ -165,7 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.clearDockIfAway(reason: "user-resize")
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
-        panel.onStripClick = { [weak self] in self?.openTuckedStrip() }
+        panel.onStripClick = { [weak self] in self?.pinDock() }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
             if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "m" {
@@ -593,6 +597,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let width = panel.frame.width
         DockModel.shared.edge = nil
         DockModel.shared.open = false
+        DockModel.shared.pinned = false
         panel.dockEdge = nil
         panel.dockSize = nil
         panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
@@ -619,10 +624,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let panel, let host = panel.screen else { return }
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let screen = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
-        guard let attached = Collapse.dockEdge(of: frame, on: screen) else {
+        let visibleRect = SnapRect(x: host.visibleFrame.minX, y: host.visibleFrame.minY,
+                                   width: host.visibleFrame.width, height: host.visibleFrame.height)
+        guard let hit = EdgeDock.attach(frame: frame, display: screen, visible: visibleRect, tolerance: Collapse.edgeBand) else {
             if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
             return
         }
+        let attached = hit.edge
+        dockBounds = hit.screen
         if frame.width > EdgeDock.thickness + 20 && frame.height > EdgeDock.thickness + 20 {
             dockHome = frame
         } else if var home = dockHome {
@@ -634,14 +643,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             return
         }
+        DockModel.shared.pinned = false
         DockModel.shared.edge = attached
         DockModel.shared.open = false
         applyDock(open: false, animate: false)
     }
 
     private func pollDock() {
-        guard let edge = DockModel.shared.edge, let home = dockHome, let panel, let vis = panel.screen?.visibleFrame else { return }
-        let screen = SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
+        if DockModel.shared.pinned { return }
+        let screen = dockBounds ?? {
+            let vis = panel.screen?.visibleFrame ?? panel.frame
+            return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        }()
         let mouse = NSEvent.mouseLocation
         let onWall = EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
@@ -660,6 +674,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if wallSince == nil { wallSince = Date() }
         guard EdgeDock.dwellReady(since: wallSince, now: Date()) else { return }
         openTuckedStrip()
+    }
+
+    /// A click on the strip or the open panel keeps it open until the next drag.
+    private func pinDock() {
+        guard DockModel.shared.edge != nil else { return }
+        DockModel.shared.pinned = true
+        if DockModel.shared.tucked {
+            DockModel.shared.open = true
+            applyDock(open: true, animate: false)
+        }
     }
 
     /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.
@@ -691,7 +715,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             panel.dockSize = nil
             panel.minSize = NSSize(width: 8, height: 8)
             panel.maxSize = NSSize(width: 10000, height: 10000)
-            let display = displayScreen(for: panel)
+            let display = dockBounds ?? displayScreen(for: panel)
             let target = EdgeDock.strip(home, edge: edge, screen: display)
             panel.place(NSRect(x: target.x, y: target.y, width: target.width, height: target.height),
                         reason: "dock-close", animate: animate)
@@ -794,8 +818,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func undock(restoreAt origin: NSPoint) {
         let home = dockHome
         dockHome = nil
+        dockBounds = nil
         DockModel.shared.edge = nil
         DockModel.shared.open = false
+        DockModel.shared.pinned = false
         panel?.dockEdge = nil
         panel?.dockSize = nil
         guard let home, let panel else { return }

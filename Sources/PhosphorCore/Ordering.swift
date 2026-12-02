@@ -114,23 +114,66 @@ public enum LegendRows {
 public enum RowOrdering {
     public static func unitKey(_ id: String) -> String { ProviderFamilies.family(of: id)?.key ?? id }
 
+    /// Lower is earlier: readable usage, then a plan with no usage, then a row that needs connecting.
+    public enum Tier: Int, Sendable {
+        case usage = 0
+        case plan = 1
+        case needsConnecting = 2
+        case unused = 3
+    }
+
+    /// `perplexity` and `suno` are plan-only once a plan is saved. A row with no install, login, or past connection is unused.
+    public static func tier(base: String, connected: Bool, readableUsage: Bool, hasPlan: Bool, evidence: Bool) -> Tier {
+        if readableUsage { return .usage }
+        if hasPlan { return .plan }
+        if evidence || connected { return .needsConnecting }
+        return .unused
+    }
+
     public static func sort(_ ids: [String], defaultOrder: [String], custom: [String],
-                            name: (String) -> String = { $0 }) -> [String] {
+                            name: (String) -> String = { $0 },
+                            tier: (String) -> Int = { _ in 0 }) -> [String] {
         func idx(_ list: [String], _ k: String) -> Int { list.firstIndex(of: k) ?? Int.max }
         func base(_ id: String) -> String { String(id.split(separator: "@").first ?? Substring(id)) }
         func memberDefault(_ id: String) -> Int { ProviderFamilies.family(of: id).map { idx($0.members, base(id)) } ?? 0 }
+        func unitTier(_ id: String) -> Int {
+            let key = unitKey(id)
+            return ids.filter { unitKey($0) == key }.map(tier).min() ?? tier(id)
+        }
+        func unitName(_ id: String) -> String {
+            let key = unitKey(id)
+            if let family = ProviderFamilies.all.first(where: { $0.key == key }) { return family.name }
+            return name(id)
+        }
         _ = defaultOrder
         if custom.isEmpty {
             return ids.sorted { a, b in
+                let ta = unitTier(a), tb = unitTier(b)
+                if ta != tb { return ta < tb }
+                let ua = unitKey(a), ub = unitKey(b)
+                if ua != ub {
+                    let byName = unitName(a).localizedCaseInsensitiveCompare(unitName(b))
+                    if byName != .orderedSame { return byName == .orderedAscending }
+                    return ua < ub
+                }
+                let ma = memberDefault(a), mb = memberDefault(b)
+                if ma != mb { return ma < mb }
                 let byName = name(a).localizedCaseInsensitiveCompare(name(b))
-                if byName != .orderedSame { return byName == .orderedAscending }
-                return a < b
+                return byName != .orderedSame ? byName == .orderedAscending : a < b
             }
         }
         return ids.sorted { a, b in
+            let ta = unitTier(a), tb = unitTier(b)
+            if ta != tb { return ta < tb }
             let ua = unitKey(a), ub = unitKey(b)
             if ua != ub {
-                let ka = (idx(custom, ua), name(a)), kb = (idx(custom, ub), name(b))
+                func saved(_ id: String) -> Int {
+                    let key = unitKey(id)
+                    let direct = idx(custom, key)
+                    if direct != Int.max { return direct }
+                    return ids.filter { unitKey($0) == key }.map { idx(custom, $0) }.min() ?? Int.max
+                }
+                let ka = (saved(a), unitName(a)), kb = (saved(b), unitName(b))
                 if ka.0 != kb.0 { return ka.0 < kb.0 }
                 return ka.1 != kb.1 ? ka.1.localizedCaseInsensitiveCompare(kb.1) == .orderedAscending : ua < ub
             }
