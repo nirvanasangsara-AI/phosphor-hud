@@ -61,6 +61,8 @@ cp "$PRICES" "$OUT/Contents/Resources/litellm-prices.json"
 # Notification Center only plays sounds from the app bundle. This file is silence,
 # so a banner does not fall back to the system alert.
 cp "Sources/Phosphor/silence.wav" "$OUT/Contents/Resources/silence.wav"
+mkdir -p "$OUT/Contents/Resources/Logos"
+cp Sources/Phosphor/BundledLogos/* "$OUT/Contents/Resources/Logos/"
 # Bundle.module reads Contents/Resources/<Package>_<Target>.bundle. Fail here
 # for both native and UNIVERSAL=1 builds if that bundle never made it in.
 ./scripts/resource-bundles.sh copy "$BIN_DIR" "$OUT"

@@ -183,7 +183,7 @@ enum Logos {
     }
 
     /// A downloaded logo is always written as icons/<id>.png, whatever the URL's extension was.
-    private static func image(_ data: Data, svg: Bool) -> NSImage? {
+    static func image(_ data: Data, svg: Bool) -> NSImage? {
         if svg {
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".svg")
             guard (try? data.write(to: tmp)) != nil else { return nil }

@@ -1,0 +1,72 @@
+import AppKit
+import SwiftUI
+import PhosphorCore
+
+/// The window Command-comma opens. It is a real window, not another copy of the menu.
+@MainActor
+enum SettingsWindow {
+    private static var window: NSWindow?
+
+    static func show(store: UsageStore) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if let window {
+            window.makeKeyAndOrderFront(nil)
+            return
+        }
+        let host = NSHostingController(rootView: SettingsForm(store: store))
+        let window = NSWindow(contentViewController: host)
+        window.title = T.t("menu.settings").replacingOccurrences(of: "…", with: "")
+        window.styleMask = [.titled, .closable]
+        window.setContentSize(NSSize(width: 420, height: 460))
+        window.isReleasedWhenClosed = false
+        window.center()
+        self.window = window
+        window.makeKeyAndOrderFront(nil)
+    }
+}
+
+private struct SettingsForm: View {
+    @ObservedObject var store: UsageStore
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        Form {
+            Picker(T.t("menu.language"), selection: $prefs.language) {
+                Text(T.t("lang.english")).tag(AppLanguage.english.rawValue)
+                Text(T.t("lang.korean")).tag(AppLanguage.korean.rawValue)
+                Text(T.t("lang.system")).tag(AppLanguage.system.rawValue)
+            }
+            Toggle(T.t("menu.compact"), isOn: $prefs.compact)
+            Toggle(T.t("menu.simpleView"), isOn: $prefs.simpleView)
+            Toggle(T.t("menu.clickThrough"), isOn: $prefs.clickThrough)
+            Toggle(T.t("menu.chart"), isOn: $prefs.showChart)
+            Toggle(T.t("menu.alertSound"), isOn: alertSound)
+            Picker(T.t("menu.collapse"), selection: collapseMode) {
+                Text(T.t("menu.collapsePin")).tag(CollapseMode.pin.rawValue)
+                Text(T.t("menu.collapseDouble")).tag(CollapseMode.doubleClick.rawValue)
+                Text(T.t("menu.collapseAuto")).tag(CollapseMode.auto.rawValue)
+            }
+            LabeledContent(T.t("menu.opacity")) {
+                Slider(value: $prefs.opacity, in: 0.3...1)
+            }
+        }
+        .padding(20)
+        .frame(width: 420)
+    }
+
+    private var alertSound: Binding<Bool> {
+        Binding(get: { store.alertSettings.soundEnabled }, set: {
+            var settings = store.alertSettings
+            settings.soundEnabled = $0
+            store.alertSettings = settings
+        })
+    }
+
+    private var collapseMode: Binding<String> {
+        Binding(get: { prefs.collapse.mode.rawValue }, set: { raw in
+            guard let mode = CollapseMode(rawValue: raw) else { return }
+            CollapseInput.send(.choose(mode))
+        })
+    }
+}

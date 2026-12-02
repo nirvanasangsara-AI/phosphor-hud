@@ -83,6 +83,10 @@ public enum EdgeDock {
     public static let wallBand: Double = 2
     /// How long the pointer must stay on that edge before the panel opens.
     public static let wallDwell: Double = 0.15
+    /// How long the pointer must stay off the open panel before it tucks. Stops a leave/reopen race.
+    public static let leaveDwell: Double = 0.25
+    /// After tucking, ignore the wall until the pointer has had time to leave the corner.
+    public static let reopenHold: Double = 0.35
 
     /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
     public static let dragMinimum: Double = 6

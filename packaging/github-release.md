@@ -4,6 +4,8 @@ Test build. Not the public latest. The public latest stays 0.4.15.
 
 A refresh no longer plays the system alert sound.
 
+Hover cards and tooltips open at about 0.3 seconds, and a card uses the same Today figure as its row. Logos are inside the app. Settings is a window. Command-W hides the panel; Command-Shift-M or the Dock icon brings it back. Saving a receipt asks where to put the file.
+
 Phosphor 0.4.24
 
 Test build. Not the public latest. The public latest stays 0.4.15.

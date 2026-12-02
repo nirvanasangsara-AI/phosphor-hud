@@ -1,5 +1,6 @@
 import SwiftUI
 import AppKit
+import UniformTypeIdentifiers
 import PhosphorCore
 
 func placementLine(_ p: PRBenchmark.Placement) -> String {
@@ -387,14 +388,16 @@ enum Receipt {
         r.scale = 2
         guard let img = r.nsImage, let tiff = img.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return }
-        let dir = Paths.support.appendingPathComponent("receipts")
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let f = DateFormatter(); f.dateFormat = "yyyy-MM"
-        let url = dir.appendingPathComponent("phosphor-\(f.string(from: Date())).png")
+        let panel = NSSavePanel()
+        panel.prompt = T.t("menu.githubSave")
+        panel.nameFieldStringValue = "phosphor-\(f.string(from: Date())).png"
+        panel.allowedContentTypes = [.png]
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
         try? png.write(to: url, options: .atomic)
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.writeObjects([img, body as NSString])
-        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }

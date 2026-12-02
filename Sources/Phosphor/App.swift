@@ -130,6 +130,7 @@ struct PhosphorMain {
             }
             RunLoop.main.run()
         }
+        UserDefaults.standard.set(0.3, forKey: "NSInitialToolTipDelay")
         let app = NSApplication.shared
         let delegate = AppDelegate()
         PhosphorMain.delegate = delegate
@@ -178,6 +179,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Animate the next content-driven resize. Set when the fold state changes.
     private var animateNextResize = false
 
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard panel != nil, !panel.isVisible else { return }
+        panel.orderFrontRegardless()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        revealPanel()
+        return false
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         panel = HUDPanel()
         panel.onUserResize = { [weak self] size in
@@ -211,13 +222,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     return nil
                 }
                 if KeyChord.isClose(flags, chars) {
-                    self.panel.orderOut(nil)
+                    if let key = NSApp.keyWindow, key !== self.panel, key.isVisible {
+                        key.performClose(nil)
+                    } else {
+                        self.hidePanel()
+                    }
                     return nil
                 }
             }
             guard NSApp.modalWindow == nil else { return event }
-            if KeyChord.isMenu(flags, chars) || KeyChord.isSettings(flags, chars) {
-                self.showHUDMenu()
+            if KeyChord.isMenu(flags, chars) {
+                self.revealPanel()
+                return nil
+            }
+            if KeyChord.isSettings(flags, chars) {
+                self.openSettingsWindow()
                 return nil
             }
             if KeyChord.isSimpleView(flags, chars) {
@@ -229,6 +248,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return nil
             }
             return event
+        }
+        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard KeyChord.isMenu(event.modifierFlags, event.charactersIgnoringModifiers) else { return }
+            Task { @MainActor in self?.revealPanel() }
         }
         panel.onGripEnd = { [weak self] key in
             guard let self, let scope = ReorderModel.shared.scopes[key] else { return }
@@ -702,6 +725,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         applyDock(open: false, animate: false)
     }
 
+    private var leftDockAt: Date?
+    private var reopenAfter: Date?
+
     private func pollDock() {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
         if DockModel.shared.pinned { return }
@@ -714,12 +740,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
         if DockModel.shared.open {
-            if inside || onWall || DetailWindows.contains(mouse, panel: panel) { return }
+            let over = inside || onWall || DetailWindows.contains(mouse, panel: panel)
+            if over { leftDockAt = nil; return }
+            if leftDockAt == nil { leftDockAt = Date(); return }
+            guard Date().timeIntervalSince(leftDockAt!) >= EdgeDock.leaveDwell else { return }
+            leftDockAt = nil
+            reopenAfter = Date().addingTimeInterval(EdgeDock.reopenHold)
             wallSince = nil
             DockModel.shared.open = false
             applyDock(open: false, animate: false)
             return
         }
+        if let reopenAfter, Date() < reopenAfter { return }
         guard EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home) else {
             wallSince = nil
             return
@@ -1188,7 +1220,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             colours.addItem(i)
         }
         display.addItem(submenu(T.t("menu.iconColor"), colours))
-        menu.addItem(item(T.t("menu.settings"), #selector(showMenuFromItem), key: ","))
+        menu.addItem(item(T.t("menu.settings"), #selector(openSettingsWindow), key: ","))
         menu.addItem(submenu(T.t("menu.display"), display))
 
         let activity = NSMenu()
@@ -1337,8 +1369,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return i
     }
 
-    /// Command-Shift-M and Command-comma both open this menu. The glyphs are on the items.
-    @objc private func showMenuFromItem() { showHUDMenu() }
+    /// Command-Shift-M shows the panel again, including when the menu-bar icon is hidden.
+    @objc private func showMenuFromItem() { revealPanel() }
+
+    @objc private func openSettingsWindow() { SettingsWindow.show(store: store) }
+
+    private func revealPanel() {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
+    }
+
+    /// Command-W hides the panel and, the first time, says how to bring it back.
+    private func hidePanel() {
+        if !UserDefaults.standard.bool(forKey: "hideHintShown") {
+            UserDefaults.standard.set(true, forKey: "hideHintShown")
+            let alert = NSAlert()
+            alert.messageText = T.t("menu.hideHintTitle")
+            alert.informativeText = T.t("menu.hideHint")
+            alert.addButton(withTitle: T.t("menu.ok"))
+            Connect.focus(alert)
+            alert.runModal()
+        }
+        NSApp.setActivationPolicy(.regular)
+        panel.orderOut(nil)
+    }
 
     /// Escape and Command-W dismiss the front dialog. Return stays on that dialog's default button.
     private func cancelModal() {

@@ -48,6 +48,26 @@ enum Connect {
         if let cell = cancel.cell as? NSButtonCell {
             alert.window.defaultButtonCell = cell
         }
+        focus(alert)
+    }
+
+    /// The default button or the text field is key before the dialog runs, so Return and Escape work.
+    static func focus(_ alert: NSAlert) {
+        _ = alert.window
+        NSApp.activate(ignoringOtherApps: true)
+        let field = firstTextField(in: alert.window.contentView)
+        let initial = field ?? alert.buttons.first
+        alert.window.initialFirstResponder = initial
+        alert.window.makeFirstResponder(initial)
+    }
+
+    private static func firstTextField(in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable { return field }
+        for sub in view.subviews {
+            if let field = firstTextField(in: sub) { return field }
+        }
+        return nil
     }
 
     /// Save or Continue is the default. The other button is Cancel and answers Escape, in either language.
@@ -56,6 +76,7 @@ enum Connect {
         guard alert.buttons.count > 1 else { return }
         alert.buttons[1].keyEquivalent = "\u{1b}"
         for button in alert.buttons { button.focusRingType = .default }
+        focus(alert)
     }
 
     /// Cancel is the default button. Opening a page or copying a command does not run a sign-in.

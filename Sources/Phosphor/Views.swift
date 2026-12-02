@@ -453,7 +453,7 @@ struct ProviderRow: View {
             }
         }
         .popover(isPresented: hover.presented, arrowEdge: .leading) {
-            ExplainCard(lines: DetailFacts.row(snap, account: account, logged: logged, now: now), theme: theme) {
+            ExplainCard(lines: DetailFacts.row(snap, account: account, logged: logged, shownToday: todayFact, now: now), theme: theme) {
                 hover.cardHover($0)
             }
             .environment(\.colorScheme, .dark)
@@ -1167,17 +1167,25 @@ struct ExplainCard: View {
 }
 
 enum DetailFacts {
-    static func row(_ snap: ProviderSnapshot, account: AccountInfo?, logged: String?, now: Date) -> [String] {
+    static func row(_ snap: ProviderSnapshot, account: AccountInfo?, logged: String?, shownToday: String?, now: Date) -> [String] {
         var lines = [snap.info.name]
-        for window in snap.windows { lines.append(windowLine(window, now: now)) }
+        var usedToday = false
+        for window in snap.windows {
+            if window.label == "TODAY", let shownToday {
+                if !usedToday { lines.append(replaceEpochs(shownToday)); usedToday = true }
+                continue
+            }
+            lines.append(replaceEpochs(windowLine(window, now: now)))
+        }
+        if !usedToday, let shownToday { lines.append(replaceEpochs(shownToday)) }
         let plan = snap.plan ?? account?.plan
         lines.append(plan.map { T.t("detail.planLine", T.surface($0)) } ?? T.t("detail.planMissing"))
-        lines.append(renewal(snap, account: account, now: now))
+        lines.append(replaceEpochs(renewal(snap, account: account, now: now)))
         lines.append(connect(snap))
         lines.append(T.t("detail.sourceLine", source(snap, account: account)))
         if let at = snap.updatedAt { lines.append(T.t("detail.refreshed", T.clock(at, now: now))) }
         else { lines.append(T.t("detail.refreshMissing")) }
-        if let logged, !logged.isEmpty { lines.append(logged) }
+        if let logged, !logged.isEmpty { lines.append(replaceEpochs(logged)) }
         if let price = account?.monthlyPrice {
             lines.append(price == 0 ? T.t("card.free") : T.t("card.perMonth", Fmt.money(price, account?.currency ?? "USD")))
         }
@@ -1226,10 +1234,34 @@ enum DetailFacts {
 
     private static func connect(_ snap: ProviderSnapshot) -> String {
         switch snap.state {
-        case .ok, .idle: return T.t("detail.connected")
+        case .idle(let message, _):
+            if ServiceUse.presence(forMessage: message, connected: false) == .installOnly {
+                return T.surface(message)
+            }
+            return T.t("detail.connected")
+        case .ok: return T.t("detail.connected")
         case .loading: return T.t("hud.loading")
         case .unavailable(let message), .error(let message): return T.surface(message)
         }
+    }
+
+    /// A 10-digit unix time is a date, not a usage figure.
+    static func replaceEpochs(_ text: String) -> String {
+        var out = ""
+        var digits = ""
+        func flush() {
+            if digits.count == 10, let n = Double(digits), n > 1_000_000_000, n < 4_000_000_000 {
+                out += Fmt.shortDate(Date(timeIntervalSince1970: n))
+            } else {
+                out += digits
+            }
+            digits = ""
+        }
+        for ch in text {
+            if ch.isNumber { digits.append(ch) } else { flush(); out.append(ch) }
+        }
+        flush()
+        return out
     }
 
     private static func source(_ snap: ProviderSnapshot, account: AccountInfo?) -> String {
@@ -1302,7 +1334,7 @@ final class HoverState: ObservableObject {
             hideTicket += 1
             let ticket = showTicket + 1
             showTicket = ticket
-            DispatchQueue.main.asyncAfter(deadline: .now() + HUDTips.delay) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + HUDTips.cardDelay) { [weak self] in
                 guard let self, self.inside, ready, self.showTicket == ticket else { return }
                 self.showCard = true
             }
@@ -1436,6 +1468,8 @@ struct AccountCard: View {
 /// HUD tooltips. The measured wait tracks NSInitialToolTipDelay, so that value is 0.3s.
 enum HUDTips {
     static let delay: TimeInterval = 0.3
+    /// The popover animation adds about a tenth, so the card is on screen at 0.3s.
+    static let cardDelay: TimeInterval = 0.2
     static let hideAnchors = Notification.Name("phosphor-hide-tips")
 
     static func install() {
@@ -1590,6 +1624,22 @@ enum ServiceIcon {
     }
 }
 
+enum BundledMark {
+    static func image(_ id: String) -> NSImage? {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        for ext in ["png", "svg"] {
+            let url = Bundle.module.url(forResource: base, withExtension: ext, subdirectory: "BundledLogos")
+                ?? Bundle.main.url(forResource: base, withExtension: ext, subdirectory: "Logos")
+            guard let url else { continue }
+            if ext == "svg", let data = try? Data(contentsOf: url), let img = Logos.image(data, svg: true) {
+                return img
+            }
+            if let img = NSImage(contentsOf: url) { return img }
+        }
+        return nil
+    }
+}
+
 enum IconCache {
     private static var store: [String: NSImage?] = [:]
     static func reset() { store = [:] }
@@ -1601,7 +1651,7 @@ enum IconCache {
         if let hit = store[id] { return hit }
         // A file in ~/.config/phosphor/icons wins (user's own or downloaded), then the installed
         // app's own icon, else the monogram.
-        let img = NSImage(contentsOf: Paths.icon(for: id)) ?? Logos.localAppIcon(id)
+        let img = NSImage(contentsOf: Paths.icon(for: id)) ?? BundledMark.image(id) ?? Logos.localAppIcon(id)
         store[id] = img
         return img
     }

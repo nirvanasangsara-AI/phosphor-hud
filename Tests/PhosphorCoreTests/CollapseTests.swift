@@ -201,5 +201,7 @@ import Testing
                                    strip: strip, edge: .top, screen: visible, home: behindBar))
         #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: false) == .top)
         #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: true) == nil)
+        #expect(EdgeDock.leaveDwell > 0)
+        #expect(EdgeDock.reopenHold > 0)
     }
 }

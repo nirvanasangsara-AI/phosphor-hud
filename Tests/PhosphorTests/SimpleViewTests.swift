@@ -55,6 +55,12 @@ import Testing
         #expect(reading.resetsAt == when)
     }
 
+    @Test func anEpochInACardIsADate() {
+        let text = DetailFacts.replaceEpochs("renewed 1700000000")
+        #expect(!text.contains("1700000000"))
+        #expect(text.contains("renewed "))
+    }
+
     @Test func aMissingKeyIsNotAConnection() {
         let snap = KeyedBalanceWindows.needsKey(ProviderInfo.lookup("heygen"))
         #expect(!snap.isConnected)
