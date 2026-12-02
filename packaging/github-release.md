@@ -1,3 +1,15 @@
+Phosphor 0.4.27
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Opening thresholds or a key confirmation no longer crashes. An alert is not made the main window.
+
+The first Hide HUD hint is one OK button. Return, Escape, and OK dismiss it, and the panel hides after that. The hint is remembered only after it closes.
+
+The receipt save panel is key, and Escape closes it.
+
+Tooltips appear at about 0.3 seconds, including the time the tooltip window takes to show.
+
 Phosphor 0.4.26
 
 Test build. Not the public latest. The public latest stays 0.4.15.

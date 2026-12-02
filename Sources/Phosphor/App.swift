@@ -225,16 +225,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let self else { return event }
             let flags = event.modifierFlags
             let code = event.keyCode
-            // A save or open panel handles Return and Escape once it is key.
-            // Swallowing Escape here leaves the panel grey until the first click.
-            if let modal = NSApp.modalWindow, modal is NSSavePanel { return event }
+            // Save and open panels handle Return and Escape. Do not swallow those keys.
+            if Connect.passesEscapeThrough(eventWindow: event.window, keyWindow: NSApp.keyWindow, modalWindow: NSApp.modalWindow) {
+                return event
+            }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {
                 return event
             }
             if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
-                if NSApp.modalWindow != nil {
-                    self.cancelModal()
-                    return nil
+                if let modal = NSApp.modalWindow {
+                    if KeyChord.isEscape(flags, code), Connect.clickEscape(in: modal) { return nil }
+                    if KeyChord.isClose(flags, code), Connect.clickEscape(in: modal) { return nil }
+                    return event
                 }
                 if KeyChord.isClose(flags, code) {
                     if let key = NSApp.keyWindow, key !== self.panel, key.isVisible {
@@ -770,7 +772,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             applyDock(open: false, animate: false)
             return
         }
-        let want = EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home)
+        let onStrip = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
+        let want = onStrip || EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
         let step = edgeReopen.tick(wantsOpen: want)
         edgeReopen = step.state
         guard step.mayOpen else {
@@ -778,6 +781,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         if let reopenAfter, Date() < reopenAfter { return }
+        // A hover on the strip itself opens on that poll. The 2-point wall still waits.
+        if onStrip {
+            wallSince = nil
+            openTuckedStrip()
+            return
+        }
         guard want else {
             wallSince = nil
             return
@@ -1408,36 +1417,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Command-W hides the panel and, the first time, says how to bring it back.
     private func hidePanel() {
-        if !UserDefaults.standard.bool(forKey: "hideHintShown") {
-            UserDefaults.standard.set(true, forKey: "hideHintShown")
-            let alert = NSAlert()
-            alert.messageText = T.t("menu.hideHintTitle")
-            alert.informativeText = T.t("menu.hideHint")
-            alert.addButton(withTitle: T.t("menu.ok"))
-            Connect.focus(alert)
-            Connect.run(alert)
+        if !UserDefaults.standard.bool(forKey: HideHint.shownKey) {
+            HideHint.present()
         }
         NSApp.setActivationPolicy(.regular)
         panel.orderOut(nil)
-    }
-
-    /// Escape and Command-W dismiss the front dialog. Return stays on that dialog's default button.
-    private func cancelModal() {
-        guard let window = NSApp.modalWindow, let content = window.contentView else { return }
-        let buttons = buttons(in: content)
-        let cancel = buttons.first { isCancelTitle($0.title) } ?? buttons.first { $0.keyEquivalent == "\u{1b}" }
-        cancel?.performClick(nil)
-    }
-
-    private func buttons(in view: NSView) -> [NSButton] {
-        var found: [NSButton] = []
-        if let button = view as? NSButton { found.append(button) }
-        for sub in view.subviews { found.append(contentsOf: buttons(in: sub)) }
-        return found
-    }
-
-    private func isCancelTitle(_ title: String) -> Bool {
-        title == "Cancel" || title == "취소" || title == T.t("menu.githubCancel") || title == T.t("menu.logoKeep")
     }
 
     // MARK: Actions

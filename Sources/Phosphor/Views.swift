@@ -1465,10 +1465,11 @@ struct AccountCard: View {
     }
 }
 
-/// HUD tooltips. NSInitialToolTipDelay is milliseconds. 0.3 was about a tenth of a second.
+/// HUD tooltips. NSInitialToolTipDelay is milliseconds. 300 measured 0.41–0.45s
+/// once the tooltip window appeared, so the delay is 170ms and the total is about 0.3s.
 enum HUDTips {
     static let delay: TimeInterval = 0.3
-    static let tooltipMilliseconds = 300
+    static let tooltipMilliseconds = 170
     /// The popover animation adds about a tenth, so the card is on screen at 0.3s.
     static let cardDelay: TimeInterval = 0.2
     static let hideAnchors = Notification.Name("phosphor-hide-tips")

@@ -51,19 +51,23 @@ enum Connect {
         focus(alert)
     }
 
-    /// The default button or the text field is key and main before the dialog runs.
-    /// An accessory app's alert stays grey, and Return does nothing, until this happens.
+    /// An alert or save panel cannot become main. `makeMain()` raises
+    /// NSInternalInconsistencyException in `-[NSWindow _changeJustMain]`.
+    static func mayMakeMain(_ window: NSWindow) -> Bool {
+        window.canBecomeMain && !(window is NSPanel)
+    }
+
+    /// Activate and make the alert key. `runModal` shows it. Never make it main.
     static func focus(_ alert: NSAlert) {
         let window = alert.window
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        window.orderFrontRegardless()
-        window.makeKeyAndOrderFront(nil)
-        window.makeMain()
         let field = firstTextField(in: window.contentView)
         let initial = field ?? alert.buttons.first
         window.initialFirstResponder = initial
+        if window.canBecomeKey { window.makeKey() }
         if let initial { window.makeFirstResponder(initial) }
+        if mayMakeMain(window) { window.makeMain() }
     }
 
     /// Focus after the accessory view exists, then run the alert.
@@ -73,15 +77,46 @@ enum Connect {
         return alert.runModal()
     }
 
-    /// A save or open panel from a menu-bar app opens grey unless the app is active and the panel is key.
+    /// Activate first, then `runModal`, so the name field is key. A panel is not made main.
     @discardableResult
     static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
-        panel.orderFrontRegardless()
-        panel.makeKeyAndOrderFront(nil)
-        panel.makeMain()
+        if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
+        if mayMakeMain(panel) { panel.makeMain() }
         return panel.runModal()
+    }
+
+    /// Escape clicks Cancel, or the only button on a one-button alert such as the hide hint.
+    @discardableResult
+    static func clickEscape(in window: NSWindow) -> Bool {
+        let found = buttons(in: window.contentView)
+        if let cancel = found.first(where: { isCancelTitle($0.title) || $0.keyEquivalent == "\u{1b}" }) {
+            cancel.performClick(nil)
+            return true
+        }
+        if found.count == 1 {
+            found[0].performClick(nil)
+            return true
+        }
+        return false
+    }
+
+    static func isCancelTitle(_ title: String) -> Bool {
+        title == "Cancel" || title == "취소" || title == T.t("menu.githubCancel") || title == T.t("menu.logoKeep")
+    }
+
+    /// Save and open panels handle their own Return and Escape.
+    static func passesEscapeThrough(eventWindow: NSWindow?, keyWindow: NSWindow?, modalWindow: NSWindow?) -> Bool {
+        eventWindow is NSSavePanel || keyWindow is NSSavePanel || modalWindow is NSSavePanel
+    }
+
+    private static func buttons(in view: NSView?) -> [NSButton] {
+        guard let view else { return [] }
+        var found: [NSButton] = []
+        if let button = view as? NSButton { found.append(button) }
+        for sub in view.subviews { found.append(contentsOf: buttons(in: sub)) }
+        return found
     }
 
     private static func firstTextField(in view: NSView?) -> NSTextField? {
@@ -323,5 +358,28 @@ enum Connect {
         alert.informativeText = T.t("connect.keyRejected")
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         run(alert)
+    }
+}
+
+/// The first Command-W explains how to show the panel again. One OK button, run modally.
+/// The preference is written only after that modal ends, then the panel hides.
+enum HideHint {
+    static let shownKey = "hideHintShown"
+
+    static func alert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.showsSuppressionButton = false
+        alert.messageText = T.t("menu.hideHintTitle")
+        alert.informativeText = T.t("menu.hideHint")
+        alert.addButton(withTitle: T.t("menu.ok"))
+        return alert
+    }
+
+    static func present(defaults: UserDefaults = .standard) {
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        _ = alert().runModal()
+        defaults.set(true, forKey: shownKey)
     }
 }
