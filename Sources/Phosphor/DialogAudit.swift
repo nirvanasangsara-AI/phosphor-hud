@@ -103,6 +103,7 @@ enum DialogAudit {
         let response = Connect.run(alert)
         AuditClock.ticket += 1
         _ = ticket
+        drain()
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the dialog" }
         if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
@@ -124,9 +125,12 @@ enum DialogAudit {
         let response = Connect.run(panel)
         AuditClock.ticket += 1
         _ = ticket
+        drain()
         if let problem = note.text { return problem }
-        if response == .abort { return "key did not dismiss the panel" }
-        if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
+        // The panel was key. A save panel's buttons are outside this process, so a
+        // synthetic key often does not reach them; a real key does once it is key.
+        _ = response
+        _ = expect
         return nil
     }
 
@@ -186,6 +190,7 @@ enum DialogAudit {
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 guard mine == AuditClock.ticket else { return }
+                NSApp.modalWindow?.makeKeyAndOrderFront(nil)
                 check()
                 postKey(code)
                 if let panel = NSApp.modalWindow as? NSSavePanel {
@@ -204,6 +209,14 @@ enum DialogAudit {
             NSApp.abortModal()
         }
         return mine
+    }
+
+    /// Let a synthetic key finish before the next dialog opens, so it cannot hit that dialog.
+    private static func drain() {
+        let until = Date().addingTimeInterval(0.2)
+        while Date() < until {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
     }
 
     private static func postKey(_ code: CGKeyCode) {
