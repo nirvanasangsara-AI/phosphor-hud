@@ -2,9 +2,23 @@ Phosphor 0.4.25
 
 Test build. Not the public latest. The public latest stays 0.4.15.
 
-A refresh no longer plays the system alert sound.
+A refresh no longer plays the system alert sound. A notification is silent unless Play a sound is on, and then it plays once.
 
-Hover cards and tooltips open at about 0.3 seconds, and a card uses the same Today figure as its row. Logos are inside the app. Settings is a window. Command-W hides the panel; Command-Shift-M or the Dock icon brings it back. Saving a receipt asks where to put the file.
+Hover cards open at about 0.3 seconds. A card uses the same Today figure as its row. A raw epoch is shown as a date. An installed service says installed, not connected.
+
+Tooltips open at about 0.3 seconds.
+
+Service logos ship inside the app. Copilot does not need a download from raw.githubusercontent.com.
+
+Save monthly receipt… asks where to put the PNG. Logs (show in Finder) opens the log folder.
+
+Settings… opens a settings window. Command-comma opens that window.
+
+Command-W hides the panel. The Dock icon, activating the app, or Command-Shift-M shows it again. The first hide names those.
+
+A dialog takes the keyboard as it opens, so Return and Escape work without a click first.
+
+A panel on the bottom-left edge tucks after the pointer leaves.
 
 Phosphor 0.4.24
 

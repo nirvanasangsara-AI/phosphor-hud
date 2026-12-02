@@ -88,6 +88,13 @@ public enum EdgeDock {
     /// After tucking, ignore the wall until the pointer has had time to leave the corner.
     public static let reopenHold: Double = 0.35
 
+    /// An open panel stays open while the pointer is on the panel or its card.
+    /// The screen-edge wall opens a tucked strip. It does not hold an open panel,
+    /// or a pointer that slides off the bottom-left corner never lets the panel tuck.
+    public static func staysOpen(onPanel: Bool, onDetail: Bool) -> Bool {
+        onPanel || onDetail
+    }
+
     /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
     public static let dragMinimum: Double = 6
 
@@ -295,6 +302,24 @@ public enum EdgeDock {
     public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
         guard let since else { return false }
         return now.timeIntervalSince(since) >= dwell
+    }
+}
+
+/// After the pointer leaves an open edge panel, the strip must not pop back open
+/// while the pointer is still on that edge. It arms again once the pointer is off.
+public struct EdgeReopen: Equatable, Sendable {
+    public var armed: Bool
+
+    public init(armed: Bool) { self.armed = armed }
+
+    public static let ready = EdgeReopen(armed: true)
+
+    public func leaving() -> EdgeReopen { EdgeReopen(armed: false) }
+
+    /// `wantsOpen` is the tucked strip or the screen-edge wall.
+    public func tick(wantsOpen: Bool) -> (state: EdgeReopen, mayOpen: Bool) {
+        if !wantsOpen { return (EdgeReopen(armed: true), false) }
+        return (self, armed)
     }
 }
 

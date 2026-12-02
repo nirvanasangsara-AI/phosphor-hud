@@ -727,6 +727,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private var leftDockAt: Date?
     private var reopenAfter: Date?
+    /// False after a leave, until the pointer is off the edge. Stops the corner from reopening the strip.
+    private var edgeReopen = EdgeReopen.ready
 
     private func pollDock() {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
@@ -736,23 +738,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         }()
         let mouse = NSEvent.mouseLocation
-        let onWall = EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
-        let inside = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: home)
+        let onPanel = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
         if DockModel.shared.open {
-            let over = inside || onWall || DetailWindows.contains(mouse, panel: panel)
+            // The wall is not "still inside". A pointer that slides off the bottom-left
+            // corner is on the screen edge and off the panel, and the panel has to tuck.
+            let over = EdgeDock.staysOpen(onPanel: onPanel, onDetail: DetailWindows.contains(mouse, panel: panel) && !onPanel)
             if over { leftDockAt = nil; return }
             if leftDockAt == nil { leftDockAt = Date(); return }
             guard Date().timeIntervalSince(leftDockAt!) >= EdgeDock.leaveDwell else { return }
             leftDockAt = nil
+            edgeReopen = edgeReopen.leaving()
             reopenAfter = Date().addingTimeInterval(EdgeDock.reopenHold)
             wallSince = nil
             DockModel.shared.open = false
             applyDock(open: false, animate: false)
             return
         }
+        let want = EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home)
+        let step = edgeReopen.tick(wantsOpen: want)
+        edgeReopen = step.state
+        guard step.mayOpen else {
+            wallSince = nil
+            return
+        }
         if let reopenAfter, Date() < reopenAfter { return }
-        guard EdgeDock.wantsOpen(pointerX: mouse.x, pointerY: mouse.y, strip: strip, edge: edge, screen: screen, home: home) else {
+        guard want else {
             wallSince = nil
             return
         }

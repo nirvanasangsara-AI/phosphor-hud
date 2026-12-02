@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.25
 
-Test build only. A refresh no longer plays the system alert sound.
+Test build only. A refresh no longer plays the system alert sound. Hover cards and tooltips open at about 0.3 seconds, and a card uses the same Today figure as its row. Logos are inside the app. Settings is a window. Command-W hides the panel, and Command-Shift-M or the Dock icon brings it back. Saving a receipt asks where to put the file. A panel on the bottom-left edge tucks after the pointer leaves.
 
 ## 0.4.24
 
