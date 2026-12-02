@@ -250,7 +250,7 @@ enum DialogAudit {
                NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
                 return
             }
-            RunLoop.current.run(mode: .common, before: Date().addingTimeInterval(0.05))
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         Connect.activateFront()
     }
@@ -513,7 +513,7 @@ enum DialogAudit {
             clickCG(point)
             let until = Date().addingTimeInterval(0.45)
             while NSApp.modalWindow != nil && Date() < until {
-                RunLoop.current.run(mode: .common, before: Date().addingTimeInterval(0.05))
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
             }
             if NSApp.modalWindow != nil, let ax = axCancelPoint(), ax != point {
                 clickCG(ax)
