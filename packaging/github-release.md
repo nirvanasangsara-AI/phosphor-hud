@@ -1,3 +1,7 @@
+Phosphor 0.4.17
+
+Test build. Korean mode uses Korean for the HUD lines that were still English, including the chart, the monthly total, and the GitHub strip. Countdown text stays on one line. Notification toggles are written to alerts.json and read back. A saved GitHub login stays in the account menu. Right-click the HUD background, or press Command-Shift-M, to open the full menu when the menu-bar icon is in the overflow. The public latest release stays 0.4.10.
+
 Phosphor 0.4.16
 
 Test build. The menu is grouped. Show HUD, Refresh now, and Quit stay at the top. Services holds providers, API keys, and row order. Display holds compact mode, theme, fold, opacity, click through, language, icon color, refresh interval, and launch at login. Activity holds the chart, GitHub rank, phone sync, ticker, and notifications. About holds the version, Update, and Logs. English and Korean use the same tree. The public latest release stays 0.4.10.

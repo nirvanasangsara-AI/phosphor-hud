@@ -51,9 +51,12 @@ struct UsageWindow: Identifiable, Hashable {
         switch measure {
         case .quota: return nil
         case .balance(let left, let total, let unit):
-            if let total, total > 0 { return "\(Fmt.amount(left, unit, bare: true)) of \(Fmt.amount(total, unit)) left" }
-            return "\(Fmt.amount(left, unit)) left"
-        case .meter(let used, let unit): return Fmt.amount(used, unit)
+            if let total, total > 0 { return T.t("amount.ofLeft", Fmt.amount(left, unit, bare: true), Fmt.amount(total, unit)) }
+            return T.t("amount.left", Fmt.amount(left, unit))
+        case .meter(let used, let unit):
+            if unit == "models" { return T.t("row.models", Fmt.compact(used)) }
+            if unit == "in RAM" { return T.t("row.inRam", Fmt.compact(used)) }
+            return Fmt.amount(used, unit)
         }
     }
 

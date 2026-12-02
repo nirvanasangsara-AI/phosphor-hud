@@ -202,6 +202,24 @@ public enum GHAuthAccounts {
         }
         return out
     }
+
+    /// Saved login, gh's known accounts, and the account gh is using. A saved login stays listed
+    /// even when it is the current gh login.
+    public static func listed(saved: String, known: [String], current: String?) -> [String] {
+        var out: [String] = []
+        func add(_ raw: String) {
+            var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            while s.hasPrefix("@") { s.removeFirst() }
+            s = s.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !s.isEmpty else { return }
+            guard !out.contains(where: { $0.caseInsensitiveCompare(s) == .orderedSame }) else { return }
+            out.append(s)
+        }
+        known.forEach(add)
+        add(saved)
+        if let current { add(current) }
+        return out
+    }
 }
 
 /// A GitHub login, or nil when the text is blank or not a login. Blank means "the current gh login".
@@ -266,6 +284,8 @@ public enum PRBenchmark {
         /// Estimated "top X %" inside a published band (kept for tests). Nil above Elite, where the report gives no finer split.
         /// The on-screen label does not use this as a rank.
         public var topPercent: Int?
+        public var rate: String
+        public var band: String
         public var label: String
     }
 
@@ -275,7 +295,8 @@ public enum PRBenchmark {
     public static func place(prsPerWeek r: Double) -> Placement {
         let rate = String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), arguments: [r])
         if r > 2.0 {
-            return Placement(tier: "Elite", topPercent: nil, label: "Elite band · \(rate) PR/wk (benchmark >2.0)")
+            return Placement(tier: "Elite", topPercent: nil, rate: rate, band: ">2.0",
+                             label: "Elite band · \(rate) PR/wk (benchmark >2.0)")
         }
         var top = 100.0
         for (a, b) in zip(anchors, anchors.dropFirst()) where r >= a.0 && r <= b.0 {
@@ -286,7 +307,7 @@ public enum PRBenchmark {
         if r >= 1.2 { tier = "Good"; band = "1.2-2.0" }
         else if r >= 0.66 { tier = "Fair"; band = "0.66-1.2" }
         else { tier = "Needs focus"; band = "<0.66" }
-        return Placement(tier: tier, topPercent: Int(top.rounded()),
+        return Placement(tier: tier, topPercent: Int(top.rounded()), rate: rate, band: band,
                          label: "\(tier) band · \(rate) PR/wk (benchmark \(band))")
     }
 }

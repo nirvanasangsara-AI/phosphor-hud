@@ -2,6 +2,12 @@ import SwiftUI
 import AppKit
 import PhosphorCore
 
+func placementLine(_ p: PRBenchmark.Placement) -> String {
+    let tier = T.t("dev.tier.\(p.tier)")
+    if p.tier == "Elite" { return T.t("dev.elite", tier, p.rate) }
+    return T.t("dev.band", tier, p.rate, p.band)
+}
+
 /// Compact strip: PRs and commits, ROI, cost per PR, velocity and the benchmark tier. Hover for details.
 struct DevStatsView: View {
     @ObservedObject var store: UsageStore
@@ -38,7 +44,7 @@ struct DevStatsView: View {
 
     private var problemLine: String {
         guard let problem = dev.problem else {
-            return dev.busy ? "Reading GitHub activity…" : "GitHub activity: waiting for gh"
+            return dev.busy ? T.t("dev.reading") : T.t("dev.waiting")
         }
         if problem.hasPrefix("unknown-account:") {
             return T.t("dev.unknownAccount", String(problem.dropFirst("unknown-account:".count)))
@@ -62,7 +68,7 @@ struct DevStatsView: View {
                     .foregroundStyle(theme.fg)
                     .lineLimit(1)
                 Spacer(minLength: 4)
-                PlacementBadge(label: e.placement.label, elite: e.placement.tier == "Elite", theme: theme)
+                PlacementBadge(label: placementLine(e.placement), elite: e.placement.tier == "Elite", theme: theme)
                     .help(PRBenchmark.source + " " + T.t("dev.teamMark"))
             }
             if prefs.rankBasis == "korea", dev.rankTable?.korea?.ready != true {
@@ -128,15 +134,15 @@ struct DevStatsView: View {
             }
             .font(theme.font(9)).opacity(stale ? 0.45 : 1)
             HStack(spacing: 6) {
-                Text(theme.name("commits")).foregroundStyle(theme.dim)
+                Text(theme.name(T.t("dev.commits"))).foregroundStyle(theme.dim)
                 Text("\(c.commits7.formatted())/\(c.commits30.formatted())").foregroundStyle(theme.fg)
-                    .help("GitHub commits last 7 days / last 30 days")
+                    .help(T.t("dev.commitsHelp"))
                 Spacer(minLength: 2)
                 if let r = e.roi {
-                    Text(theme.name("ROI \(String(format: r >= 10 ? "%.0f" : "%.1f", r))x")).foregroundStyle(theme.fg).fontWeight(.semibold)
+                    Text(theme.name(T.t("dev.roi", String(format: r >= 10 ? "%.0f" : "%.1f", r)))).foregroundStyle(theme.fg).fontWeight(.semibold)
                 }
-                if let p = e.costPerPR { Text(theme.name("\(e.money(p, store: store))/PR")).foregroundStyle(theme.dim) }
-                if let tp = e.tokensPerPR { Text(theme.name("\(Fmt.compact(tp)) tok/PR")).foregroundStyle(theme.dim) }
+                if let p = e.costPerPR { Text(theme.name(T.t("dev.perPR", e.money(p, store: store)))).foregroundStyle(theme.dim) }
+                if let tp = e.tokensPerPR { Text(theme.name(T.t("dev.tokPerPR", Fmt.compact(tp)))).foregroundStyle(theme.dim) }
             }
             .font(theme.font(10)).monospacedDigit().lineLimit(1)
         }
@@ -262,15 +268,15 @@ struct DevStatsDetail: View {
             weekly("Merged PRs / week", c.mergedWeeks)
             weekly("Commits / week", c.commitWeeks)
             Divider()
-            Text(theme.name("Efficiency (\(e.days)D local logs)")).font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
-            line("API-equivalent value", Fmt.amount(e.apiValue, "usd") + " · \(Fmt.compact(Double(e.tokens))) tokens")
+            Text(theme.name(T.t("dev.efficiency", "\(e.days)"))).font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
+            line(T.t("dev.apiValue"), Fmt.amount(e.apiValue, "usd") + " · \(Fmt.compact(Double(e.tokens))) tokens")
             line("Subscriptions / month", e.spendText + (e.spendUSD.map { " ≈ " + Fmt.amount($0, "usd") } ?? ""))
             if let r = e.roi { line("Subscription ROI", String(format: "%.1fx", r) + " (value ÷ \(e.days)/30 of monthly spend)") }
             if let p = e.costPerPR { line("Cost per merged PR", e.money(p, store: store) + " (monthly spend ÷ 30D PRs)") }
             if let v = e.valuePerPR { line("API value per PR", Fmt.amount(v, "usd")) }
             if let t = e.tokensPerPR { line("Tokens per PR", Fmt.compact(t)) }
             Divider()
-            Text(theme.name(e.placement.label))
+            Text(theme.name(placementLine(e.placement)))
                 .font(theme.font(10, .semibold)).foregroundStyle(theme.fg)
             Text(theme.name(PRBenchmark.source))
                 .font(theme.font(8)).foregroundStyle(theme.dim).fixedSize(horizontal: false, vertical: true)
@@ -294,7 +300,7 @@ struct DevStatsDetail: View {
 
     private func lineDetail(_ k: String, _ v: String) -> String {
         switch k {
-        case "API-equivalent value":
+        case T.t("dev.apiValue"), "API-equivalent value":
             return "\(v). Tokens from local logs on this Mac, priced with the public list-price table. A subscription does not bill this amount."
         case "Subscriptions / month":
             return "\(v). Sum of the monthly prices each connected service reported. A missing price is left out."

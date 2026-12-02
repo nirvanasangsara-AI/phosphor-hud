@@ -366,8 +366,9 @@ extension Fmt {
 
     static func shortDate(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d HH:mm"
+        let korean = T.language == .korean || (T.language == .system && (Locale.preferredLanguages.first?.hasPrefix("ko") == true))
+        f.locale = Locale(identifier: korean ? "ko_KR" : "en_US_POSIX")
+        f.dateFormat = korean ? "M월 d일 HH:mm" : "MMM d HH:mm"
         return f.string(from: d)
     }
 }

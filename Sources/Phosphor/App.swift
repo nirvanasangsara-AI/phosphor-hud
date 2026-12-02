@@ -166,6 +166,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
         panel.onStripClick = { [weak self] in self?.openTuckedStrip() }
+        NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+            if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "m" {
+                self?.showHUDMenu()
+                return nil
+            }
+            return event
+        }
         panel.onGripEnd = { [weak self] key in
             guard let self, let scope = ReorderModel.shared.scopes[key] else { return }
             ReorderModel.shared.finish(key, scope: scope, store: self.store)
@@ -1025,9 +1033,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         showOff.state = prefs.showUnavailable ? .on : .off
         providers.addItem(showOff)
         providers.addItem(item(T.t("menu.addCustom"), #selector(openConfig)))
-        let reset = item(T.t("menu.resetOrder"), #selector(resetOrder))
-        reset.isEnabled = !prefs.rowOrder.isEmpty
-        providers.addItem(reset)
         let resets = item(T.t("menu.claudeResets"), #selector(toggleClaudeResets))
         resets.state = prefs.claudeResetCredits ? .on : .off
         providers.addItem(resets)
@@ -1035,6 +1040,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         providers.addItem(item(T.t("menu.downloadLogos"), #selector(downloadLogos)))
         if Logos.hasDownloaded { providers.addItem(item(T.t("menu.removeLogos"), #selector(removeLogos))) }
         services.addItem(submenu(T.t("menu.providers"), providers))
+        let reset = item(T.t("menu.resetOrder"), #selector(resetOrder))
+        reset.isEnabled = !prefs.rowOrder.isEmpty
+        services.addItem(reset)
         menu.addItem(submenu(T.t("menu.services"), services))
 
         if prefs.hudUserSized {
@@ -1119,9 +1127,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
         if !stale.isEmpty {
-            let i = NSMenuItem(title: T.t("menu.billingStale", stale.map(\.info.name).joined(separator: ", ")), action: nil, keyEquivalent: "")
-            i.isEnabled = false
-            activity.addItem(i)
+            activity.addItem(item(T.t("menu.billingStale", stale.map(\.info.name).joined(separator: ", ")), #selector(openBillingScreens)))
         }
         activity.addItem(item(T.t("menu.calendarExport", "\(store.exportedEvents)"), #selector(openExport)))
         menu.addItem(submenu(T.t("menu.activity"), activity))
@@ -1151,10 +1157,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         current.representedObject = ""
         current.state = prefs.devAccount.isEmpty ? .on : .off
         accounts.addItem(current)
-        for login in store.dev.knownAccounts {
+        let listed = GHAuthAccounts.listed(saved: prefs.devAccount, known: store.dev.knownAccounts, current: store.dev.counts?.login)
+        for login in listed {
             let i = item("@\(login)", #selector(pickGitHubAccount(_:)))
             i.representedObject = login
-            i.state = prefs.devAccount.caseInsensitiveCompare(login) == .orderedSame ? .on : .off
+            let saved = prefs.devAccount.caseInsensitiveCompare(login) == .orderedSame
+            let isCurrent = (store.dev.counts?.login ?? "").caseInsensitiveCompare(login) == .orderedSame
+            i.state = (saved || (prefs.devAccount.isEmpty && isCurrent)) ? .on : .off
             accounts.addItem(i)
         }
         accounts.addItem(.separator())
@@ -1170,6 +1179,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     // MARK: Actions
 
+    /// Command-Shift-M, or a right-click on the HUD background. The menu-bar icon can sit in the overflow.
+    private func showHUDMenu() {
+        let menu = panel.contentView?.menu ?? statusItem.menu
+        guard let menu, let panel else { return }
+        menu.popUp(positioning: nil, at: NSPoint(x: panel.frame.midX, y: panel.frame.maxY), in: nil)
+    }
     @objc private func toggleHUD() {
         if panel.isVisible { panel.orderOut(nil) } else { panel.orderFrontRegardless() }
     }
@@ -1243,6 +1258,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             try? sample.write(to: Paths.customProviders, atomically: true, encoding: .utf8)
         }
         NSWorkspace.shared.activateFileViewerSelecting([Paths.customProviders])
+    }
+    @objc private func openBillingScreens() {
+        let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
+        var opened = false
+        for snap in stale {
+            let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+            if let raw = ProviderCatalog.spec(base)?.billingURL, let url = URL(string: raw) {
+                NSWorkspace.shared.open(url)
+                opened = true
+            }
+        }
+        if !opened { NSSound.beep() }
     }
     @objc private func openLogs() {
         let dir = Paths.support

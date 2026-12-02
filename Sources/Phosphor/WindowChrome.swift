@@ -169,6 +169,11 @@ final class HUDPanel: NSPanel {
     override func sendEvent(_ event: NSEvent) {
         if event.type == .rightMouseDown {
             lastRightClick = event.locationInWindow
+            let onRow = MainActor.assumeIsolated { providerKey(at: event.locationInWindow) != nil }
+            if !onRow, let view = contentView, let menu = view.menu {
+                NSMenu.popUpContextMenu(menu, with: event, for: view)
+                return
+            }
         }
         if event.type == .mouseMoved || event.type == .leftMouseDragged {
             updateResizeCursor(at: event.locationInWindow)

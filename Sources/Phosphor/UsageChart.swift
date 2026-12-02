@@ -37,7 +37,7 @@ struct UsageChartView: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text(theme.name(showCost ? "API-equivalent cost · 14 days" : "Tokens · 14 days"))
+            Text(theme.name(showCost ? T.t("hud.chartCost") : T.t("hud.chartTokens")))
                 .font(theme.font(10, .semibold)).foregroundStyle(theme.dim)
             Spacer(minLength: 4)
             scopeButton(title: showCost ? "tokens" : "cost",
@@ -66,7 +66,7 @@ struct UsageChartView: View {
 
     @ViewBuilder private var plotOrStatus: some View {
         if logs.scanning && bars.allSatisfy({ $0.actual == 0 }) {
-            Text(theme.name("Reading local logs… (first scan can take a few minutes)"))
+            Text(theme.name(T.t("hud.readingLogs")))
                 .font(theme.font(9)).foregroundStyle(theme.dim)
         } else {
             plot
@@ -152,7 +152,7 @@ struct UsageChartView: View {
                 }
             }
             if services.isEmpty {
-                Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
+                Text(theme.name(T.t("hud.noUsage"))).font(theme.font(12)).foregroundStyle(theme.dim)
             }
             ForEach(services, id: \.source) { service in
                 serviceBlock(service)
@@ -349,9 +349,9 @@ struct UsageChartView: View {
                     .font(theme.font(9, .semibold)).foregroundStyle(theme.warn).lineLimit(1)
             } else {
                 HStack(spacing: 8) {
-                    summary("Today", logs.total(days: 1))
-                    summary("7D", logs.total(days: 7))
-                    summary("30D", logs.total(days: 30))
+                    summary(T.t("hud.today"), logs.total(days: 1))
+                    summary(T.t("hud.seven"), logs.total(days: 7))
+                    summary(T.t("hud.thirty"), logs.total(days: 30))
                 }
             }
         }

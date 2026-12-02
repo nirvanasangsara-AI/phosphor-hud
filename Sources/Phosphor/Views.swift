@@ -141,7 +141,7 @@ struct RootView: View {
                     .font(theme.font(10))
                     .foregroundStyle(theme.dim)
             } else if items.isEmpty {
-                Text(theme.name("No providers yet. Log in to claude / codex / gemini, or add ~/.config/phosphor/providers.json"))
+                Text(theme.name(T.t("hud.noServices")))
                     .font(theme.font(10))
                     .foregroundStyle(theme.dim)
                     .fixedSize(horizontal: false, vertical: true)
@@ -227,7 +227,7 @@ struct Header: View {
                         .font(.system(size: 10)).foregroundStyle(theme.dim)
                 }
                 .buttonStyle(.plain)
-                .help("Show or hide the 14-day usage chart (tokens and API-equivalent cost from local logs)")
+                .help(T.t("hud.chartHelp"))
                 Button { updates.activate() } label: {
                     Text(theme.name(updateLabel))
                         .font(theme.font(9, .semibold))
@@ -240,12 +240,12 @@ struct Header: View {
             .modifier(CollapseStripGestures())
             if let t = store.monthlyTotal {
                 HStack(spacing: 6) {
-                    Text(theme.name("Monthly")).font(theme.font(10)).foregroundStyle(theme.dim)
+                    Text(theme.name(T.t("hud.monthly"))).font(theme.font(10)).foregroundStyle(theme.dim)
                     Text(t.text).font(theme.font(12, .bold)).monospacedDigit().foregroundStyle(theme.fg)
                     Spacer(minLength: 4)
-                    Text(theme.name("price read for \(t.read) of \(t.of)")).font(theme.font(9)).foregroundStyle(theme.dim)
+                    Text(theme.name(T.t("hud.priceRead", "\(t.read)", "\(t.of)"))).font(theme.font(9)).foregroundStyle(theme.dim)
                 }
-                .help("Sum of the monthly prices each service reported. Services whose price couldn't be read are left out, never guessed.")
+                .help(T.t("hud.monthlyHelp"))
             }
         }
     }
@@ -254,7 +254,7 @@ struct Header: View {
         if store.refreshing { return theme.name("sync…") }
         guard let t = store.lastRefresh else { return "" }
         let m = Int(now.timeIntervalSince(t) / 60)
-        return theme.name(m < 1 ? "live" : "\(m)m ago")
+        return theme.name(m < 1 ? T.t("hud.live") : T.t("hud.minutesAgo", "\(m)"))
     }
 }
 
@@ -459,7 +459,7 @@ struct ProviderRow: View {
             if case .idle = snap.state {
                 Text(theme.name(T.t("status.signedIn"))).font(theme.font(10)).foregroundStyle(theme.dim)
             } else if snap.windows.isEmpty {
-                Text(theme.name("off")).font(theme.font(10)).foregroundStyle(theme.dim)
+                Text(theme.name(T.t("hud.off"))).font(theme.font(10)).foregroundStyle(theme.dim)
             }
             ForEach(snap.windows.prefix(2)) { w in
                 if w.forecast?.warnsBeforeReset == true {
@@ -485,8 +485,9 @@ struct ProviderRow: View {
                     .lineLimit(1)
                 statusDot
                 if let plan = snap.plan {
+                    let shown = plan == "Local · free" ? T.t("row.localFree") : plan
                     let stale = snap.planOverride != nil && account?.staleText != nil
-                    Text(theme.name(stale ? "⚠︎ " + plan : plan)).font(theme.font(10))
+                    Text(theme.name(stale ? "⚠︎ " + shown : shown)).font(theme.font(10))
                         .foregroundStyle(stale ? theme.warn : theme.dim)
                         .opacity(stale ? 0.55 : 1)
                         .help(stale ? (account?.staleText ?? "") : "")
@@ -496,7 +497,7 @@ struct ProviderRow: View {
             Text(theme.name(todayFact + " · " + balanceFact))
                 .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(1)
             if let stale = account?.staleText {
-                Text(theme.name("⚠︎ billing screen \(stale.lowercased())"))
+                Text(theme.name(T.t("hud.billingScreen", stale.lowercased())))
                     .font(theme.font(9)).foregroundStyle(theme.warn).opacity(0.75).lineLimit(1)
             }
             switch snap.state {
@@ -513,7 +514,7 @@ struct ProviderRow: View {
                         .help(T.t("stale.help"))
                 }
                 ForEach(creditLines, id: \.self) { c in
-                    Text(theme.name("↻ \(T.credit(c.title)) \(c.amount)" + (c.expires.map { " · until \(Fmt.shortDate($0))" } ?? "")))
+                    Text(theme.name("↻ \(T.credit(c.title)) · \(c.amount)" + (c.expires.map { " · " + T.t("hud.until", Fmt.shortDate($0)) } ?? "")))
                         .font(theme.font(9)).foregroundStyle(theme.tint(snap.info)).lineLimit(1)
                 }
             case .idle(let m, _):
@@ -537,7 +538,7 @@ struct ProviderRow: View {
                                 .foregroundStyle(theme.tint(snap.info))
                         }
                         .buttonStyle(.plain)
-                        .help("Opens \(snap.info.name)'s official sign-in in Terminal. Phosphor connects when it's done.")
+                        .help(T.t("hud.connectHelp", snap.info.name))
                     }
                 }
             }
@@ -545,6 +546,14 @@ struct ProviderRow: View {
     }
 
     /// Wide enough for the longest label on screen ("7D FABLE"), so every bar starts at the same x.
+    static func shownLabel(_ raw: String) -> String {
+        switch raw {
+        case "INSTALLED": return T.t("row.installed")
+        case "LOADED": return T.t("row.loaded")
+        default: return raw
+        }
+    }
+
     static func labelWidth(_ windows: [UsageWindow], theme: Theme) -> CGFloat {
         let longest = windows.map { theme.name($0.label).count }.max() ?? 0
         return max(34, CGFloat(longest) * 7.2 + 4)
@@ -570,7 +579,7 @@ struct ProviderRow: View {
 
     private var balanceFact: String {
         if !creditLines.isEmpty {
-            let text = creditLines.map { T.credit($0.title) + " " + $0.amount }.joined(separator: ", ")
+            let text = creditLines.map { T.credit($0.title) + " · " + $0.amount }.joined(separator: ", ")
             return T.t("fact.balance", text)
         }
         if case .ok(let windows, _) = snap.state {
@@ -608,7 +617,7 @@ struct WindowLine: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text(theme.name(w.label))
+                Text(theme.name(Self.shownLabel(w.label)))
                     .font(theme.font(10, .medium))
                     .foregroundStyle(tint)
                     .lineLimit(1)
@@ -644,7 +653,9 @@ struct WindowLine: View {
                     .font(theme.font(10))
                     .monospacedDigit()
                     .foregroundStyle(tint.opacity(0.85))
-                    .frame(width: 46, alignment: .trailing)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .frame(width: 58, alignment: .trailing)
             }
             if w.gauged, let amount = w.amountText {   // balance with a known total
                 Text(theme.name(amount)).font(theme.font(10)).monospacedDigit().foregroundStyle(theme.dim)

@@ -20,7 +20,10 @@ public struct AlertSettings: Codable, Sendable, Hashable {
     public static func decode(_ data: Data) -> AlertSettings {
         var s = AlertSettings()
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return s }
-        func b(_ k: String, _ v: inout Bool) { if let x = o[k] as? Bool { v = x } }
+        func b(_ k: String, _ v: inout Bool) {
+            if let x = o[k] as? Bool { v = x }
+            else if let n = o[k] as? NSNumber { v = n.boolValue }
+        }
         func d(_ k: String, _ v: inout Double) { if let x = (o[k] as? NSNumber)?.doubleValue { v = x } }
         func i(_ k: String, _ v: inout Int) { if let x = (o[k] as? NSNumber)?.intValue { v = x } }
         b("warnEnabled", &s.warnEnabled); d("warnAt", &s.warnAt)
