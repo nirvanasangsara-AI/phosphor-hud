@@ -247,6 +247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
                 return event
             }
+            if let alert = Connect.front { Connect.repairLiveButtons(alert) }
             if code == 36, flags.intersection([.command, .control, .option]).isEmpty, let modal = NSApp.modalWindow {
                 if Connect.clickDefault(in: modal) { return nil }
             }

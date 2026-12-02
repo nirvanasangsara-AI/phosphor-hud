@@ -64,14 +64,30 @@ enum Connect {
     }
 
     /// Activate, hand key to the alert, then `runModal`. The HUD cannot become key during this.
+    /// The alert currently in runModal, so a key event can find its real buttons.
+    static var front: NSAlert?
+
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
         holdHUDKey()
-        defer { releaseHUDKey() }
+        front = alert
+        defer { front = nil; releaseHUDKey() }
         let window = alert.window
         window.makeKeyAndOrderFront(nil)
         assignDefaultButton(alert)
+        repairLiveButtons(alert)
         return alert.runModal()
+    }
+
+    /// Copy Return and Escape onto the buttons AppKit actually shows.
+    static func repairLiveButtons(_ alert: NSAlert) {
+        assignDefaultButton(alert)
+        let live = buttons(in: alert.window.contentView)
+        for button in live {
+            guard let match = alert.buttons.first(where: { $0.title == button.title && !button.title.isEmpty }) else { continue }
+            button.tag = match.tag
+            button.keyEquivalent = match.keyEquivalent
+        }
     }
 
     /// A standalone save panel. It is not a sheet on the nonactivating HUD.
