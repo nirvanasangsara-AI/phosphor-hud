@@ -876,7 +876,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
         let height = screen?.frame.height ?? point.y
         CGWarpMouseCursorPosition(CGPoint(x: point.x, y: height - point.y))
-        CGAssociateMouseAndMouseCursorPosition(true)
+        CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
     }
 
     /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.

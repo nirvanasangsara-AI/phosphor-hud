@@ -107,7 +107,7 @@ enum Connect {
             window.defaultButtonCell = cell
         }
         let field = firstTextField(in: window.contentView)
-        let initial: NSResponder? = field ?? button
+        let initial: NSView? = field ?? button
         window.initialFirstResponder = initial
         if let initial { window.makeFirstResponder(initial) }
     }
