@@ -157,6 +157,9 @@ enum Connect {
             ?? found.first { $0.keyEquivalent == "\r" }
         if let button {
             lastClickedTitle = button.title
+            // performClick posts the button's key equivalent, which re-enters this monitor
+            // and activates the other button. Clear it first.
+            button.keyEquivalent = ""
             button.performClick(nil)
             return true
         }
@@ -175,16 +178,19 @@ enum Connect {
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
             lastClickedTitle = cancel.title
+            cancel.keyEquivalent = ""
             cancel.performClick(nil)
             return true
         }
         if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
             lastClickedTitle = cancel.title
+            cancel.keyEquivalent = ""
             cancel.performClick(nil)
             return true
         }
         if found.count == 1 {
             lastClickedTitle = found[0].title
+            found[0].keyEquivalent = ""
             found[0].performClick(nil)
             return true
         }

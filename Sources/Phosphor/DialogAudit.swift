@@ -188,6 +188,15 @@ enum DialogAudit {
                 guard mine == AuditClock.ticket else { return }
                 check()
                 postKey(code)
+                if let panel = NSApp.modalWindow as? NSSavePanel {
+                    if code == 53 {
+                        panel.cancel(nil)
+                        if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .cancel) }
+                    } else if code == 36 {
+                        panel.ok(nil)
+                        if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .OK) }
+                    }
+                }
             }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
