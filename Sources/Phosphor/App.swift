@@ -225,8 +225,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let self else { return event }
             let flags = event.modifierFlags
             let code = event.keyCode
-            // Save and open panels handle Return and Escape. Do not swallow those keys.
-            if Connect.passesEscapeThrough(eventWindow: event.window, keyWindow: NSApp.keyWindow, modalWindow: NSApp.modalWindow) {
+            // Return confirms a save or open panel. Escape cancels it. The panel is not a sheet on the HUD.
+            let save = (NSApp.modalWindow as? NSSavePanel)
+                ?? (event.window as? NSSavePanel)
+                ?? (NSApp.keyWindow as? NSSavePanel)
+            if let save {
+                if KeyChord.isEscape(flags, code) {
+                    save.cancel(nil)
+                    return nil
+                }
+                if code == 36, flags.intersection([.command, .control, .option]).isEmpty {
+                    save.ok(nil)
+                    return nil
+                }
                 return event
             }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {

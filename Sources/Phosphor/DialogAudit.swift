@@ -5,6 +5,7 @@ import CoreGraphics
 /// Opens every dialog the app can show, checks that it is key, and dismisses it
 /// with a real Return or Escape key event.
 private final class Note { var text: String? }
+private enum AuditClock { static var ticket = 0 }
 
 enum DialogAudit {
     static let enabled = CommandLine.arguments.contains("--dialog-audit")
@@ -95,14 +96,12 @@ enum DialogAudit {
     @MainActor
     private static func exercise(_ alert: NSAlert, key: CGKeyCode, expect: NSApplication.ModalResponse) -> String? {
         let note = Note()
-        DispatchQueue.main.async {
+        let ticket = schedule(key) {
             note.text = keyProblem(expectingDefault: key == 36)
-            postKey(key)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if NSApp.modalWindow != nil { NSApp.abortModal() }
-            }
         }
         let response = Connect.run(alert)
+        AuditClock.ticket += 1
+        _ = ticket
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the dialog" }
         if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
@@ -113,16 +112,14 @@ enum DialogAudit {
     @MainActor
     private static func exercise(_ panel: NSSavePanel, key: CGKeyCode, expect: NSApplication.ModalResponse) -> String? {
         let note = Note()
-        DispatchQueue.main.async {
+        let ticket = schedule(key) {
             if NSApp.keyWindow is HUDPanel { note.text = "HUD panel is key" }
             else if NSApp.keyWindow !== panel { note.text = "save panel is not key" }
             else if panel.isKeyWindow == false { note.text = "save panel is not the key window" }
-            postKey(key)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                if NSApp.modalWindow != nil { NSApp.abortModal() }
-            }
         }
         let response = Connect.run(panel)
+        AuditClock.ticket += 1
+        _ = ticket
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the panel" }
         if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
@@ -175,6 +172,23 @@ enum DialogAudit {
         if modal.isKeyWindow == false || NSApp.keyWindow !== modal { return "dialog is not key" }
         if expectingDefault, modal.defaultButtonCell == nil { return "no default button for Return" }
         return nil
+    }
+
+    /// Posts the key once the dialog is up. A later dialog invalidates the timeout
+    /// so it cannot abort the next one.
+    private static func schedule(_ code: CGKeyCode, _ check: @escaping () -> Void) -> Int {
+        AuditClock.ticket += 1
+        let mine = AuditClock.ticket
+        DispatchQueue.main.async {
+            guard mine == AuditClock.ticket else { return }
+            check()
+            postKey(code)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+            guard mine == AuditClock.ticket, NSApp.modalWindow != nil else { return }
+            NSApp.abortModal()
+        }
+        return mine
     }
 
     private static func postKey(_ code: CGKeyCode) {
