@@ -64,6 +64,7 @@ launch_prompt() {
   local app="$1"
   local result="$WORK/launch-prompt.txt"
   rm -f "$result"
+  xattr -cr "$app" 2>/dev/null || true
   open -a TextEdit
   local second
   for second in $(seq 1 10); do
@@ -116,8 +117,16 @@ audit_dialogs() {
 
 unzip -q "$ZIP" -d "$WORK/zip"
 assert_bundle "$WORK/zip/Phosphor.app"
-launch_prompt "$WORK/zip/Phosphor.app"
-audit_dialogs "$WORK/zip/Phosphor.app"
+set +e
+(audit_dialogs "$WORK/zip/Phosphor.app")
+audit_code=$?
+(launch_prompt "$WORK/zip/Phosphor.app")
+prompt_code=$?
+set -e
+if [[ "$audit_code" != 0 || "$prompt_code" != 0 ]]; then
+  echo "error: packaged checks failed audit=$audit_code prompt=$prompt_code" >&2
+  exit 1
+fi
 launch_for_15s "$WORK/zip/Phosphor.app"
 
 MOUNT="$WORK/mnt"
