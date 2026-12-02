@@ -445,11 +445,17 @@ enum DialogAudit {
                 return
             }
             let host = button.window ?? window
+            let ready = Date().addingTimeInterval(0.5)
+            while host.isKeyWindow == false && Date() < ready {
+                Connect.activateFront()
+                host.makeKeyAndOrderFront(nil)
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
             let screen = host.convertToScreen(button.convert(button.bounds, to: nil))
             let point = appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
             clicks += 1
             clickCG(point)
-            let until = Date().addingTimeInterval(0.35)
+            let until = Date().addingTimeInterval(0.45)
             while NSApp.modalWindow != nil && Date() < until {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
             }
@@ -708,8 +714,12 @@ enum DialogAudit {
         CGWarpMouseCursorPosition(point)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         let source = CGEventSource(stateID: .hidSystemState)
-        guard let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
+        // A warp does not move the window server's hit target. A move event does.
+        // One down/up pair: a second down before the up makes the button wait for another click.
+        guard let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: point, mouseButton: .left),
+              let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
               let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else { return }
+        moved.post(tap: .cghidEventTap)
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         if let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }

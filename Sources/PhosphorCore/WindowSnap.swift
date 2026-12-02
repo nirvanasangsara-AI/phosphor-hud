@@ -86,8 +86,12 @@ public enum PanelDrag {
                                 pointer: (x: Double, y: Double)? = nil) -> SnapRect {
         let snapped = WindowSnap.snap(proposed, visibleScreen: screen, companions: companions, config: config)
         guard let pointer else { return PanelFrame.inside(snapped, screen: screen, edge: nil) }
-        let nearX = pointer.x - screen.minX <= config.threshold || screen.maxX - pointer.x <= config.threshold
-        let nearY = pointer.y - screen.minY <= config.threshold || screen.maxY - pointer.y <= config.threshold
+        // The window edge can be 14pt from the menu bar while the pointer is still on the
+        // title bar. That is the 10pt jump (threshold minus the 4pt gap). Only a pointer
+        // in the last 8pt of the screen snaps.
+        let band = 8.0
+        let nearX = pointer.x - screen.minX <= band || screen.maxX - pointer.x <= band
+        let nearY = pointer.y - screen.minY <= band || screen.maxY - pointer.y <= band
         var kept = proposed
         if nearX { kept.x = snapped.x }
         if nearY { kept.y = snapped.y }

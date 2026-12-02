@@ -197,7 +197,14 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         if window == nil { build() }
         refresh()
         Connect.holdHUDKey()
-        window?.makeKeyAndOrderFront(nil)
+        guard let window else { return }
+        let deadline = Date().addingTimeInterval(0.8)
+        while Date() < deadline {
+            Connect.activateFront()
+            window.makeKeyAndOrderFront(nil)
+            if window.isKeyWindow { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 
     func noteSnapshots() { if window?.isVisible == true { refresh() } }

@@ -85,13 +85,21 @@ enum Connect {
         front = alert
         defer { front = nil; releaseHUDKey() }
         let window = alert.window
-        // Above the floating HUD, and not shown before the modal session. Ordering it
-        // front early puts the first click on the HUD or uses it up making the window key.
-        window.level = .modalPanel
         assignDefaultButton(alert)
         repairLiveButtons(alert)
-        shownWhileActive = NSApp.isActive
+        // Above the floating HUD. The modal session shows the window; ordering it front
+        // again on the first turn, after activation has settled, is what makes the first
+        // click land on the button.
+        window.level = .statusBar
+        DispatchQueue.main.async {
+            activateFront()
+            window.orderFrontRegardless()
+            if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+            let key = window.isKeyWindow || NSApp.keyWindow === window
+            shownWhileActive = NSApp.isActive && key
+        }
         let response = alert.runModal()
+        window.orderOut(nil)
         textGates[ObjectIdentifier(alert)] = nil
         return response
     }
@@ -147,6 +155,8 @@ enum Connect {
         }
         HUDPanel.yieldsKeyToDialog = stillOpen
         guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+        activateFront()
+        hud.orderFrontRegardless()
         hud.makeKeyAndOrderFront(nil)
     }
 

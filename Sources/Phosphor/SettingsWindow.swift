@@ -12,7 +12,7 @@ enum SettingsWindow {
     static func show(store: UsageStore) {
         Connect.holdHUDKey()
         if let window {
-            window.makeKeyAndOrderFront(nil)
+            orderKey(window)
             return
         }
         let host = NSHostingController(rootView: SettingsForm(store: store))
@@ -25,7 +25,18 @@ enum SettingsWindow {
         window.setContentSize(NSSize(width: 420, height: 460))
         window.center()
         self.window = window
-        window.makeKeyAndOrderFront(nil)
+        orderKey(window)
+    }
+
+    /// Activation from accessory status lands on a later turn. Wait until this window is key.
+    private static func orderKey(_ window: NSWindow) {
+        let deadline = Date().addingTimeInterval(0.8)
+        while Date() < deadline {
+            Connect.activateFront()
+            window.makeKeyAndOrderFront(nil)
+            if window.isKeyWindow { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 }
 

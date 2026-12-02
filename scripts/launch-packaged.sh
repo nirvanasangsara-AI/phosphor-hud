@@ -65,6 +65,8 @@ launch_prompt() {
   local result="$WORK/launch-prompt.txt"
   rm -f "$result"
   xattr -cr "$app" 2>/dev/null || true
+  # Clearing quarantine breaks the ad-hoc signature, and `open` then never starts the app.
+  codesign --force --deep --sign - "$app" >/dev/null 2>&1 || true
   open -a TextEdit
   local second
   for second in $(seq 1 10); do
@@ -88,6 +90,8 @@ launch_prompt() {
     sleep 1
   done
   echo "error: launch prompt did not finish" >&2
+  echo "result file: $(cat "$result" 2>/dev/null || echo missing)" >&2
+  ps aux | grep -i -E "[P]hosphor|[T]extEdit" >&2 || true
   exit 1
 }
 

@@ -805,6 +805,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// False after a leave, until the pointer is off the edge. Stops the corner from reopening the strip.
     private var edgeReopen = EdgeReopen.ready
 
+    /// Cursor position in AppKit points. `NSEvent.mouseLocation` stays put across
+    /// `CGWarpMouseCursorPosition`, so a jump onto an edge never looks like a hover.
+    static func pointerLocation() -> NSPoint {
+        guard let event = CGEvent(source: nil) else { return NSEvent.mouseLocation }
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? 0
+        return NSPoint(x: event.location.x, y: height - event.location.y)
+    }
+
     private func pollDock() {
         guard let edge = DockModel.shared.edge, let home = dockHome, let panel else { return }
         if DockModel.shared.pinned { return }
@@ -812,7 +822,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let vis = panel.screen?.visibleFrame ?? panel.frame
             return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         }()
-        let mouse = NSEvent.mouseLocation
+        let mouse = Self.pointerLocation()
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let onPanel = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
         if DockModel.shared.open {
@@ -939,9 +949,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "PhosphorSettings" }) else {
             return "Settings window did not open"
         }
+        if !window.isKeyWindow { return "Settings is not key when shown" }
         window.performClose(nil)
+        if window.isVisible { window.close() }
         if NSApp.keyWindow is HUDPanel { return nil }
-        return "HUD is not key after Settings closed"
+        return "HUD is not key after Settings closed (key=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
     }
 
     func auditClosePhone() -> String? {
@@ -949,20 +961,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let window = NSApp.windows.first(where: { $0.identifier?.rawValue == "PhosphorPhone" }) else {
             return "Phone window did not open"
         }
+        if !window.isKeyWindow { return "Phone sync is not key when shown" }
         window.performClose(nil)
+        if window.isVisible { window.close() }
         if NSApp.keyWindow is HUDPanel { return nil }
-        return "HUD is not key after Phone sync closed"
+        return "HUD is not key after Phone sync closed (key=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
     }
 
     /// Cold-launch logo prompt. Another app is already front. Phosphor must become front.
     func auditLaunchPrompt() {
         let result = CommandLine.arguments.drop(while: { $0 != "--launch-prompt" }).dropFirst().first
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        // waitUntilFront can take a second. A stop scheduled sooner fires before the alert exists.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
             if NSApp.modalWindow != nil { NSApp.stopModal(withCode: .alertSecondButtonReturn) }
         }
         askAboutLogos()
+        let key = NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"
         let ok = Connect.shownWhileActive
-        let line = ok ? "PASS launch prompt active" : "FAIL launch prompt active shownWhileActive=\(Connect.shownWhileActive)"
+        let line = ok ? "PASS launch prompt active" : "FAIL launch prompt active shownWhileActive=\(Connect.shownWhileActive) isActive=\(NSApp.isActive) key=\(key)"
         print(line)
         fflush(stdout)
         if let result {
@@ -980,7 +996,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for screen in screens {
             let vis = screen.visibleFrame
             // A short panel never puts its top near the menu bar. The MacBook's 35% case does.
-            let size = NSSize(width: min(320, vis.width * 0.4), height: max(120, vis.height - 20))
+            // Shorter than the screen, so a 35% release is not also touching the opposite edge.
+            let size = NSSize(width: min(320, vis.width * 0.4), height: min(360, vis.height * 0.45))
             for fraction in [0.35, 0.5, 0.65] as [CGFloat] {
                 DockModel.shared.edge = nil
                 DockModel.shared.open = false
@@ -1000,6 +1017,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 } else {
                     print("PASS drag \(name)")
                 }
+            }
+            // The MacBook's 35% release sits about 12pt under the menu bar and lands about 10pt
+            // high, because the snap threshold minus the gap is 10. The pointer is on the title
+            // bar, not in the last 8pt of the screen, so this release must stay.
+            let nearHeight = size.height
+            let nearY = vis.maxY - nearHeight - 12
+            let nearX = vis.minX + (vis.width - size.width) * 0.45
+            panel.place(NSRect(x: vis.minX + 20, y: vis.minY + 20, width: size.width, height: nearHeight),
+                        reason: "audit-drag-start")
+            panel.finishDrag(at: NSPoint(x: nearX, y: nearY), size: size,
+                             pointer: NSPoint(x: nearX + size.width / 2, y: vis.maxY - 14))
+            let near = panel.frame
+            if abs(near.minY - nearY) > 2 {
+                failures.append("drag \(screen.localizedName) menu bar landed \(Int(near.minY)) wanted \(Int(nearY))")
+                print("FAIL drag \(screen.localizedName) menu bar")
+            } else {
+                print("PASS drag \(screen.localizedName) menu bar")
             }
         }
         return failures
@@ -1623,11 +1657,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Command-W hides the panel and, the first time, says how to bring it back.
     private func hidePanel() {
-        if !UserDefaults.standard.bool(forKey: HideHint.shownKey) {
-            HideHint.present()
-        }
+        let showHint = !UserDefaults.standard.bool(forKey: HideHint.shownKey)
         NSApp.setActivationPolicy(.regular)
         panel.orderOut(nil)
+        // The menu is still tracking when Hide is chosen. Showing the hint on this
+        // turn makes the first click close the menu instead of OK.
+        if showHint { afterMenu { HideHint.present() } }
     }
 
     // MARK: Actions

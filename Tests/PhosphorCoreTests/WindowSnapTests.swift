@@ -45,6 +45,17 @@ import Testing
         #expect(abs(out.y - y) < 2)
     }
 
+    @Test func aReleaseTwelvePointsUnderTheMenuBarStaysThere() {
+        let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
+        let height = 360.0
+        let y = screen.maxY - height - 12
+        let proposed = SnapRect(x: 400, y: y, width: 320, height: height)
+        // The pointer is on the title bar, 14pt under the menu bar, not in the edge band.
+        let pointer = (x: proposed.midX, y: screen.maxY - 14)
+        let out = PanelDrag.released(proposed, screen: screen, pointer: pointer)
+        #expect(abs(out.y - y) < 2)
+    }
+
     @Test func aVerticalMoveStaysPutUntilRelease() {
         let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
         let mid = SnapRect(x: 400, y: 300, width: 320, height: 200)

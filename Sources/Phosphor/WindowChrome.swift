@@ -357,13 +357,14 @@ final class HUDPanel: NSPanel {
     }
 
     /// The audit drops the panel at `origin` the way a pointer release does.
-    func finishDrag(at origin: NSPoint, size: NSSize) {
+    func finishDrag(at origin: NSPoint, size: NSSize, pointer: NSPoint? = nil) {
         dockEdge = nil
         let proposed = SnapRect(x: origin.x, y: origin.y, width: size.width, height: size.height)
         let moving = PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
+        let point = pointer ?? NSPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
         let released = PanelDrag.released(moving, screen: visibleSnap(for: moving),
                                           companions: CompanionWindows.frames(excluding: self),
-                                          pointer: (x: Double(origin.x + size.width / 2), y: Double(origin.y + size.height / 2)))
+                                          pointer: (x: Double(point.x), y: Double(point.y)))
         setFrame(NSRect(x: released.x, y: released.y, width: released.width, height: released.height),
                  display: true, animate: false)
         onDragEnd?()
