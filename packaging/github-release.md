@@ -1,3 +1,11 @@
+Phosphor 0.4.23
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The menu shows its shortcuts on the right, in the menu bar and on right-click. Menu is Command-Shift-M. Compact view is Command-Shift-J. Settings is Command-comma. Close is Command-W. Quit is Command-Q. Refresh is Command-R. Command-H and Command-C are left to the system. Control-Space is not used.
+
+Escape cancels a dialog. Return confirms, except on the connect, theme, account, and alert confirmations, where Cancel is the highlighted default and Escape still cancels. Toggles show checkmarks. Items that open a dialog end with an ellipsis. About Phosphor shows the version. The menu keeps its accessibility label.
+
 Phosphor 0.4.22
 
 Test build. Not the public latest. The public latest stays 0.4.15.

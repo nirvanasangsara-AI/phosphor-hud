@@ -22,6 +22,18 @@ import Testing
         #expect(!KeyChord.isSimpleView([.command], "j"))
     }
 
+    @Test func standardShortcutsDoNotUseControlSpaceOrSystemHide() {
+        #expect(KeyChord.isMenu([.command, .shift], "m"))
+        #expect(KeyChord.isSettings(.command, ","))
+        #expect(KeyChord.isClose(.command, "w"))
+        #expect(KeyChord.isQuit(.command, "q"))
+        #expect(KeyChord.isEscape([], "\u{1b}"))
+        #expect(!KeyChord.isClose(.command, "h"))
+        #expect(!KeyChord.isSettings([.control], " "))
+        #expect(!KeyChord.isMenu([.control], " "))
+        #expect(!KeyChord.isQuit([.control], " "))
+    }
+
     @Test func soonestQuotaIsTheLineAndLiveIsIgnored() {
         let soon = Date(timeIntervalSince1970: 1_700_000_000)
         let later = soon.addingTimeInterval(86_400)

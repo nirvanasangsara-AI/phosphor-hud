@@ -40,11 +40,22 @@ enum Connect {
     static func armCancelDefault(_ alert: NSAlert) {
         _ = alert.window
         guard let cancel = alert.buttons.first else { return }
-        for button in alert.buttons { button.keyEquivalent = "" }
+        for button in alert.buttons {
+            button.keyEquivalent = ""
+            button.focusRingType = .default
+        }
         cancel.keyEquivalent = "\r"
         if let cell = cancel.cell as? NSButtonCell {
             alert.window.defaultButtonCell = cell
         }
+    }
+
+    /// Save or Continue is the default. The other button is Cancel and answers Escape, in either language.
+    static func armConfirmDefault(_ alert: NSAlert) {
+        _ = alert.window
+        guard alert.buttons.count > 1 else { return }
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        for button in alert.buttons { button.focusRingType = .default }
     }
 
     /// Cancel is the default button. Opening a page or copying a command does not run a sign-in.
@@ -208,11 +219,12 @@ enum Connect {
         alert.messageText = spec.name
         alert.icon = ServiceIcon.image(id)
         alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
-        alert.addButton(withTitle: T.t("menu.githubCancel"))
         alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        armConfirmDefault(alert)
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         alert.accessoryView = field
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         field.stringValue = ""
         guard !secret.isEmpty else { return }
@@ -242,6 +254,7 @@ enum Connect {
         alert.informativeText = T.t("menu.planHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
+        armConfirmDefault(alert)
         let note = Prefs.shared.subscription(for: id)
         let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
         plan.placeholderString = T.t("menu.planName")

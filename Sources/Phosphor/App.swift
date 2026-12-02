@@ -4,11 +4,34 @@ import Combine
 import ServiceManagement
 import PhosphorCore
 
-/// Command-Shift-J toggles the compact service lines. Command-Shift-M opens the menu.
+/// Menu shortcuts. None of them is Control-Space, and none uses the system Hide (⌘H) or Copy (⌘C) keys.
 enum KeyChord {
+    static func normalized(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
+        flags.intersection(.deviceIndependentFlagsMask)
+    }
+
     static func isSimpleView(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
-        flags.intersection(.deviceIndependentFlagsMask) == [.command, .shift]
-            && characters?.lowercased() == "j"
+        normalized(flags) == [.command, .shift] && characters?.lowercased() == "j"
+    }
+
+    static func isMenu(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        normalized(flags) == [.command, .shift] && characters?.lowercased() == "m"
+    }
+
+    static func isSettings(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        normalized(flags) == .command && characters == ","
+    }
+
+    static func isClose(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        normalized(flags) == .command && characters?.lowercased() == "w"
+    }
+
+    static func isQuit(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        normalized(flags) == .command && characters?.lowercased() == "q"
+    }
+
+    static func isEscape(_ flags: NSEvent.ModifierFlags, _ characters: String?) -> Bool {
+        normalized(flags).isEmpty && characters == "\u{1b}"
     }
 }
 
@@ -179,13 +202,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
         panel.onStripClick = { [weak self] in self?.pinDock() }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-            if flags == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "m" {
-                self?.showHUDMenu()
+            guard let self else { return event }
+            let flags = event.modifierFlags
+            let chars = event.charactersIgnoringModifiers
+            if KeyChord.isEscape(flags, event.characters) || KeyChord.isClose(flags, chars) {
+                if NSApp.modalWindow != nil {
+                    self.cancelModal()
+                    return nil
+                }
+                if KeyChord.isClose(flags, chars) {
+                    self.panel.orderOut(nil)
+                    return nil
+                }
+            }
+            guard NSApp.modalWindow == nil else { return event }
+            if KeyChord.isMenu(flags, chars) || KeyChord.isSettings(flags, chars) {
+                self.showHUDMenu()
                 return nil
             }
-            if KeyChord.isSimpleView(flags, event.charactersIgnoringModifiers), NSApp.modalWindow == nil {
-                self?.toggleSimpleView()
+            if KeyChord.isSimpleView(flags, chars) {
+                self.toggleSimpleView()
+                return nil
+            }
+            if KeyChord.isQuit(flags, chars) {
+                NSApp.terminate(nil)
                 return nil
             }
             return event
@@ -275,6 +315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         a.informativeText = T.t("menu.logoBody")
         a.addButton(withTitle: T.t("menu.downloadLogos"))
         a.addButton(withTitle: T.t("menu.logoKeep"))
+        Connect.armConfirmDefault(a)
         NSApp.activate(ignoringOtherApps: true)
         let yes = a.runModal() == .alertFirstButtonReturn
         UserDefaults.standard.set(true, forKey: "logoPromptAnswered")
@@ -917,7 +958,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func makeMenu() -> NSMenu {
         let m = NSMenu()
+        m.autoenablesItems = false
         m.delegate = self
+        m.setAccessibilityLabel("Phosphor")
         return m
     }
 
@@ -933,7 +976,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(.separator())
         }
 
-        menu.addItem(item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD), key: "h"))
+        menu.addItem(item(T.t("menu.openMenu"), #selector(showMenuFromItem), key: "m", modifiers: [.command, .shift]))
+        let hud = item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD),
+                       key: panel.isVisible ? "w" : "")
+        menu.addItem(hud)
         menu.addItem(item(T.t("menu.refreshNow"), #selector(refreshNow), key: "r"))
         menu.addItem(.separator())
 
@@ -942,7 +988,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for id in ServiceConnect.apiKeyIDs + ["perplexity", "suno"] {
             let name = ProviderCatalog.spec(id)?.name ?? id
             let saved = ProviderRegistry.shared.detected[id] != nil
-            let row = item(saved ? "\(name) · \(T.t("menu.keySaved"))" : name, #selector(editServiceKey(_:)))
+            let base = saved ? "\(name) · \(T.t("menu.keySaved"))" : name
+            let row = item(base.hasSuffix("…") ? base : base + "…", #selector(editServiceKey(_:)))
             row.representedObject = id
             keys.addItem(row)
         }
@@ -966,11 +1013,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         themes.addItem(item(T.t("menu.openThemes"), #selector(openThemes)))
 
         let display = NSMenu()
-        let compact = item(T.t("menu.compact"), #selector(toggleCompact), key: "c")
+        let compact = item(T.t("menu.compact"), #selector(toggleCompact))
         compact.state = prefs.compact ? .on : .off
         display.addItem(compact)
-        let simple = item(T.t("menu.simpleView"), #selector(toggleSimpleView), key: "j")
-        simple.keyEquivalentModifierMask = [.command, .shift]
+        let simple = item(T.t("menu.simpleView"), #selector(toggleSimpleView), key: "j", modifiers: [.command, .shift])
         simple.state = prefs.simpleView ? .on : .off
         display.addItem(simple)
         display.addItem(submenu(T.t("menu.theme"), themes))
@@ -1142,12 +1188,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             colours.addItem(i)
         }
         display.addItem(submenu(T.t("menu.iconColor"), colours))
+        menu.addItem(item(T.t("menu.settings"), #selector(showMenuFromItem), key: ","))
         menu.addItem(submenu(T.t("menu.display"), display))
 
         let activity = NSMenu()
         let chart = item(T.t("menu.chart"), #selector(toggleChart))
         chart.state = prefs.showChart ? .on : .off
         activity.addItem(chart)
+        activity.addItem(.separator())
         let devStats = item(T.t("menu.devStats"), #selector(toggleDevStats))
         devStats.state = prefs.showDevStats ? .on : .off
         activity.addItem(devStats)
@@ -1167,6 +1215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.localRepoRoots.isEmpty {
             activity.addItem(item(T.t("menu.repoRootsReset"), #selector(resetRepoRoots)))
         }
+        activity.addItem(.separator())
         let phone = item(T.t("menu.phoneSync"), #selector(showPhoneSync))
         phone.state = prefs.phoneSync ? .on : .off
         activity.addItem(phone)
@@ -1177,6 +1226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         rumors.state = prefs.includeRumors ? .on : .off
         activity.addItem(rumors)
         activity.addItem(item(T.t("menu.resetFeedURL"), #selector(editResetFeedURL)))
+        activity.addItem(.separator())
         if prefs.showDevStats, store.dev.counts != nil {
             activity.addItem(item(T.t("menu.saveReceipt"), #selector(saveReceipt)))
         }
@@ -1197,6 +1247,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         notes.addItem(.separator())
         notes.addItem(item(T.t("menu.editAlerts"), #selector(openAlerts)))
         activity.addItem(submenu(T.t("menu.notifications"), notes))
+        activity.addItem(.separator())
 
         let stale = store.snapshots.filter { store.accounts[$0.id]?.staleText != nil }
         let forcedBilling = ProcessInfo.processInfo.environment["PHOSPHOR_FORCE_BILLING"] == "1"
@@ -1211,6 +1262,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let about = NSMenu()
         let versionItem = NSMenuItem(title: Phosphor.identity, action: nil, keyEquivalent: "")
         versionItem.isEnabled = false
+        versionItem.setAccessibilityLabel(T.t("menu.about"))
+        versionItem.setAccessibilityValue(Phosphor.version)
         about.addItem(versionItem)
         about.addItem(item(AppUpdateCenter.shared.menuTitle, #selector(checkForUpdate)))
         about.addItem(item(T.t("menu.logs"), #selector(openLogs)))
@@ -1245,9 +1298,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu.setAccessibilityLabel("Phosphor")
     }
 
-    private func item(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
+    private func item(_ title: String, _ action: Selector, key: String = "",
+                      modifiers: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        if !key.isEmpty { i.keyEquivalentModifierMask = modifiers }
         i.target = self
+        i.setAccessibilityLabel(title)
         return i
     }
 
@@ -1274,7 +1330,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func submenu(_ title: String, _ menu: NSMenu) -> NSMenuItem {
         let i = NSMenuItem(title: title, action: nil, keyEquivalent: "")
         i.submenu = menu
+        i.setAccessibilityLabel(title)
+        menu.autoenablesItems = false
+        menu.setAccessibilityLabel(title)
         return i
+    }
+
+    /// Command-Shift-M and Command-comma both open this menu. The glyphs are on the items.
+    @objc private func showMenuFromItem() { showHUDMenu() }
+
+    /// Escape and Command-W dismiss the front dialog. Return stays on that dialog's default button.
+    private func cancelModal() {
+        guard let window = NSApp.modalWindow, let content = window.contentView else { return }
+        let buttons = buttons(in: content)
+        let cancel = buttons.first { isCancelTitle($0.title) } ?? buttons.first { $0.keyEquivalent == "\u{1b}" }
+        cancel?.performClick(nil)
+    }
+
+    private func buttons(in view: NSView) -> [NSButton] {
+        var found: [NSButton] = []
+        if let button = view as? NSButton { found.append(button) }
+        for sub in view.subviews { found.append(contentsOf: buttons(in: sub)) }
+        return found
+    }
+
+    private func isCancelTitle(_ title: String) -> Bool {
+        title == "Cancel" || title == "취소" || title == T.t("menu.githubCancel") || title == T.t("menu.logoKeep")
     }
 
     // MARK: Actions
@@ -1390,9 +1471,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let alert = NSAlert()
         alert.messageText = T.t("menu.addCustom")
         alert.informativeText = T.t("menu.customProvidersHelp")
-        alert.addButton(withTitle: T.t("menu.githubCancel"))
         alert.addButton(withTitle: T.t("menu.githubSave"))
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        Connect.armConfirmDefault(alert)
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
         try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let sample = """
         [
@@ -1498,6 +1580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.informativeText = T.t("menu.githubAccountHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
+        Connect.armConfirmDefault(alert)
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.stringValue = prefs.devAccount
         field.placeholderString = "login"
@@ -1541,6 +1624,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.informativeText = T.t("menu.resetFeedHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
+        Connect.armConfirmDefault(alert)
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         field.stringValue = prefs.resetFeedURL
         field.placeholderString = ResetFeed.feedURLPlaceholder
