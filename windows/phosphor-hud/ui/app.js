@@ -73,6 +73,58 @@ function reduceCollapse(state, event) {
   return state;
 }
 
+const STRINGS = {
+  english: {
+    pin: "Pin", pinned: "Pinned", fold: "Fold", doubleClick: "Double-click", auto: "Auto-collapse",
+    pinHelp: "Keep the panel open. Click again to restore the previous fold mode.",
+    refresh: "Refresh", keys: "Keys", hide: "Hide", services: "Services to show",
+    todayUnknown: "Today unavailable", balanceUnknown: "Balance unavailable",
+    rankBasis: "Rank basis", world: "Worldwide", korea: "Korea", rankLoading: "Checking rank…",
+    updateLoading: "Checking for an update…", koreaPending: "Korea rank not ready",
+    rankAsOf: "Rank date", lookedUp: "looked up", personalUnknown: "Personal figure unavailable",
+    rankUnknown: "Rank unavailable", noPr: "No public PRs", offTable: "off the table", publicCount: "Public",
+    personalTop: "Personal top", updateReady: "available", update: "Update", updateUnknown: "Update unavailable",
+    keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
+    planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
+    keyNeeded: "API key needed", showUnavailable: "Show unavailable",
+  },
+  korean: {
+    pin: "고정", pinned: "고정됨", fold: "접기 방식", doubleClick: "더블클릭", auto: "자동 접기",
+    pinHelp: "항상 펼칩니다. 다시 누르면 이전 접기 방식으로 돌아갑니다.",
+    refresh: "새로고침", keys: "키", hide: "숨기기", services: "표시할 서비스",
+    todayUnknown: "오늘 확인 불가", balanceUnknown: "잔액 확인 불가",
+    rankBasis: "순위 기준", world: "전 세계", korea: "한국", rankLoading: "순위 확인 중…",
+    updateLoading: "업데이트 확인 중…", koreaPending: "한국 순위 준비 중",
+    rankAsOf: "순위 기준일", lookedUp: "조회", personalUnknown: "개인 수치 확인 불가",
+    rankUnknown: "순위 확인 불가", noPr: "공개 PR 없음", offTable: "표 밖", publicCount: "공개",
+    personalTop: "개인 상위", updateReady: "사용 가능", update: "업데이트", updateUnknown: "업데이트 확인 불가",
+    keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
+    planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
+    keyNeeded: "API 키 필요", showUnavailable: "연결되지 않은 서비스 표시",
+  },
+};
+let uiLang = "english";
+function t(key) { return (STRINGS[uiLang] || STRINGS.english)[key] || STRINGS.english[key] || key; }
+function applyChrome() {
+  const pin = document.getElementById("pin");
+  if (pin) {
+    pin.textContent = collapse.mode === "pin" ? t("pinned") : t("pin");
+    pin.title = t("pinHelp");
+  }
+  const select = document.getElementById("collapse-mode");
+  if (select) {
+    select.title = t("fold");
+    select.setAttribute("aria-label", t("fold"));
+    const labels = { pin: t("pin"), doubleClick: t("doubleClick"), auto: t("auto") };
+    for (const option of select.options) option.textContent = labels[option.value] || option.textContent;
+  }
+  const names = { refresh: "refresh", keys: "keys", hide: "hide", unavailable: "showUnavailable" };
+  for (const [id, key] of Object.entries(names)) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = t(key); el.title = t(key); }
+  }
+}
+
 let collapse = freshCollapse();
 let collapseTimer = 0;
 let collapseReady = false;
@@ -91,7 +143,7 @@ function sendCollapse(event) {
   panel.classList.toggle("collapsed", !collapse.expanded);
   const pin = document.getElementById("pin");
   pin.classList.toggle("on", collapse.mode === "pin");
-  pin.textContent = collapse.mode === "pin" ? "고정됨" : "고정";
+  applyChrome();
   const select = document.getElementById("collapse-mode");
   if (select.value !== collapse.mode) select.value = collapse.mode;
   if (before.expanded !== collapse.expanded) {
@@ -167,7 +219,8 @@ function render(model) {
     rowsEl.innerHTML = model.rows
       .map((row) => {
         const windows = (row.windows || []).map((w) => bar(w, row.color)).join("");
-        const msg = row.message ? `<div class="msg">${escapeHtml(row.message)}</div>` : "";
+        const message = row.message === "API key needed" ? t("keyNeeded") : row.message;
+        const msg = message ? `<div class="msg">${escapeHtml(message)}</div>` : "";
         const detail = row.detail ? `<div class="detail">${escapeHtml(row.detail)}</div>` : "";
         const plan = row.plan ? `<span class="plan">${escapeHtml(row.plan)}</span>` : "";
         return `
@@ -177,7 +230,7 @@ function render(model) {
               <span class="title">${escapeHtml(row.name)}</span>
               ${plan}
             </div>
-            <div class="facts">${escapeHtml(row.todayText || "오늘 확인 불가")} · ${escapeHtml(row.balanceText || "잔액 확인 불가")}</div>
+            <div class="facts">${escapeHtml(row.todayText || t("todayUnknown"))} · ${escapeHtml(row.balanceText || t("balanceUnknown"))}</div>
             ${windows}
             ${detail}
             ${msg}
@@ -197,8 +250,8 @@ function render(model) {
       ? `<div>GitHub CLI is not logged in, so PR counts stay blank.</div>`
       : "";
   const chart = chartHtml(model.chart);
-  const rank = `<div class="rank-row"><select id="rank-basis" aria-label="순위 기준"><option value="world">전 세계</option><option value="korea">한국</option></select><div id="rank" class="rank">순위 확인 중…</div></div>`;
-  const update = `<button id="update" type="button">업데이트 확인 중…</button>`;
+  const rank = `<div class="rank-row"><select id="rank-basis" aria-label="${escapeHtml(t("rankBasis"))}"><option value="world">${escapeHtml(t("world"))}</option><option value="korea">${escapeHtml(t("korea"))}</option></select><div id="rank" class="rank">${escapeHtml(t("rankLoading"))}</div></div>`;
+  const update = `<button id="update" type="button">${escapeHtml(t("updateLoading"))}</button>`;
   footEl.innerHTML = `
     ${chart}
     ${rank}
@@ -269,24 +322,24 @@ async function loadRank(count) {
     const basis = document.getElementById("rank-basis")?.value || "world";
     if (basis === "korea" && !table.korea?.ready) {
       const k = table.korea || {};
-      el.innerHTML = `<span class="rank-label">한국 순위 준비 중</span> <span class="asof">순위 기준일 ${escapeHtml(asOf)} · 조회 ${k.lookedUp || 0}/${table.worldAuthors || 0}</span>`;
+      el.innerHTML = `<span class="rank-label">${escapeHtml(t("koreaPending"))}</span> <span class="asof">${escapeHtml(t("rankAsOf"))} ${escapeHtml(asOf)} · ${escapeHtml(t("lookedUp"))} ${k.lookedUp || 0}/${table.worldAuthors || 0}</span>`;
       return;
     }
     const shares = basis === "korea" ? table.korea.shares : table.shares;
-    const line = count == null ? "개인 수치 확인 불가" : rankText(count, shares);
-    el.innerHTML = `<span class="rank-label">${escapeHtml(line)}</span> <span class="asof">순위 기준일 ${escapeHtml(asOf)}</span>`;
+    const line = count == null ? t("personalUnknown") : rankText(count, shares);
+    el.innerHTML = `<span class="rank-label">${escapeHtml(line)}</span> <span class="asof">${escapeHtml(t("rankAsOf"))} ${escapeHtml(asOf)}</span>`;
   } catch {
-    el.textContent = "순위 확인 불가";
+    el.textContent = t("rankUnknown");
   }
 }
 
 function rankText(count, shares) {
-  if (!count) return "공개 PR 없음";
+  if (!count) return t("noPr");
   const row = (shares || []).find((s) => s.n === count);
-  if (!row) return `공개 ${count} · 표 밖`;
+  if (!row) return `${t("publicCount")} ${count} · ${t("offTable")}`;
   const pct = row.topShare * 100;
   const text = pct >= 10 ? String(Math.round(pct)) : (Math.round(pct * 10) / 10).toFixed(1);
-  return `개인 상위 ${text}%`;
+  return `${t("personalTop")} ${text}%`;
 }
 
 async function checkUpdate() {
@@ -301,14 +354,14 @@ async function checkUpdate() {
     const body = await res.json();
     const latest = String(body.tag_name || "").replace(/^v/i, "");
     if (newerVersion(latest, current)) {
-      el.textContent = `업데이트 · ${latest} 사용 가능`;
+      el.textContent = `${t("update")} · ${latest} ${t("updateReady")}`;
       el.onclick = () => invoke("open_url", { url: body.html_url });
     } else {
-      el.textContent = `업데이트 · ${current}`;
+      el.textContent = `${t("update")} · ${current}`;
       el.onclick = null;
     }
   } catch {
-    el.textContent = "업데이트 확인 불가";
+    el.textContent = t("updateUnknown");
   }
 }
 
@@ -383,18 +436,36 @@ invoke("app_version").then((version) => {
   document.title = `Phosphor ${version}`;
 });
 document.getElementById("keys")?.addEventListener("click", async () => {
-  const id = window.prompt("devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno", "elevenlabs");
+  const id = window.prompt(t("keyPrompt"), "elevenlabs");
   if (!id) return;
   if (id === "perplexity" || id === "suno") {
-    const plan = window.prompt("Plan name. Live numbers stay unavailable.", "") ?? "";
-    const renewal = window.prompt("Renewal date", "") ?? "";
+    const plan = window.prompt(t("planPrompt"), "") ?? "";
+    const renewal = window.prompt(t("renewalPrompt"), "") ?? "";
     await invoke("set_subscription", { id, plan, renewal });
   } else {
-    const secret = window.prompt("Paste the API key. It is stored in Credential Manager and is not shown.", "");
+    const secret = window.prompt(t("secretPrompt"), "");
     if (!secret) return;
     await invoke("set_service_key", { id, secret });
   }
   refresh();
 });
+document.getElementById("unavailable")?.addEventListener("click", async () => {
+  const on = await invoke("show_unavailable_enabled").catch(() => false);
+  await invoke("set_show_unavailable", { enabled: !on });
+  document.getElementById("unavailable")?.classList.toggle("on", !on);
+  refresh();
+});
+document.getElementById("language")?.addEventListener("change", async (event) => {
+  uiLang = event.target.value === "korean" ? "korean" : "english";
+  applyChrome();
+  await invoke("set_ui_language", { language: uiLang }).catch(() => {});
+  refresh();
+});
+invoke("ui_language").then((language) => {
+  uiLang = language === "korean" ? "korean" : "english";
+  const select = document.getElementById("language");
+  if (select) select.value = uiLang;
+  applyChrome();
+}).catch(() => applyChrome());
 refresh();
 setInterval(refresh, 60_000);

@@ -1,3 +1,7 @@
+Phosphor 0.4.13
+
+Test build. Saving a Perplexity Pro or Suno plan name and renewal date shows that row: the plan, the renewal date, a countdown when the date parses, and live usage marked unavailable. The chart legend names the service and does not append "on the row". Devin, ElevenLabs, Manus, DeepSeek, HeyGen, LiveAvatar, and Higgsfield show an API-key-needed row when Show unavailable is on or the service is set to Always show. No usage number is invented. English mode uses English for the fold menu and the service list. The Windows language menu does the same. The public latest release stays 0.4.10.
+
 Phosphor 0.4.12
 
 Test build. Paste an API key from the menu for Devin, ElevenLabs, Manus, DeepSeek, HeyGen, LiveAvatar, or Higgsfield. The key stays in the Keychain and is not shown. Each row uses that service's documented usage endpoint. Perplexity Pro and Suno have no balance API: you can type a plan name and a renewal date, and the live numbers stay unavailable. No email, organization id, or key text is drawn.

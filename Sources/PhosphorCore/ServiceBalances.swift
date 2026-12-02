@@ -181,7 +181,8 @@ public enum ServiceBalances {
         if renewal.isEmpty || containsAccountIdentifier(renewal) {
             windows.append(unavailable("RENEW", "renewal date not set"))
         } else {
-            windows.append(ServiceWindow(label: "RENEW", kind: "meter", used: 0, unit: "date", note: renewal))
+            windows.append(ServiceWindow(label: "RENEW", kind: "meter", used: 0, unit: "date",
+                                         resetsAt: renewalDate(renewal), note: renewal))
         }
         let shown = plan.isEmpty || containsAccountIdentifier(plan) ? nil : plan
         return ServiceReading(plan: shown, windows: windows)
@@ -196,6 +197,20 @@ public enum ServiceBalances {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if trimmed.isEmpty || containsAccountIdentifier(trimmed) { return nil }
         return trimmed
+    }
+
+    /// Dates the settings field accepts. Unrecognized text stays as a label, with no countdown.
+    public static func renewalDate(_ text: String) -> Date? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let formats = ["yyyy-MM-dd", "yyyy/MM/dd", "yyyy.MM.dd", "M/d/yyyy", "MM/dd/yyyy"]
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.timeZone = .current
+        for format in formats {
+            parser.dateFormat = format
+            if let date = parser.date(from: trimmed) { return date }
+        }
+        return nil
     }
 
     public static func number(_ value: Any?) -> Double? {

@@ -77,6 +77,8 @@ pub struct HudOptions<'a> {
     pub persist: bool,
     /// Keys the shell read from Credential Manager. Never copied into a row.
     pub keys: &'a HashMap<String, String>,
+    /// Draw a key-needed or subscription placeholder when there is no live reading.
+    pub show_unavailable: bool,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -777,7 +779,8 @@ fn extra_rows(opt: &HudOptions<'_>, screens: &HashMap<String, ScreenReading>) ->
         let evidence = install_evidence(m.id, opt.home, opt.env);
         let key_set = service_key(opt, m.id).is_some();
         let noted = subscription_note(opt, m.id).is_some();
-        if screen.is_none() && evidence.is_none() && !key_set && !noted {
+        let placeholder = opt.show_unavailable && catalog::keyed_ids().contains(&m.id);
+        if screen.is_none() && evidence.is_none() && !key_set && !noted && !placeholder {
             continue;
         }
         let mut row = blank(m.id);
@@ -843,11 +846,22 @@ fn subscription_note(opt: &HudOptions<'_>, id: &str) -> Option<(String, String)>
 
 fn keyed_service_row(opt: &HudOptions<'_>, id: &str) -> Option<ProviderRow> {
     if id == "perplexity" || id == "suno" {
-        let (plan, renewal) = subscription_note(opt, id)?;
+        let (plan, renewal) = subscription_note(opt, id).unwrap_or_default();
+        if plan.trim().is_empty() && renewal.trim().is_empty() && !opt.show_unavailable {
+            return None;
+        }
         let reading = balances::subscription(&plan, &renewal);
         return Some(reading_row(id, reading));
     }
-    let key = service_key(opt, id)?;
+    let Some(key) = service_key(opt, id) else {
+        if opt.show_unavailable && catalog::keyed_ids().contains(&id) {
+            let mut row = blank(id);
+            row.status = "unavailable".into();
+            row.message = Some("API key needed".into());
+            return Some(row);
+        }
+        return None;
+    };
     let live = [
         "devin",
         "elevenlabs",

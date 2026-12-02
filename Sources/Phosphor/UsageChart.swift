@@ -303,7 +303,7 @@ struct UsageChartView: View {
                 ForEach(extraLegend, id: \.self) { id in
                     HStack(spacing: 3) {
                         Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
-                        Text(theme.name(ProviderInfo.lookup(id).name + " " + T.t("chart.onTheRow")))
+                        Text(theme.name(ProviderInfo.lookup(id).name))
                             .font(theme.font(8)).foregroundStyle(theme.dim)
                     }
                 }

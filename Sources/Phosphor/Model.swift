@@ -498,7 +498,8 @@ final class Prefs: ObservableObject {
             samples = []
         }
         return ServiceUse.shown(display: display(for: snap.id),
-                                recentUse: ServiceUse.recentUse(samples, localServer: localServer))
+                                recentUse: ServiceUse.recentUse(samples, localServer: localServer),
+                                showUnavailable: showUnavailable)
     }
 
     func hideProvider(_ id: String) {

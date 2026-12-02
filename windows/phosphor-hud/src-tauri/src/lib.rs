@@ -41,6 +41,10 @@ struct PrefFile {
     collapse_mode: String,
     #[serde(default)]
     collapse_remembered: String,
+    #[serde(default)]
+    show_unavailable: bool,
+    #[serde(default)]
+    language: String,
 }
 
 struct Net;
@@ -205,6 +209,7 @@ fn build_model(demo: bool, show_dev: bool) -> HudModel {
         dev_counts: dev.as_ref(),
         persist: !demo,
         keys: &keys,
+        show_unavailable: read_prefs(&support).show_unavailable,
     })
 }
 
@@ -380,6 +385,7 @@ fn save_prefs(prefs: &Prefs) {
         .lock()
         .map(|g| canon_remembered(&g))
         .unwrap_or_else(|_| "doubleClick".into());
+    let kept = read_prefs(&support_dir());
     write_prefs(
         &support_dir(),
         &PrefFile {
@@ -388,6 +394,8 @@ fn save_prefs(prefs: &Prefs) {
             phone_sync,
             collapse_mode,
             collapse_remembered,
+            show_unavailable: kept.show_unavailable,
+            language: kept.language,
         },
     );
 }
@@ -538,6 +546,33 @@ fn hide_hud_window(app: &AppHandle) {
 #[tauri::command]
 fn app_version() -> String {
     env!("PHOSPHOR_VERSION").to_string()
+}
+
+#[tauri::command]
+fn show_unavailable_enabled() -> bool {
+    read_prefs(&support_dir()).show_unavailable
+}
+
+#[tauri::command]
+fn set_show_unavailable(enabled: bool) {
+    let support = support_dir();
+    let mut prefs = read_prefs(&support);
+    prefs.show_unavailable = enabled;
+    write_prefs(&support, &prefs);
+}
+
+#[tauri::command]
+fn ui_language() -> String {
+    let lang = read_prefs(&support_dir()).language;
+    if lang == "korean" { "korean".into() } else { "english".into() }
+}
+
+#[tauri::command]
+fn set_ui_language(language: String) {
+    let support = support_dir();
+    let mut prefs = read_prefs(&support);
+    prefs.language = if language == "korean" { "korean".into() } else { "english".into() };
+    write_prefs(&support, &prefs);
 }
 
 #[tauri::command]
@@ -775,6 +810,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_version,
+            show_unavailable_enabled,
+            set_show_unavailable,
+            ui_language,
+            set_ui_language,
             set_service_key,
             set_subscription,
             hud_state,

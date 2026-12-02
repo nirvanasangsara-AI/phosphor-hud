@@ -241,8 +241,10 @@ struct AnthropicCostSource: UsageSource {
 struct DevinSource: UsageSource {
     let spec: ProviderSpec
     func fetch() async -> [ProviderSnapshot] {
-        await single(ExtraSources.info(spec)) {
-            guard let key = await APIKeys.key(spec) else { throw ProviderError.notConfigured(APIKeys.howTo(spec)) }
+        guard let key = await APIKeys.key(spec) else {
+            return [KeyedBalanceWindows.needsKey(ExtraSources.info(spec))]
+        }
+        return await single(ExtraSources.info(spec)) {
             let reading = try await DevinClient.load(token: key)
             return (DevinWindows.make(reading), "Devin")
         }
@@ -287,8 +289,10 @@ enum DevinWindows {
 struct KeyedBalanceSource: UsageSource {
     let spec: ProviderSpec
     func fetch() async -> [ProviderSnapshot] {
-        await single(ExtraSources.info(spec)) {
-            guard let key = await APIKeys.key(spec) else { throw ProviderError.notConfigured(APIKeys.howTo(spec)) }
+        guard let key = await APIKeys.key(spec) else {
+            return [KeyedBalanceWindows.needsKey(ExtraSources.info(spec))]
+        }
+        return await single(ExtraSources.info(spec)) {
             let reading = try await KeyedBalanceClient.load(id: spec.id, token: key)
             return (KeyedBalanceWindows.make(reading), reading.plan)
         }
@@ -296,6 +300,12 @@ struct KeyedBalanceSource: UsageSource {
 }
 
 enum KeyedBalanceWindows {
+    static func needsKey(_ info: ProviderInfo) -> ProviderSnapshot {
+        var window = UsageWindow.meter("API", used: 0, unit: "note")
+        window.notice = "l10n:sub.keyNeeded"
+        return ProviderSnapshot(info: info, state: .ok(windows: [window], plan: nil), updatedAt: Date())
+    }
+
     static func make(_ reading: ServiceReading) -> [UsageWindow] {
         reading.windows.map { item in
             switch item.kind {

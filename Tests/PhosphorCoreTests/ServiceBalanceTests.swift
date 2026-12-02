@@ -86,6 +86,7 @@ import Testing
         #expect(reading.plan == "Pro")
         #expect(reading.windows.contains { $0.note == "live numbers unavailable" })
         #expect(reading.windows.contains { $0.note == "2026-12-15" })
+        #expect(reading.windows.first { $0.label == "RENEW" }?.resetsAt != nil)
         let leaked = ServiceBalances.subscription(plan: "a@b.co", renewal: "org-1")
         #expect(leaked.plan == nil)
         #expect(leaked.windows.contains { $0.note == "renewal date not set" })

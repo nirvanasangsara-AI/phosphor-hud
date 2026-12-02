@@ -76,13 +76,14 @@ struct RootView: View {
     /// "Logs 7D: 182M tokens · ≈$412 API-equivalent" for tools whose session logs Phosphor reads.
     /// Devin's numbers are on its row. The token chart does not mix ACU into those bars.
     private var devinLegend: [String] {
-        store.snapshots.map(\.id).filter {
+        store.visible.map(\.id).filter {
             ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"].contains($0)
         }
     }
 
     private func loggedLine(_ id: String) -> String? {
-        if id == "devin", let snap = store.snapshots.first(where: { $0.id == "devin" }) {
+        let tipped = ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"]
+        if tipped.contains(id), let snap = store.snapshots.first(where: { $0.id == id }) {
             let text = snap.windows.map { window in
                 "\(window.label) \(window.amountText ?? window.detail ?? "")"
             }.joined(separator: "\n")

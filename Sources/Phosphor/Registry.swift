@@ -22,10 +22,14 @@ final class ProviderRegistry: ObservableObject {
 
     var enabledExtras: [ProviderSpec] {
         extras.filter { spec in
-            ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),
-                                   installed: installed[spec.id] != nil,
-                                   display: Prefs.shared.display(for: spec.id),
-                                   enabled: isEnabled(spec.id))
+            let display = Prefs.shared.display(for: spec.id)
+            if display == .hidden { return false }
+            let asksForKey = spec.sources.contains(.apiKey) || spec.id == "perplexity" || spec.id == "suno"
+            if Prefs.shared.showUnavailable && asksForKey { return true }
+            return ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),
+                                          installed: installed[spec.id] != nil,
+                                          display: display,
+                                          enabled: isEnabled(spec.id))
         }
     }
 

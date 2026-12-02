@@ -1275,7 +1275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let alert = NSAlert()
         alert.messageText = spec.name
-        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.devinKeyHelp")
+        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
@@ -1309,6 +1309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         alert.accessoryView = box
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         prefs.setSubscription(id: spec.id, plan: plan.stringValue, renewal: renewal.stringValue)
+        prefs.setDisplay(spec.id, .always)
         Task { @MainActor in
             await ProviderRegistry.shared.rescan()
             store.refresh()
