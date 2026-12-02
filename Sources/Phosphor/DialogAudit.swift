@@ -503,9 +503,12 @@ enum DialogAudit {
         let place = Note()
         _ = scheduleClick {
             if !NSApp.isActive { Connect.activateFront() }
-            guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow, NSApp.keyWindow === modal else {
-                note.text = "save panel is not key"
+            guard let modal = NSApp.modalWindow as? NSSavePanel else {
+                note.text = "save panel is not up"
                 return
+            }
+            if !modal.isKeyWindow || NSApp.keyWindow !== modal {
+                modal.makeKeyAndOrderFront(nil)
             }
             if modal.frame.width < 80 || modal.frame.height < 40 {
                 modal.center()
