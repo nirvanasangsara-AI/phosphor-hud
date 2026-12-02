@@ -506,17 +506,18 @@ enum DialogAudit {
                 note.text = "save panel is not key"
                 return
             }
-            guard let point = cancelPoint(in: modal) else {
+            let spots = cancelSpots(in: modal)
+            guard !spots.isEmpty else {
                 note.text = "Cancel button has no screen frame"
                 return
             }
-            clickCG(point)
-            let until = Date().addingTimeInterval(0.45)
-            while NSApp.modalWindow != nil && Date() < until {
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-            }
-            if NSApp.modalWindow != nil, let ax = axCancelPoint(), ax != point {
-                clickCG(ax)
+            for point in spots {
+                clickCG(point)
+                let until = Date().addingTimeInterval(0.25)
+                while NSApp.modalWindow != nil && Date() < until {
+                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+                }
+                if NSApp.modalWindow == nil { break }
             }
         }
         let response = Connect.run(panel)
@@ -579,15 +580,21 @@ enum DialogAudit {
         return mine
     }
 
-    private static func cancelPoint(in window: NSWindow) -> CGPoint? {
+    /// The real Cancel control, then the bottom-right slot where AppKit draws it.
+    private static func cancelSpots(in window: NSWindow) -> [CGPoint] {
+        var spots: [CGPoint] = []
         let buttons = NSApp.windows.flatMap { cancelButtons(in: $0) }
-        guard let button = buttons.filter({ $0.bounds.width > 20 && $0.bounds.height > 8 && !$0.isHidden }).last
-                ?? buttons.last else { return axCancelPoint() }
-        guard let host = button.window else { return nil }
-        let local = button.convert(button.bounds, to: nil)
-        let screen = host.convertToScreen(local)
-        guard screen.width > 8, screen.height > 8 else { return axCancelPoint() }
-        return appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
+        for button in buttons where button.bounds.width > 20 && button.bounds.height > 8 && !button.isHidden {
+            guard let host = button.window else { continue }
+            let local = button.convert(button.bounds, to: nil)
+            let screen = host.convertToScreen(local)
+            guard screen.width > 8, screen.height > 8 else { continue }
+            spots.append(appKitToCG(NSPoint(x: screen.midX, y: screen.midY)))
+        }
+        let frame = window.frame
+        spots.append(appKitToCG(NSPoint(x: frame.maxX - 150, y: frame.minY + 28)))
+        spots.append(appKitToCG(NSPoint(x: frame.maxX - 70, y: frame.minY + 28)))
+        return spots
     }
 
     private static func cancelButtons(in window: NSWindow) -> [NSButton] {
@@ -600,42 +607,6 @@ enum DialogAudit {
         walk(window.contentView)
         walk(window.contentView?.superview)
         return found
-    }
-
-    private static func axCancelPoint() -> CGPoint? {
-        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
-        var focused: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(app, kAXFocusedWindowAttribute as CFString, &focused) == .success,
-              let focused else { return nil }
-        return axCancel(unsafeBitCast(focused, to: AXUIElement.self))
-    }
-
-    private static func axCancel(_ element: AXUIElement) -> CGPoint? {
-        var role: CFTypeRef?
-        var title: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &role)
-        AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &title)
-        let roleName = role.map { $0 as? String } ?? nil
-        let name = title.map { $0 as? String } ?? nil
-        if roleName == (kAXButtonRole as String), let name, Connect.isCancelTitle(name) {
-            var frame: CFTypeRef?
-            if AXUIElementCopyAttributeValue(element, "AXFrame" as CFString, &frame) == .success, let frame {
-                var rect = CGRect.zero
-                let value = unsafeBitCast(frame, to: AXValue.self)
-                if AXValueGetValue(value, .cgRect, &rect) {
-                    return CGPoint(x: rect.midX, y: rect.midY)
-                }
-            }
-        }
-        var children: CFTypeRef?
-        guard AXUIElementCopyAttributeValue(element, kAXChildrenAttribute as CFString, &children) == .success,
-              let children else { return nil }
-        let list = children as? NSArray ?? []
-        for item in list {
-            let child = unsafeBitCast(item as AnyObject, to: AXUIElement.self)
-            if let point = axCancel(child) { return point }
-        }
-        return nil
     }
 
     private static func clickCG(_ point: CGPoint) {
