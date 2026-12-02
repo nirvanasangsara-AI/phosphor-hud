@@ -120,18 +120,32 @@ public enum L10n {
         if raw.hasPrefix("Set $"), let split = raw.range(of: " or Keychain item ") {
             let env = raw[raw.index(raw.startIndex, offsetBy: 4)..<split.lowerBound]
             let item = trimQuotes(String(raw[split.upperBound...]))
-            return "환경 변수 \(env) 또는 키체인 “\(item)” 설정"
+            return "환경 변수 \(env) 또는 키체인 \(item) 설정"
         }
         if raw.hasPrefix("Set Keychain item ") {
             let item = trimQuotes(String(raw.dropFirst("Set Keychain item ".count)))
-            return "키체인 “\(item)” 설정"
+            return "키체인 \(item) 설정"
         }
-        if let hours = raw.wholeMatch(of: /^(\d+)H$/) { return "\(hours.1)시간" }
-        if let days = raw.wholeMatch(of: /^(\d+)D$/) { return "\(days.1)일" }
-        if let mins = raw.wholeMatch(of: /^(\d+)M$/) { return "\(mins.1)분" }
-        if let days = raw.wholeMatch(of: /^(\d+)D TOK$/) { return "\(days.1)일 토큰" }
-        if let days = raw.wholeMatch(of: /^(\d+)D EST$/) { return "\(days.1)일 추정" }
+        if let label = windowLabel(raw) { return label }
         return raw
+    }
+
+    /// "5H" -> "5시간", "7D" -> "7일", "30D TOK" -> "30일 토큰". Other labels stay put.
+    private static func windowLabel(_ raw: String) -> String? {
+        func leadingNumber(_ s: String) -> (String, String)? {
+            let digits = s.prefix(while: { $0.isNumber })
+            guard !digits.isEmpty else { return nil }
+            return (String(digits), String(s.dropFirst(digits.count)))
+        }
+        guard let (n, rest) = leadingNumber(raw) else { return nil }
+        switch rest {
+        case "H": return n + "시간"
+        case "D": return n + "일"
+        case "M": return n + "분"
+        case "D TOK": return n + "일 토큰"
+        case "D EST": return n + "일 추정"
+        default: return nil
+        }
     }
 
     private static func trimQuotes(_ raw: String) -> String {

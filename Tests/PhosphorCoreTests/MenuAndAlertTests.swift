@@ -42,7 +42,7 @@ import Testing
         #expect(L10n.chrome("Antigravity CLI not installed", language: .korean) == "Antigravity CLI 설치 안 됨")
         #expect(L10n.chrome("5H", language: .english) == "5H")
         #expect(L10n.chrome("Set $DEVIN_API_KEY or Keychain item “Phosphor: devin”", language: .korean)
-                == "환경 변수 $DEVIN_API_KEY 또는 키체인 “Phosphor: devin” 설정")
+                == "환경 변수 $DEVIN_API_KEY 또는 키체인 Phosphor: devin 설정")
         #expect(GHAuthAccounts.mark(saved: "", login: "nirvanasangsara-AI", isCurrentRow: true))
         #expect(!GHAuthAccounts.mark(saved: "", login: "nirvanasangsara-AI", isCurrentRow: false))
         #expect(!GHAuthAccounts.mark(saved: "nirvanasangsara-AI", login: "nirvanasangsara-AI", isCurrentRow: true))
