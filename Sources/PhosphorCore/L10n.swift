@@ -117,11 +117,14 @@ public enum L10n {
         if raw.hasSuffix(notConnected) {
             return String(raw.dropLast(notConnected.count)) + " 연결 안 됨"
         }
-        if let key = raw.wholeMatch(of: /^Set \$([A-Z0-9_]+) or Keychain item “(.+)”$/) {
-            return "환경 변수 $\(key.1) 또는 키체인 “\(key.2)” 설정"
+        if raw.hasPrefix("Set $"), let split = raw.range(of: " or Keychain item ") {
+            let env = raw[raw.index(raw.startIndex, offsetBy: 4)..<split.lowerBound]
+            let item = trimQuotes(String(raw[split.upperBound...]))
+            return "환경 변수 \(env) 또는 키체인 “\(item)” 설정"
         }
-        if let key = raw.wholeMatch(of: /^Set Keychain item “(.+)”$/) {
-            return "키체인 “\(key.1)” 설정"
+        if raw.hasPrefix("Set Keychain item ") {
+            let item = trimQuotes(String(raw.dropFirst("Set Keychain item ".count)))
+            return "키체인 “\(item)” 설정"
         }
         if let hours = raw.wholeMatch(of: /^(\d+)H$/) { return "\(hours.1)시간" }
         if let days = raw.wholeMatch(of: /^(\d+)D$/) { return "\(days.1)일" }
@@ -129,6 +132,13 @@ public enum L10n {
         if let days = raw.wholeMatch(of: /^(\d+)D TOK$/) { return "\(days.1)일 토큰" }
         if let days = raw.wholeMatch(of: /^(\d+)D EST$/) { return "\(days.1)일 추정" }
         return raw
+    }
+
+    private static func trimQuotes(_ raw: String) -> String {
+        var s = raw
+        while s.first == "“" || s.first == "\"" { s.removeFirst() }
+        while s.last == "”" || s.last == "\"" { s.removeLast() }
+        return s
     }
 
     /// True when the English and Korean tables define the same keys.
