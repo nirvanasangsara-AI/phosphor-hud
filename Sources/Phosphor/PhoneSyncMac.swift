@@ -183,7 +183,7 @@ final class PhoneSyncService {
 
 /// The pairing window: QR, code, and the on/off switch. Sync stays off until this is turned on.
 @MainActor
-final class PhoneSyncPanel: NSObject {
+final class PhoneSyncPanel: NSObject, NSWindowDelegate {
     static let shared = PhoneSyncPanel()
     private var window: NSWindow?
     private weak var store: UsageStore?
@@ -196,17 +196,23 @@ final class PhoneSyncPanel: NSObject {
         self.store = store
         if window == nil { build() }
         refresh()
+        Connect.holdHUDKey()
         window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     func noteSnapshots() { if window?.isVisible == true { refresh() } }
+
+    func windowWillClose(_ notification: Notification) {
+        Connect.releaseHUDKey()
+    }
 
     private func build() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 460),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = T.t("phone.title")
+        w.identifier = NSUserInterfaceItemIdentifier("PhosphorPhone")
         w.isReleasedWhenClosed = false
+        w.delegate = self
         let root = NSView(frame: w.contentRect(forFrameRect: w.frame))
         toggle.title = T.t("phone.enable")
         toggle.target = self

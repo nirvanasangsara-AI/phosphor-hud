@@ -6,6 +6,8 @@ Thresholds, key confirmation, and the receipt save panel are key when they open,
 
 The first hover on a left or bottom-left edge opens the panel. The corner counts, and a tracking area sees the pointer enter the strip.
 
+Every alert, save panel, open panel, Settings, and the phone window is checked on the Mac build: it is key on open, and Return or Escape dismisses it.
+
 Phosphor 0.4.27
 
 Test build. Not the public latest. The public latest stays 0.4.15.

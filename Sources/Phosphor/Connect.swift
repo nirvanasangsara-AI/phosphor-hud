@@ -67,7 +67,7 @@ enum Connect {
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
         holdHUDKey()
-        defer { HUDPanel.yieldsKeyToDialog = false }
+        defer { releaseHUDKey() }
         let window = alert.window
         window.makeKeyAndOrderFront(nil)
         assignDefaultButton(alert)
@@ -78,7 +78,7 @@ enum Connect {
     @discardableResult
     static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
         holdHUDKey()
-        defer { HUDPanel.yieldsKeyToDialog = false }
+        defer { releaseHUDKey() }
         if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
         return panel.runModal()
     }
@@ -89,6 +89,15 @@ enum Connect {
         HUDPanel.yieldsKeyToDialog = true
         if let key = NSApp.keyWindow as? HUDPanel { key.resignKey() }
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// After a dialog, the HUD may take key again unless a real Phosphor window is still open.
+    static func releaseHUDKey() {
+        let stillOpen = NSApp.windows.contains { window in
+            window.isVisible && !(window is HUDPanel)
+                && window.identifier?.rawValue.hasPrefix("Phosphor") == true
+        }
+        HUDPanel.yieldsKeyToDialog = stillOpen
     }
 
     private static func assignDefaultButton(_ alert: NSAlert) {
@@ -393,9 +402,7 @@ enum HideHint {
     }
 
     static func present(defaults: UserDefaults = .standard) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        _ = alert().runModal()
+        _ = Connect.run(alert())
         defaults.set(true, forKey: shownKey)
     }
 }

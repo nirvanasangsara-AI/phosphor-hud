@@ -7,9 +7,10 @@ import PhosphorCore
 enum SettingsWindow {
     private static var window: NSWindow?
 
+    private static let closer = WindowCloser()
+
     static func show(store: UsageStore) {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        Connect.holdHUDKey()
         if let window {
             window.makeKeyAndOrderFront(nil)
             return
@@ -18,11 +19,20 @@ enum SettingsWindow {
         let window = NSWindow(contentViewController: host)
         window.title = T.t("menu.settings").replacingOccurrences(of: "…", with: "")
         window.styleMask = [.titled, .closable]
-        window.setContentSize(NSSize(width: 420, height: 460))
+        window.identifier = NSUserInterfaceItemIdentifier("PhosphorSettings")
         window.isReleasedWhenClosed = false
+        window.delegate = closer
+        window.setContentSize(NSSize(width: 420, height: 460))
         window.center()
         self.window = window
         window.makeKeyAndOrderFront(nil)
+    }
+}
+
+/// Lets the HUD take key again after Settings closes.
+private final class WindowCloser: NSObject, NSWindowDelegate {
+    func windowWillClose(_ notification: Notification) {
+        Connect.releaseHUDKey()
     }
 }
 

@@ -230,6 +230,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return event
             }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {
+                if key.identifier?.rawValue.hasPrefix("Phosphor") == true {
+                    key.performClose(nil)
+                    return nil
+                }
                 return event
             }
             if KeyChord.isEscape(flags, code) || KeyChord.isClose(flags, code) {
@@ -338,6 +342,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         UserDefaults.standard.set(HUDTips.tooltipMilliseconds, forKey: "NSInitialToolTipDelay")
         HUDTips.install()
+        if DialogAudit.enabled {
+            let code = DialogAudit.run(self)
+            exit(code)
+        }
         store.start()
         AppUpdateCenter.shared.check()
         if prefs.phoneSync { _ = PhoneSyncService.shared.start() }
@@ -812,6 +820,63 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DockModel.shared.open = true
             applyDock(open: true, animate: false)
         }
+    }
+
+    /// Places the panel on every edge and corner, tucks it, and checks the first hover.
+    func edgeAudit() -> [String] {
+        guard let screen = panel.screen ?? NSScreen.main else { return ["edge: no screen"] }
+        let vis = screen.visibleFrame
+        let spots: [(String, DockEdge, NSPoint)] = [
+            ("left", .left, NSPoint(x: vis.minX, y: vis.midY - 180)),
+            ("right", .right, NSPoint(x: vis.maxX - 320, y: vis.midY - 180)),
+            ("bottom", .bottom, NSPoint(x: vis.midX - 160, y: vis.minY)),
+            ("top", .top, NSPoint(x: vis.midX - 160, y: vis.maxY - 360)),
+            ("bottom-left", .left, NSPoint(x: vis.minX, y: vis.minY)),
+            ("top-left", .left, NSPoint(x: vis.minX, y: vis.maxY - 360)),
+            ("bottom-right", .right, NSPoint(x: vis.maxX - 320, y: vis.minY)),
+            ("top-right", .right, NSPoint(x: vis.maxX - 320, y: vis.maxY - 360)),
+        ]
+        var failures: [String] = []
+        for (name, edge, origin) in spots {
+            DockModel.shared.pinned = false
+            DockModel.shared.edge = nil
+            DockModel.shared.open = false
+            dockBounds = nil
+            reopenAfter = nil
+            edgeReopen = .ready
+            wallSince = nil
+            panel.place(NSRect(x: origin.x, y: origin.y, width: 320, height: 360), reason: "audit-place")
+            tuckIntoEdge(edge)
+            let away = NSPoint(x: vis.midX, y: vis.midY)
+            warpMouse(away)
+            RunLoop.current.run(until: Date().addingTimeInterval(EdgeDock.reopenHold + 0.05))
+            let strip = panel.frame
+            let hit = NSPoint(x: strip.midX, y: min(max(strip.midY, vis.minY + 2), vis.maxY - 2))
+            warpMouse(hit)
+            let deadline = Date().addingTimeInterval(0.45)
+            var opened = false
+            while Date() < deadline {
+                pollDock()
+                if !DockModel.shared.tucked { opened = true; break }
+                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+            }
+            if opened {
+                print("PASS edge \(name)")
+            } else {
+                let whereNow = NSEvent.mouseLocation
+                failures.append("edge \(name) stayed tucked (mouse \(Int(whereNow.x)),\(Int(whereNow.y)) hit \(Int(hit.x)),\(Int(hit.y)))")
+                print("FAIL edge \(name)")
+            }
+        }
+        warpMouse(NSPoint(x: vis.midX, y: vis.midY))
+        return failures
+    }
+
+    private func warpMouse(_ point: NSPoint) {
+        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
+        let height = screen?.frame.height ?? point.y
+        CGWarpMouseCursorPosition(CGPoint(x: point.x, y: height - point.y))
+        CGAssociateMouseAndMouseCursorPosition(true)
     }
 
     /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.

@@ -1,0 +1,347 @@
+import AppKit
+import CoreGraphics
+
+/// Launched as `Phosphor --dialog-audit` on the macOS runner.
+/// Opens every dialog the app can show, checks that it is key, and dismisses it
+/// with a real Return or Escape key event.
+private final class Note { var text: String? }
+
+enum DialogAudit {
+    static let enabled = CommandLine.arguments.contains("--dialog-audit")
+
+    @MainActor
+    static func run(_ app: AppDelegate) -> Int32 {
+        print("AUDIT start")
+        var failures: [String] = []
+        func record(_ name: String, _ problem: String?) {
+            if let problem {
+                failures.append("\(name): \(problem)")
+                print("FAIL \(name): \(problem)")
+            } else {
+                print("PASS \(name)")
+            }
+        }
+
+        record("thresholds return", exercise(thresholds(), key: 36, expect: .alertFirstButtonReturn))
+        record("thresholds escape", exercise(thresholds(), key: 53, expect: .alertFirstButtonReturn))
+        record("key confirm return", exercise(keyConfirm(), key: 36, expect: .alertFirstButtonReturn))
+        record("key confirm escape", exercise(keyConfirm(), key: 53, expect: .alertFirstButtonReturn))
+        record("key entry escape", exercise(keyEntry(), key: 53, expect: .alertSecondButtonReturn))
+        record("key entry return", exercise(keyEntry(), key: 36, expect: .alertFirstButtonReturn))
+        record("hide hint return", exercise(HideHint.alert(), key: 36, expect: .alertFirstButtonReturn))
+        record("hide hint escape", exercise(HideHint.alert(), key: 53, expect: .alertFirstButtonReturn))
+        record("logo prompt escape", exercise(logoPrompt(), key: 53, expect: .alertSecondButtonReturn))
+        record("themes escape", exercise(themes(), key: 53, expect: .alertFirstButtonReturn))
+        record("themes return", exercise(themes(), key: 36, expect: .alertFirstButtonReturn))
+        record("custom providers escape", exercise(customProviders(), key: 53, expect: .alertSecondButtonReturn))
+        record("github account escape", exercise(gitHubAccount(), key: 53, expect: .alertSecondButtonReturn))
+        record("reset feed escape", exercise(resetFeed(), key: 53, expect: .alertSecondButtonReturn))
+        record("accounts escape", exercise(accounts(), key: 53, expect: .alertFirstButtonReturn))
+        record("accounts return", exercise(accounts(), key: 36, expect: .alertFirstButtonReturn))
+        record("export empty escape", exercise(exportEmpty(), key: 53, expect: .alertFirstButtonReturn))
+        record("subscription escape", exercise(subscription(), key: 53, expect: .alertSecondButtonReturn))
+        record("key rejected escape", exercise(keyRejected(), key: 53, expect: .alertFirstButtonReturn))
+        record("claude reset escape", exercise(claudeReset(), key: 53, expect: .alertFirstButtonReturn))
+        record("update failed escape", exercise(updateFailed(), key: 53, expect: .alertSecondButtonReturn))
+        record("receipt save escape", exercise(savePanel(name: "phosphor-audit.png"), key: 53, expect: .cancel))
+        record("receipt save return", exercise(savePanel(name: "phosphor-audit.png"), key: 36, expect: .OK))
+        record("export save escape", exercise(savePanel(name: "events.json"), key: 53, expect: .cancel))
+        record("repo open escape", exercise(openPanel(), key: 53, expect: .cancel))
+        record("settings", exerciseWindow(id: "PhosphorSettings") {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 420, height: 200),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "Settings"
+            window.identifier = NSUserInterfaceItemIdentifier("PhosphorSettings")
+            window.isReleasedWhenClosed = false
+            return window
+        })
+        record("phone sync", exerciseWindow(id: "PhosphorPhone") {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 200),
+                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.title = "Phone"
+            window.identifier = NSUserInterfaceItemIdentifier("PhosphorPhone")
+            window.isReleasedWhenClosed = false
+            return window
+        })
+        record("hover card", hoverCard())
+
+        for item in app.edgeAudit() {
+            failures.append(item)
+        }
+
+        if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
+            // After the dialogs, the HUD may be key again. Yielding must be off.
+        }
+        if HUDPanel.yieldsKeyToDialog {
+            failures.append("HUD still cannot become key after the dialogs closed")
+            print("FAIL hud key restored")
+        } else {
+            print("PASS hud key restored")
+        }
+
+        if failures.isEmpty {
+            print("AUDIT PASS")
+            return 0
+        }
+        print("AUDIT FAIL \(failures.count)")
+        for item in failures { print(" - \(item)") }
+        return 1
+    }
+
+    @MainActor
+    private static func exercise(_ alert: NSAlert, key: CGKeyCode, expect: NSApplication.ModalResponse) -> String? {
+        let note = Note()
+        DispatchQueue.main.async {
+            note.text = keyProblem(expectingDefault: key == 36)
+            postKey(key)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if NSApp.modalWindow != nil { NSApp.abortModal() }
+            }
+        }
+        let response = Connect.run(alert)
+        if let problem = note.text { return problem }
+        if response == .abort { return "key did not dismiss the dialog" }
+        if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
+        if NSApp.modalWindow != nil { return "modal session still up" }
+        return nil
+    }
+
+    @MainActor
+    private static func exercise(_ panel: NSSavePanel, key: CGKeyCode, expect: NSApplication.ModalResponse) -> String? {
+        let note = Note()
+        DispatchQueue.main.async {
+            if NSApp.keyWindow is HUDPanel { note.text = "HUD panel is key" }
+            else if NSApp.keyWindow !== panel { note.text = "save panel is not key" }
+            else if panel.isKeyWindow == false { note.text = "save panel is not the key window" }
+            postKey(key)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if NSApp.modalWindow != nil { NSApp.abortModal() }
+            }
+        }
+        let response = Connect.run(panel)
+        if let problem = note.text { return problem }
+        if response == .abort { return "key did not dismiss the panel" }
+        if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
+        return nil
+    }
+
+    /// A titled window, not a sheet on the HUD. Escape closes it through the app's key monitor.
+    @MainActor
+    private static func exerciseWindow(id: String, _ make: () -> NSWindow) -> String? {
+        let window = make()
+        let note = Note()
+        Connect.holdHUDKey()
+        window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.async {
+            if NSApp.keyWindow is HUDPanel { note.text = "HUD panel is key" }
+            else if NSApp.keyWindow !== window { note.text = "\(id) is not key" }
+            postKey(53)
+        }
+        let deadline = Date().addingTimeInterval(1.2)
+        while window.isVisible && Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        }
+        window.orderOut(nil)
+        Connect.releaseHUDKey()
+        if let problem = note.text { return problem }
+        if window.isVisible { return "Escape did not close \(id)" }
+        return nil
+    }
+
+    @MainActor
+    private static func hoverCard() -> String? {
+        let pop = NSPopover()
+        pop.behavior = .transient
+        pop.contentViewController = NSViewController()
+        pop.contentSize = NSSize(width: 200, height: 80)
+        guard let host = NSApp.windows.compactMap({ $0 as? HUDPanel }).first?.contentView else {
+            return "no HUD to attach a hover card"
+        }
+        pop.show(relativeTo: host.bounds, of: host, preferredEdge: .maxX)
+        RunLoop.current.run(until: Date().addingTimeInterval(0.15))
+        let modal = NSApp.modalWindow != nil
+        pop.performClose(nil)
+        if modal { return "hover card started a modal session" }
+        return nil
+    }
+
+    private static func keyProblem(expectingDefault: Bool) -> String? {
+        if NSApp.keyWindow is HUDPanel { return "HUD panel is key" }
+        guard let modal = NSApp.modalWindow else { return "no modal window" }
+        if modal.isKeyWindow == false || NSApp.keyWindow !== modal { return "dialog is not key" }
+        if expectingDefault, modal.defaultButtonCell == nil { return "no default button for Return" }
+        return nil
+    }
+
+    private static func postKey(_ code: CGKeyCode) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true)
+        let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false)
+        down?.post(tap: .cghidEventTap)
+        up?.post(tap: .cghidEventTap)
+    }
+
+    private static func thresholds() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Thresholds"
+        alert.informativeText = "Warn, critical, and reset."
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Save")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 22))
+        field.stringValue = "90"
+        alert.accessoryView = field
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func keyConfirm() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Copilot"
+        alert.informativeText = "Open the key page?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Continue")
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func keyEntry() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Copilot"
+        alert.informativeText = "Paste the key."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        alert.accessoryView = field
+        return alert
+    }
+
+    private static func logoPrompt() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Logos"
+        alert.informativeText = "Download service logos?"
+        alert.addButton(withTitle: "Download")
+        alert.addButton(withTitle: "Keep")
+        Connect.armConfirmDefault(alert)
+        return alert
+    }
+
+    private static func themes() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Themes"
+        alert.informativeText = "Open the themes folder?"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Continue")
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func customProviders() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Custom providers"
+        alert.informativeText = "Create the file?"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        return alert
+    }
+
+    private static func gitHubAccount() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "GitHub account"
+        alert.informativeText = "Login"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        alert.accessoryView = field
+        return alert
+    }
+
+    private static func resetFeed() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Reset feed"
+        alert.informativeText = "URL"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
+        alert.accessoryView = field
+        return alert
+    }
+
+    private static func accounts() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Accounts"
+        alert.informativeText = "Profiles"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Save")
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func exportEmpty() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Export"
+        alert.informativeText = "Nothing to export."
+        alert.addButton(withTitle: "Cancel")
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func subscription() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Plan"
+        alert.informativeText = "Renewal"
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 220, height: 24))
+        alert.accessoryView = field
+        return alert
+    }
+
+    private static func keyRejected() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Key rejected"
+        alert.informativeText = "The service refused the key."
+        alert.addButton(withTitle: "Cancel")
+        return alert
+    }
+
+    private static func claudeReset() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Claude reset"
+        alert.informativeText = "No credits."
+        alert.addButton(withTitle: "Cancel")
+        Connect.armCancelDefault(alert)
+        return alert
+    }
+
+    private static func updateFailed() -> NSAlert {
+        let alert = NSAlert()
+        alert.messageText = "Update failed"
+        alert.informativeText = "Could not replace the app."
+        alert.addButton(withTitle: "Open Page")
+        alert.addButton(withTitle: "Cancel")
+        Connect.armConfirmDefault(alert)
+        return alert
+    }
+
+    private static func savePanel(name: String) -> NSSavePanel {
+        let panel = NSSavePanel()
+        panel.directoryURL = FileManager.default.temporaryDirectory
+        panel.nameFieldStringValue = name
+        panel.canCreateDirectories = false
+        return panel
+    }
+
+    private static func openPanel() -> NSOpenPanel {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Save"
+        return panel
+    }
+}

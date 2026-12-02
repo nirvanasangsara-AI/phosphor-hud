@@ -60,8 +60,37 @@ launch_for_15s() {
   echo "• $app stayed up for 15s"
 }
 
+audit_dialogs() {
+  local app="$1"
+  local log="$WORK/audit.log"
+  : > "$log"
+  "$app/Contents/MacOS/Phosphor" --dialog-audit >"$log" 2>&1 &
+  PID=$!
+  local second
+  for second in $(seq 1 120); do
+    if ! kill -0 "$PID" >/dev/null 2>&1; then
+      wait "$PID"
+      local code=$?
+      if [[ "$code" != 0 ]]; then
+        echo "error: dialog audit failed" >&2
+        cat "$log" >&2 || true
+        exit 1
+      fi
+      PID=""
+      echo "• dialog audit passed"
+      return
+    fi
+    sleep 1
+  done
+  echo "error: dialog audit did not finish" >&2
+  cat "$log" >&2 || true
+  kill "$PID" >/dev/null 2>&1 || true
+  exit 1
+}
+
 unzip -q "$ZIP" -d "$WORK/zip"
 assert_bundle "$WORK/zip/Phosphor.app"
+audit_dialogs "$WORK/zip/Phosphor.app"
 launch_for_15s "$WORK/zip/Phosphor.app"
 
 MOUNT="$WORK/mnt"

@@ -95,7 +95,11 @@ final class HUDPanel: NSPanel {
         acceptsMouseMovedEvents = true
     }
 
-    override var canBecomeKey: Bool { !Self.yieldsKeyToDialog }
+    override var canBecomeKey: Bool {
+        if Self.yieldsKeyToDialog { return false }
+        if let modal = NSApp.modalWindow, modal !== self { return false }
+        return true
+    }
 
     override func becomeKey() {
         guard canBecomeKey else { return }
