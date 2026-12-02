@@ -1,6 +1,6 @@
 # Builds a universal Phosphor.app, ad-hoc signs it, and packs Phosphor.dmg plus Phosphor.zip.
 # The macOS job also runs Phosphor --dialog-audit on the packaged app.
-# Each dialog receives one Return or Escape event, sent once through the app.
+# The audit clicks Cancel, checks that Return writes a file, and hovers every edge ten times.
 #
 # A version tag (v*) publishes both files on the GitHub Release for that tag.
 # The tag must match the VERSION file. workflow_dispatch and other runs upload
