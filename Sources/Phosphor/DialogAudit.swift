@@ -593,7 +593,7 @@ enum DialogAudit {
         let name = title.map { $0 as? String } ?? nil
         if roleName == (kAXButtonRole as String), let name, Connect.isCancelTitle(name) {
             var frame: CFTypeRef?
-            if AXUIElementCopyAttributeValue(element, kAXFrameAttribute as CFString, &frame) == .success, let frame {
+            if AXUIElementCopyAttributeValue(element, "AXFrame" as CFString, &frame) == .success, let frame {
                 var rect = CGRect.zero
                 let value = unsafeBitCast(frame, to: AXValue.self)
                 if AXValueGetValue(value, .cgRect, &rect) {
