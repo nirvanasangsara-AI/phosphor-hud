@@ -1,3 +1,11 @@
+Phosphor 0.4.28
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Thresholds, key confirmation, and the receipt save panel are key when they open, so Return and Cancel work without a click. The HUD panel does not take the keyboard back.
+
+The first hover on a left or bottom-left edge opens the panel. The corner counts, and a tracking area sees the pointer enter the strip.
+
 Phosphor 0.4.27
 
 Test build. Not the public latest. The public latest stays 0.4.15.

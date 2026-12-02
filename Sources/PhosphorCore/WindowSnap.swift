@@ -85,8 +85,13 @@ public enum EdgeDock {
     public static let wallDwell: Double = 0.15
     /// How long the pointer must stay off the open panel before it tucks. Stops a leave/reopen race.
     public static let leaveDwell: Double = 0.25
-    /// After tucking, ignore the wall until the pointer has had time to leave the corner.
-    public static let reopenHold: Double = 0.35
+    /// After tucking, ignore the wall briefly so the strip does not pop back under the pointer.
+    /// Short enough that the next deliberate hover is not swallowed.
+    public static let reopenHold: Double = 0.12
+    /// Extra points around the 14-point strip. A cursor on the corner is often just outside the window.
+    public static let hoverSlop: Double = 12
+    /// Corner square that counts when the strip sits against that corner.
+    public static let cornerReach: Double = 28
 
     /// An open panel stays open while the pointer is on the panel or its card.
     /// The screen-edge wall opens a tucked strip. It does not hold an open panel,
@@ -292,10 +297,44 @@ public enum EdgeDock {
         return frame.width
     }
 
+    /// The strip, a few points around it, the screen corner it sits in, or the 2-point edge.
+    public static func hoverTarget(x: Double, y: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
+        if nearStrip(x: x, y: y, strip: strip) { return true }
+        if inCorner(x: x, y: y, edge: edge, screen: screen, strip: strip) { return true }
+        return onWall(x: x, y: y, edge: edge, screen: screen, span: home)
+    }
+
     /// Hovering the tucked strip, or the 2-point screen edge, is enough to open it.
     public static func wantsOpen(pointerX: Double, pointerY: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
-        if contains(x: pointerX, y: pointerY, rect: strip) { return true }
-        return onWall(x: pointerX, y: pointerY, edge: edge, screen: screen, span: home)
+        hoverTarget(x: pointerX, y: pointerY, strip: strip, edge: edge, screen: screen, home: home)
+    }
+
+    public static func nearStrip(x: Double, y: Double, strip: SnapRect, slop: Double = hoverSlop) -> Bool {
+        let grown = SnapRect(x: strip.x - slop, y: strip.y - slop, width: strip.width + slop * 2, height: strip.height + slop * 2)
+        return contains(x: x, y: y, rect: grown)
+    }
+
+    /// The screen corner next to a strip that is already against that corner.
+    public static func inCorner(x: Double, y: Double, edge: DockEdge, screen: SnapRect, strip: SnapRect, reach: Double = cornerReach) -> Bool {
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= reach }
+        switch edge {
+        case .left, .right:
+            let xOk = edge == .left
+                ? x >= screen.minX && x <= screen.minX + reach
+                : x <= screen.maxX && x >= screen.maxX - reach
+            guard xOk else { return false }
+            if near(strip.minY, screen.minY), y >= screen.minY, y <= screen.minY + reach { return true }
+            if near(strip.maxY, screen.maxY), y <= screen.maxY, y >= screen.maxY - reach { return true }
+            return false
+        case .bottom, .top:
+            let yOk = edge == .bottom
+                ? y >= screen.minY && y <= screen.minY + reach
+                : y <= screen.maxY && y >= screen.maxY - reach
+            guard yOk else { return false }
+            if near(strip.minX, screen.minX), x >= screen.minX, x <= screen.minX + reach { return true }
+            if near(strip.maxX, screen.maxX), x <= screen.maxX, x >= screen.maxX - reach { return true }
+            return false
+        }
     }
 
     /// True once the pointer has stayed on the wall for `dwell` seconds.

@@ -57,34 +57,50 @@ enum Connect {
         window.canBecomeMain && !(window is NSPanel)
     }
 
-    /// Activate and make the alert key. `runModal` shows it. Never make it main.
+    /// Wire the default button and the first responder. Do not show the window here:
+    /// ordering it front before `run` lets the HUD panel become key again.
     static func focus(_ alert: NSAlert) {
-        let window = alert.window
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
-        let field = firstTextField(in: window.contentView)
-        let initial = field ?? alert.buttons.first
-        window.initialFirstResponder = initial
-        if window.canBecomeKey { window.makeKey() }
-        if let initial { window.makeFirstResponder(initial) }
-        if mayMakeMain(window) { window.makeMain() }
+        assignDefaultButton(alert)
     }
 
-    /// Focus after the accessory view exists, then run the alert.
+    /// Activate, hand key to the alert, then `runModal`. The HUD cannot become key during this.
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
-        focus(alert)
+        holdHUDKey()
+        defer { HUDPanel.yieldsKeyToDialog = false }
+        let window = alert.window
+        window.makeKeyAndOrderFront(nil)
+        assignDefaultButton(alert)
         return alert.runModal()
     }
 
-    /// Activate first, then `runModal`, so the name field is key. A panel is not made main.
+    /// A standalone save panel. It is not a sheet on the nonactivating HUD.
     @discardableResult
     static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
+        holdHUDKey()
+        defer { HUDPanel.yieldsKeyToDialog = false }
         if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
-        if mayMakeMain(panel) { panel.makeMain() }
         return panel.runModal()
+    }
+
+    /// The app is active, and the HUD panel is not allowed to become key, before the dialog shows.
+    static func holdHUDKey() {
+        NSApp.setActivationPolicy(.regular)
+        HUDPanel.yieldsKeyToDialog = true
+        if let key = NSApp.keyWindow as? HUDPanel { key.resignKey() }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private static func assignDefaultButton(_ alert: NSAlert) {
+        let window = alert.window
+        let button = alert.buttons.first { $0.keyEquivalent == "\r" } ?? alert.buttons.first
+        if let cell = button?.cell as? NSButtonCell {
+            window.defaultButtonCell = cell
+        }
+        let field = firstTextField(in: window.contentView)
+        let initial: NSResponder? = field ?? button
+        window.initialFirstResponder = initial
+        if let initial { window.makeFirstResponder(initial) }
     }
 
     /// Escape clicks Cancel, or the only button on a one-button alert such as the hide hint.

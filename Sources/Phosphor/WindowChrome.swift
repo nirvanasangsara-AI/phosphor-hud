@@ -72,6 +72,10 @@ final class HUDPanel: NSPanel {
     var quitting = false
     /// A click on the tucked strip opens it. The panel does not know the dock model.
     var onStripClick: (@MainActor () -> Void)?
+    /// The pointer entered the tucked strip. Polling can miss that first crossing.
+    var onPointerEntered: (@MainActor () -> Void)?
+    /// While a dialog is up, the HUD must not take key back from it.
+    static var yieldsKeyToDialog = false
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
 
@@ -91,7 +95,32 @@ final class HUDPanel: NSPanel {
         acceptsMouseMovedEvents = true
     }
 
-    override var canBecomeKey: Bool { true }
+    override var canBecomeKey: Bool { !Self.yieldsKeyToDialog }
+
+    override func becomeKey() {
+        guard canBecomeKey else { return }
+        super.becomeKey()
+    }
+
+    /// Mouse-entered on the strip, including the corner the pointer crosses first.
+    func installEdgeTracking() {
+        guard let view = contentView else { return }
+        for area in view.trackingAreas where area.owner === self {
+            view.removeTrackingArea(area)
+        }
+        view.addTrackingArea(NSTrackingArea(
+            rect: view.bounds,
+            options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        let thin = frame.width <= EdgeDock.thickness + 2 || frame.height <= EdgeDock.thickness + 2
+        if thin { MainActor.assumeIsolated { self.onPointerEntered?() } }
+        super.mouseEntered(with: event)
+    }
 
     /// super.keyDown ends in NSBeep when nothing handles the key. Swallow it.
     override func keyDown(with event: NSEvent) {}

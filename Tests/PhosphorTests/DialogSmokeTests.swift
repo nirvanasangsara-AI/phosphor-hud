@@ -14,6 +14,52 @@ import Testing
         #expect(alert.buttons.first?.keyEquivalent == "\r")
     }
 
+    @Test func aFreshAlertIsKeyWithoutAClick() {
+        let hud = HUDPanel()
+        hud.orderFrontRegardless()
+        _ = hud.makeKey()
+        let alert = NSAlert()
+        alert.messageText = "Thresholds"
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Save")
+        Connect.armCancelDefault(alert)
+        #expect(alert.window.defaultButtonCell === alert.buttons.first?.cell)
+        var hudWasKey = true
+        var alertWasKey = false
+        DispatchQueue.main.async {
+            hudWasKey = NSApp.keyWindow is HUDPanel
+            alertWasKey = NSApp.modalWindow?.isKeyWindow == true && NSApp.keyWindow === alert.window
+            if let modal = NSApp.modalWindow { _ = Connect.clickEscape(in: modal) }
+            if NSApp.modalWindow != nil { NSApp.abortModal() }
+        }
+        _ = Connect.run(alert)
+        #expect(!hudWasKey)
+        #expect(alertWasKey)
+        #expect(!HUDPanel.yieldsKeyToDialog)
+        hud.orderOut(nil)
+    }
+
+    @Test func aFreshSavePanelIsKeyWithoutAClick() {
+        let hud = HUDPanel()
+        hud.orderFrontRegardless()
+        _ = hud.makeKey()
+        let panel = NSSavePanel()
+        panel.directoryURL = FileManager.default.temporaryDirectory
+        panel.nameFieldStringValue = "phosphor-smoke.png"
+        var hudWasKey = true
+        var panelWasKey = false
+        DispatchQueue.main.async {
+            hudWasKey = NSApp.keyWindow is HUDPanel
+            panelWasKey = NSApp.keyWindow === panel && panel.isKeyWindow
+            if NSApp.modalWindow != nil { NSApp.abortModal() }
+        }
+        _ = Connect.run(panel)
+        #expect(!hudWasKey)
+        #expect(panelWasKey)
+        #expect(!HUDPanel.yieldsKeyToDialog)
+        hud.orderOut(nil)
+    }
+
     @Test func aSavePanelIsNeverMadeMain() {
         let panel = NSSavePanel()
         #expect(!Connect.mayMakeMain(panel))

@@ -290,6 +290,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         host.sizingOptions = []   // we size the panel ourselves (see resize)
         host.menu = makeMenu()
         panel.contentView = host
+        panel.installEdgeTracking()
+        panel.onPointerEntered = { [weak self] in self?.hoverOpenTucked() }
 
         if staged {
             setUpStage()
@@ -772,27 +774,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             applyDock(open: false, animate: false)
             return
         }
-        let onStrip = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
-        let want = onStrip || EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home)
-        let step = edgeReopen.tick(wantsOpen: want)
-        edgeReopen = step.state
-        guard step.mayOpen else {
-            wallSince = nil
-            return
-        }
         if let reopenAfter, Date() < reopenAfter { return }
-        // A hover on the strip itself opens on that poll. The 2-point wall still waits.
+        // The brief hold is over. A pointer on the strip now is a hover, not the exit.
+        edgeReopen = .ready
+        self.reopenAfter = nil
+        let onStrip = EdgeDock.nearStrip(x: mouse.x, y: mouse.y, strip: strip)
+            || EdgeDock.inCorner(x: mouse.x, y: mouse.y, edge: edge, screen: screen, strip: strip)
         if onStrip {
             wallSince = nil
             openTuckedStrip()
             return
         }
-        guard want else {
+        guard EdgeDock.onWall(x: mouse.x, y: mouse.y, edge: edge, screen: screen, span: home) else {
             wallSince = nil
             return
         }
         if wallSince == nil { wallSince = Date() }
         guard EdgeDock.dwellReady(since: wallSince, now: Date()) else { return }
+        openTuckedStrip()
+    }
+
+    /// The pointer crossed into the tucked strip. A poll can miss that first move.
+    private func hoverOpenTucked() {
+        guard DockModel.shared.edge != nil, DockModel.shared.tucked, !DockModel.shared.pinned else { return }
+        if let reopenAfter, Date() < reopenAfter { return }
+        edgeReopen = .ready
+        self.reopenAfter = nil
+        wallSince = nil
         openTuckedStrip()
     }
 
