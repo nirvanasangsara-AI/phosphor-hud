@@ -26,27 +26,27 @@ enum DialogAudit {
             fflush(stdout)
         }
 
-        record("thresholds return", exercise(thresholds(), key: 36, expect: .alertFirstButtonReturn))
-        record("thresholds escape", exercise(thresholds(), key: 53, expect: .alertFirstButtonReturn))
-        record("key confirm return", exercise(keyConfirm(), key: 36, expect: .alertFirstButtonReturn))
-        record("key confirm escape", exercise(keyConfirm(), key: 53, expect: .alertFirstButtonReturn))
-        record("key entry escape", exercise(keyEntry(), key: 53, expect: .alertSecondButtonReturn))
-        record("key entry return", exercise(keyEntry(), key: 36, expect: .alertFirstButtonReturn))
-        record("hide hint return", exercise(HideHint.alert(), key: 36, expect: .alertFirstButtonReturn))
-        record("hide hint escape", exercise(HideHint.alert(), key: 53, expect: .alertFirstButtonReturn))
-        record("logo prompt escape", exercise(logoPrompt(), key: 53, expect: .alertSecondButtonReturn))
-        record("themes escape", exercise(themes(), key: 53, expect: .alertFirstButtonReturn))
-        record("themes return", exercise(themes(), key: 36, expect: .alertFirstButtonReturn))
-        record("custom providers escape", exercise(customProviders(), key: 53, expect: .alertSecondButtonReturn))
-        record("github account escape", exercise(gitHubAccount(), key: 53, expect: .alertSecondButtonReturn))
-        record("reset feed escape", exercise(resetFeed(), key: 53, expect: .alertSecondButtonReturn))
-        record("accounts escape", exercise(accounts(), key: 53, expect: .alertFirstButtonReturn))
-        record("accounts return", exercise(accounts(), key: 36, expect: .alertFirstButtonReturn))
-        record("export empty escape", exercise(exportEmpty(), key: 53, expect: .alertFirstButtonReturn))
-        record("subscription escape", exercise(subscription(), key: 53, expect: .alertSecondButtonReturn))
-        record("key rejected escape", exercise(keyRejected(), key: 53, expect: .alertFirstButtonReturn))
-        record("claude reset escape", exercise(claudeReset(), key: 53, expect: .alertFirstButtonReturn))
-        record("update failed escape", exercise(updateFailed(), key: 53, expect: .alertSecondButtonReturn))
+        record("thresholds return", exercise(thresholds(), key: 36, title: "Cancel"))
+        record("thresholds escape", exercise(thresholds(), key: 53, title: "Cancel"))
+        record("key confirm return", exercise(keyConfirm(), key: 36, title: "Cancel"))
+        record("key confirm escape", exercise(keyConfirm(), key: 53, title: "Cancel"))
+        record("key entry escape", exercise(keyEntry(), key: 53, title: "Cancel"))
+        record("key entry return", exercise(keyEntry(), key: 36, title: "Save"))
+        record("hide hint return", exercise(HideHint.alert(), key: 36, title: "OK"))
+        record("hide hint escape", exercise(HideHint.alert(), key: 53, title: "OK"))
+        record("logo prompt escape", exercise(logoPrompt(), key: 53, title: "Keep monograms"))
+        record("themes escape", exercise(themes(), key: 53, title: "Cancel"))
+        record("themes return", exercise(themes(), key: 36, title: "Cancel"))
+        record("custom providers escape", exercise(customProviders(), key: 53, title: "Cancel"))
+        record("github account escape", exercise(gitHubAccount(), key: 53, title: "Cancel"))
+        record("reset feed escape", exercise(resetFeed(), key: 53, title: "Cancel"))
+        record("accounts escape", exercise(accounts(), key: 53, title: "Cancel"))
+        record("accounts return", exercise(accounts(), key: 36, title: "Cancel"))
+        record("export empty escape", exercise(exportEmpty(), key: 53, title: "Cancel"))
+        record("subscription escape", exercise(subscription(), key: 53, title: "Cancel"))
+        record("key rejected escape", exercise(keyRejected(), key: 53, title: "Cancel"))
+        record("claude reset escape", exercise(claudeReset(), key: 53, title: "Cancel"))
+        record("update failed escape", exercise(updateFailed(), key: 53, title: "Cancel"))
         record("receipt save escape", exercise(savePanel(name: "phosphor-audit.png"), key: 53, expect: .cancel))
         record("receipt save return", exercise(savePanel(name: "phosphor-audit.png"), key: 36, expect: .OK))
         record("export save escape", exercise(savePanel(name: "events.json"), key: 53, expect: .cancel))
@@ -95,8 +95,9 @@ enum DialogAudit {
     }
 
     @MainActor
-    private static func exercise(_ alert: NSAlert, key: CGKeyCode, expect: NSApplication.ModalResponse) -> String? {
+    private static func exercise(_ alert: NSAlert, key: CGKeyCode, title: String) -> String? {
         let note = Note()
+        Connect.lastClickedTitle = ""
         let ticket = schedule(key) {
             note.text = keyProblem(expectingDefault: key == 36)
         }
@@ -105,7 +106,9 @@ enum DialogAudit {
         _ = ticket
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the dialog" }
-        if response != expect { return "closed with \(response.rawValue), expected \(expect.rawValue)" }
+        if Connect.lastClickedTitle != title {
+            return "clicked \(Connect.lastClickedTitle.isEmpty ? "nothing" : Connect.lastClickedTitle), expected \(title)"
+        }
         if NSApp.modalWindow != nil { return "modal session still up" }
         return nil
     }
@@ -242,7 +245,7 @@ enum DialogAudit {
         alert.messageText = "Logos"
         alert.informativeText = "Download service logos?"
         alert.addButton(withTitle: "Download")
-        alert.addButton(withTitle: "Keep")
+        alert.addButton(withTitle: "Keep monograms")
         Connect.armConfirmDefault(alert)
         return alert
     }

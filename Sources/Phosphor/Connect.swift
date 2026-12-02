@@ -66,6 +66,8 @@ enum Connect {
     /// Activate, hand key to the alert, then `runModal`. The HUD cannot become key during this.
     /// The alert currently in runModal, so a key event can find its real buttons.
     static var front: NSAlert?
+    /// Title of the button the last Return or Escape click activated.
+    static var lastClickedTitle = ""
 
     @discardableResult
     static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
@@ -147,6 +149,7 @@ enum Connect {
     static func clickDefault(in window: NSWindow) -> Bool {
         let found = buttons(in: window.contentView)
         if let button = found.first(where: { $0.tag == 1000 }) ?? found.first(where: { $0.keyEquivalent == "\r" }) {
+            lastClickedTitle = button.title
             button.performClick(nil)
             return true
         }
@@ -163,14 +166,17 @@ enum Connect {
         let found = buttons(in: window.contentView)
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
+            lastClickedTitle = cancel.title
             cancel.performClick(nil)
             return true
         }
         if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
+            lastClickedTitle = cancel.title
             cancel.performClick(nil)
             return true
         }
         if found.count == 1 {
+            lastClickedTitle = found[0].title
             found[0].performClick(nil)
             return true
         }
