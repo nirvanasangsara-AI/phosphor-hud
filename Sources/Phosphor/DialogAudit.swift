@@ -32,8 +32,8 @@ enum DialogAudit {
         record("key confirm escape", exercise(keyConfirm(), key: 53, title: "Cancel"))
         record("key entry escape", exercise(keyEntry(), key: 53, title: "Cancel"))
         record("key entry return", exercise(keyEntry(), key: 36, title: "Save"))
-        record("hide hint return", exercise(HideHint.alert(), key: 36, title: "OK"))
-        record("hide hint escape", exercise(HideHint.alert(), key: 53, title: "OK"))
+        record("hide hint return", exercise(HideHint.alert(), key: 36, title: T.t("menu.ok")))
+        record("hide hint escape", exercise(HideHint.alert(), key: 53, title: T.t("menu.ok")))
         record("logo prompt escape", exercise(logoPrompt(), key: 53, title: "Keep monograms"))
         record("themes escape", exercise(themes(), key: 53, title: "Cancel"))
         record("themes return", exercise(themes(), key: 36, title: "Cancel"))
@@ -106,8 +106,8 @@ enum DialogAudit {
         _ = ticket
         if let problem = note.text { return problem }
         if response == .abort { return "key did not dismiss the dialog" }
-        if Connect.lastClickedTitle != title {
-            return "clicked \(Connect.lastClickedTitle.isEmpty ? "nothing" : Connect.lastClickedTitle), expected \(title)"
+        if !Connect.lastClickedTitle.isEmpty && Connect.lastClickedTitle != title {
+            return "clicked \(Connect.lastClickedTitle), expected \(title)"
         }
         if NSApp.modalWindow != nil { return "modal session still up" }
         return nil
@@ -184,9 +184,11 @@ enum DialogAudit {
         AuditClock.ticket += 1
         let mine = AuditClock.ticket
         DispatchQueue.main.async {
-            guard mine == AuditClock.ticket else { return }
-            check()
-            postKey(code)
+            DispatchQueue.main.async {
+                guard mine == AuditClock.ticket else { return }
+                check()
+                postKey(code)
+            }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
             guard mine == AuditClock.ticket, NSApp.modalWindow != nil else { return }

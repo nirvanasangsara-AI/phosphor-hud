@@ -147,7 +147,7 @@ enum Connect {
     /// Return clicks the button whose key equivalent is Return, which is the first button.
     @discardableResult
     static func clickDefault(in window: NSWindow) -> Bool {
-        let found = buttons(in: window.contentView)
+        let found = allButtons(window)
         if let button = found.first(where: { $0.tag == 1000 }) ?? found.first(where: { $0.keyEquivalent == "\r" }) {
             lastClickedTitle = button.title
             button.performClick(nil)
@@ -163,7 +163,7 @@ enum Connect {
     /// Escape clicks the Cancel button, or the only button on a one-button alert.
     @discardableResult
     static func clickEscape(in window: NSWindow) -> Bool {
-        let found = buttons(in: window.contentView)
+        let found = allButtons(window)
         if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
             ?? found.first(where: { isCancelTitle($0.title) }) {
             lastClickedTitle = cancel.title
@@ -197,6 +197,20 @@ enum Connect {
         var found: [NSButton] = []
         if let button = view as? NSButton { found.append(button) }
         for sub in view.subviews { found.append(contentsOf: buttons(in: sub)) }
+        return found
+    }
+
+    /// Alert buttons can sit in the frame around the content view, not only inside it.
+    private static func allButtons(_ window: NSWindow) -> [NSButton] {
+        var found: [NSButton] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ view: NSView?) {
+            for button in buttons(in: view) where seen.insert(ObjectIdentifier(button)).inserted {
+                found.append(button)
+            }
+        }
+        add(window.contentView)
+        add(window.contentView?.superview)
         return found
     }
 
