@@ -126,6 +126,8 @@ enum Connect {
 
     /// Bring Phosphor in front of whichever app was active.
     static func activateFront() {
+        NSApp.setActivationPolicy(.regular)
+        if #available(macOS 14, *) { NSApp.activate() }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)
     }

@@ -222,23 +222,37 @@ enum DialogAudit {
 
     /// Posts the key once the dialog is up. A later dialog invalidates the timeout
     /// so it cannot abort the next one.
-    private static func schedule(_ code: CGKeyCode, _ check: @escaping () -> Void) -> Int {
+    private static func schedule(_ code: CGKeyCode, abortAfter: Double = 2.0, _ check: @escaping () -> Void) -> Int {
         AuditClock.ticket += 1
         let mine = AuditClock.ticket
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 guard mine == AuditClock.ticket else { return }
-                NSApp.activate(ignoringOtherApps: true)
+                becomeActive()
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
                 check()
                 postKey(code)
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + abortAfter) {
             guard mine == AuditClock.ticket, NSApp.modalWindow != nil else { return }
             NSApp.abortModal()
         }
         return mine
+    }
+
+    /// The activation policy change is applied on a later turn. Keep asking until Phosphor is front.
+    private static func becomeActive() {
+        let deadline = Date().addingTimeInterval(0.6)
+        while Date() < deadline {
+            Connect.activateFront()
+            if NSApp.isActive,
+               NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+                return
+            }
+            RunLoop.current.run(mode: .common, before: Date().addingTimeInterval(0.05))
+        }
+        Connect.activateFront()
     }
 
     /// Let a synthetic key finish before the next dialog opens, so it cannot hit that dialog.
@@ -497,6 +511,13 @@ enum DialogAudit {
                 return
             }
             clickCG(point)
+            let until = Date().addingTimeInterval(0.45)
+            while NSApp.modalWindow != nil && Date() < until {
+                RunLoop.current.run(mode: .common, before: Date().addingTimeInterval(0.05))
+            }
+            if NSApp.modalWindow != nil, let ax = axCancelPoint(), ax != point {
+                clickCG(ax)
+            }
         }
         let response = Connect.run(panel)
         AuditClock.ticket += 1
@@ -520,7 +541,7 @@ enum DialogAudit {
             panel.prompt = "Save"
         }
         let note = Note()
-        _ = schedule(36) {
+        _ = schedule(36, abortAfter: 2.5) {
             if !NSApp.isActive { note.text = "app is not active"; return }
             guard let modal = NSApp.modalWindow as? NSSavePanel, modal.isKeyWindow else {
                 note.text = "save panel is not key"
@@ -546,12 +567,12 @@ enum DialogAudit {
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 guard mine == AuditClock.ticket else { return }
-                Connect.activateFront()
+                becomeActive()
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
                 check()
             }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
             guard mine == AuditClock.ticket, NSApp.modalWindow != nil else { return }
             NSApp.abortModal()
         }
@@ -559,21 +580,26 @@ enum DialogAudit {
     }
 
     private static func cancelPoint(in window: NSWindow) -> CGPoint? {
-        if let button = cancelButton(in: window.contentView) ?? cancelButton(in: window.contentView?.superview) {
-            let local = button.convert(button.bounds, to: nil)
-            let screen = window.convertToScreen(local)
-            return appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
-        }
-        return axCancelPoint()
+        let buttons = NSApp.windows.flatMap { buttons(in: $0) }
+        guard let button = buttons.filter({ $0.bounds.width > 20 && $0.bounds.height > 8 && !$0.isHidden }).last
+                ?? buttons.last else { return axCancelPoint() }
+        guard let host = button.window else { return nil }
+        let local = button.convert(button.bounds, to: nil)
+        let screen = host.convertToScreen(local)
+        guard screen.width > 8, screen.height > 8 else { return axCancelPoint() }
+        return appKitToCG(NSPoint(x: screen.midX, y: screen.midY))
     }
 
-    private static func cancelButton(in view: NSView?) -> NSButton? {
-        guard let view else { return nil }
-        if let button = view as? NSButton, Connect.isCancelTitle(button.title) { return button }
-        for sub in view.subviews {
-            if let found = cancelButton(in: sub) { return found }
+    private static func buttons(in window: NSWindow) -> [NSButton] {
+        var found: [NSButton] = []
+        func walk(_ view: NSView?) {
+            guard let view else { return }
+            if let button = view as? NSButton, Connect.isCancelTitle(button.title) { found.append(button) }
+            view.subviews.forEach(walk)
         }
-        return nil
+        walk(window.contentView)
+        walk(window.contentView?.superview)
+        return found
     }
 
     private static func axCancelPoint() -> CGPoint? {
@@ -613,6 +639,8 @@ enum DialogAudit {
     }
 
     private static func clickCG(_ point: CGPoint) {
+        CGWarpMouseCursorPosition(point)
+        CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         let source = CGEventSource(stateID: .hidSystemState)
         guard let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: point, mouseButton: .left),
               let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: point, mouseButton: .left) else { return }
