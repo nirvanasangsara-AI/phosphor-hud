@@ -513,9 +513,14 @@ enum DialogAudit {
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
         if NSApp.modalWindow != nil { window.sendEvent(up) }
-        // A posted tap is not delivered into an NSAlert modal session. The button's click
-        // action is what a mouseUp inside _NSAlertButton runs.
-        if NSApp.modalWindow != nil { button.performClick(nil) }
+        // A posted tap is not delivered into the modal session. The view under the point is
+        // the live _NSAlertButton; the button found by walking the tree can be a template
+        // whose performClick does not end the alert.
+        if NSApp.modalWindow != nil {
+            let hit = window.contentView?.hitTest(window.contentView?.convert(local, from: nil) ?? local)
+            let live = (hit as? NSButton) ?? (hit?.superview as? NSButton) ?? button
+            live.performClick(nil)
+        }
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {
