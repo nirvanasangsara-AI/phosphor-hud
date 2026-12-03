@@ -459,30 +459,21 @@ enum DialogAudit {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
             }
             let local = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-            func waitForClose() -> Bool {
-                let until = Date().addingTimeInterval(0.6)
-                while NSApp.modalWindow != nil && Date() < until {
-                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-                }
-                return NSApp.modalWindow == nil
-            }
-            clicks += 1
-            clickWindow(host, button: button, at: local)
-            if waitForClose() { return }
-            // A second click that closes it is the MacBook bug. A second click that misses is a bad coordinate.
-            clicks += 1
-            clickWindow(host, button: button, at: local)
-            if waitForClose() { return }
             let hit = host.contentView?.hitTest(host.contentView?.convert(local, from: nil) ?? local)
-            clicks = 0
-            okClickDebug = "missed frame=\(button.frame) local=\(local) key=\(host.isKeyWindow) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil")"
+            guard hit is NSButton || hit?.superview is NSButton else {
+                okClickDebug = "missed frame=\(button.frame) local=\(local) key=\(host.isKeyWindow) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil")"
+                return
+            }
+            // stopModal takes effect when this callback returns, so the modal is still up here.
+            clicks += 1
+            clickWindow(host, button: button, at: local)
         }
-        _ = Connect.run(alert)
+        let response = Connect.run(alert)
         AuditClock.ticket += 1
         drain()
         if clicks == 0 { return okClickDebug.isEmpty ? "OK button was not clicked" : okClickDebug }
         if clicks > 1 { return "OK needed \(clicks) clicks" }
-        if NSApp.modalWindow != nil { return "OK click did not close the hint" }
+        if response == .abort || NSApp.modalWindow != nil { return "OK click did not close the hint" }
         return nil
     }
 
