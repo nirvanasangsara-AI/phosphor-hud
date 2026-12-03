@@ -239,6 +239,11 @@ enum DialogAudit {
                 guard mine == AuditClock.ticket else { return }
                 becomeActive()
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
+                let ready = Date().addingTimeInterval(0.4)
+                while Date() < ready {
+                    if NSApp.modalWindow?.contentView?.subviews.isEmpty == false { break }
+                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+                }
                 check()
                 postKey(code)
             }
@@ -490,8 +495,9 @@ enum DialogAudit {
               let downCG = down.cgEvent, let upCG = up.cgEvent else { return }
         downCG.post(tap: .cghidEventTap)
         upCG.post(tap: .cghidEventTap)
+        // mouseDown tracks until mouseUp. The up has to be queued first or sendEvent never returns.
+        NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
-        window.sendEvent(up)
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {
