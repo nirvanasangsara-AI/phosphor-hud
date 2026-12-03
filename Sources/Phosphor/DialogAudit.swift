@@ -437,6 +437,8 @@ enum DialogAudit {
         return alert
     }
 
+    private static var okClickDebug = ""
+
     /// One real click on OK must dismiss the hint. A second click means the first was swallowed.
     @MainActor
     private static func hideHintClicks() -> String? {
@@ -457,48 +459,48 @@ enum DialogAudit {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
             }
             let local = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-            clicks += 1
-            clickWindow(host, button: button, at: local)
-            let until = Date().addingTimeInterval(0.45)
-            while NSApp.modalWindow != nil && Date() < until {
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            func waitForClose() -> Bool {
+                let until = Date().addingTimeInterval(0.6)
+                while NSApp.modalWindow != nil && Date() < until {
+                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+                }
+                return NSApp.modalWindow == nil
             }
-            if NSApp.modalWindow != nil { clicks = 2 }
+            clicks += 1
+            clickWindow(host, at: local)
+            if waitForClose() { return }
+            // A second click that closes it is the MacBook bug. A second click that misses is a bad coordinate.
+            clicks += 1
+            clickWindow(host, at: local)
+            if waitForClose() { return }
+            let hit = host.contentView?.hitTest(host.contentView?.convert(local, from: nil) ?? local)
+            clicks = 0
+            okClickDebug = "missed frame=\(button.frame) local=\(local) key=\(host.isKeyWindow) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil")"
         }
         _ = Connect.run(alert)
         AuditClock.ticket += 1
         drain()
-        if clicks == 0 { return "OK button was not clicked" }
+        if clicks == 0 { return okClickDebug.isEmpty ? "OK button was not clicked" : okClickDebug }
         if clicks > 1 { return "OK needed \(clicks) clicks" }
         if NSApp.modalWindow != nil { return "OK click did not close the hint" }
         return nil
     }
 
-    /// One CGEvent click on `button`. The up is queued before mouseDown, which tracks until mouseUp.
-    private static func clickWindow(_ window: NSWindow, button: NSButton, at local: NSPoint) {
+    /// One CGEvent click, posted to this session and delivered to the window. mouseDown is not
+    /// sent synchronously: it tracks until mouseUp and would never return.
+    private static func clickWindow(_ window: NSWindow, at local: NSPoint) {
         let screen = window.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let cg = appKitToCG(screen)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
         CGWarpMouseCursorPosition(cg)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         let source = CGEventSource(stateID: .hidSystemState)
-        if let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: cg, mouseButton: .left),
-           let downCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: cg, mouseButton: .left),
-           let upCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: cg, mouseButton: .left) {
-            moved.post(tap: .cgSessionEventTap)
-            downCG.post(tap: .cgSessionEventTap)
-            upCG.post(tap: .cgSessionEventTap)
-        }
-        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: local, modifierFlags: [],
-                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: window.windowNumber, context: nil,
-                                             eventNumber: 1, clickCount: 1, pressure: 1),
-              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: local, modifierFlags: [],
-                                           timestamp: ProcessInfo.processInfo.systemUptime,
-                                           windowNumber: window.windowNumber, context: nil,
-                                           eventNumber: 1, clickCount: 1, pressure: 1) else { return }
-        NSApp.postEvent(up, atStart: false)
-        button.mouseDown(with: down)
+        guard let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: cg, mouseButton: .left),
+              let downCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: cg, mouseButton: .left),
+              let upCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: cg, mouseButton: .left) else { return }
+        moved.post(tap: .cgSessionEventTap)
+        downCG.post(tap: .cgSessionEventTap)
+        upCG.post(tap: .cgSessionEventTap)
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {

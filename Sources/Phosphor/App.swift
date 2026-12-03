@@ -845,7 +845,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // The brief hold is over. A pointer on the strip now is a hover, not the exit.
         edgeReopen = .ready
         self.reopenAfter = nil
-        let display = panel.screen?.frame
+        let hostScreen = panel.screen
+            ?? NSScreen.screens.first { $0.frame.intersects(panel.frame) }
+            ?? NSScreen.main
+        let display = hostScreen?.frame
         let displayRect = display.map { SnapRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
         func hovering(_ point: NSPoint) -> Bool {
             EdgeDock.nearStrip(x: point.x, y: point.y, strip: strip)
@@ -939,6 +942,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     opened = !DockModel.shared.tucked
                 }
                 if opened { hits += 1 }
+                else if hits == 0 {
+                    let p = Self.pointerLocation()
+                    print("MISS \(name) cg \(Int(p.x)),\(Int(p.y)) ns \(Int(NSEvent.mouseLocation.x)),\(Int(NSEvent.mouseLocation.y)) hit \(Int(hit.x)),\(Int(hit.y)) strip \(Int(strip.minX)),\(Int(strip.minY)) \(Int(strip.width))x\(Int(strip.height))")
+                }
             }
             if hits == 10 {
                 print("PASS edge \(name) 10/10")
