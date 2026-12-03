@@ -589,6 +589,10 @@ fn open_external(url: String) {
         "https://platform.openai.com/settings/organization/admin-keys",
         "https://console.anthropic.com/settings/admin-keys",
         "https://aistudio.google.com/apikey",
+        "https://replit.com/settings/usage",
+        "https://replit.com/settings/billing",
+        "https://www.perplexity.ai/settings",
+        "https://suno.com/account",
     ];
     if !PAGES.contains(&url.as_str()) {
         return;
@@ -637,7 +641,7 @@ fn set_service_key(id: String, secret: String) -> bool {
 
 #[tauri::command]
 fn set_subscription(id: String, plan: String, renewal: String) -> bool {
-    if id != "perplexity" && id != "suno" {
+    if !phosphor_core::catalog::is_subscription(&id) {
         return false;
     }
     let path = paths::phosphor_config_dir(&home_dir()).join("subscription-notes.json");

@@ -1,3 +1,9 @@
+Phosphor 0.4.31
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Replit is a subscription row, the same kind as Perplexity and Suno. You type the plan (Core or Pro) and a renewal date. Phosphor does not read Replit credits or usage. The included-credit line is the plan's monthly allowance from the pricing page: Core is $20/mo with $20 of credits and no rollover, and Pro starts at $100/mo. The row opens https://replit.com/settings/usage. Billing is a second link, https://replit.com/settings/billing. There is no API key.
+
 Phosphor 0.4.30
 
 Test build. Not the public latest. The public latest stays 0.4.15.

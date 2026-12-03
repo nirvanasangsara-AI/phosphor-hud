@@ -15,7 +15,7 @@ enum ExtraSources {
         case "devin": return DevinSource(spec: spec)
         case "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield":
             return KeyedBalanceSource(spec: spec)
-        case "perplexity", "suno": return SubscriptionNoteSource(spec: spec)
+        case "perplexity", "suno", "replit": return SubscriptionNoteSource(spec: spec)
         case "vertex": return VertexSource(spec: spec)
         default:
             if spec.sources.contains(.localLogs) { return LogUsageSource(spec: spec, evidence: evidence, logs: logs) }
@@ -334,6 +334,9 @@ enum KeyedBalanceWindows {
         case "balance unavailable": return "sub.balanceUnavailable"
         case "character limit unavailable", "plan limit unavailable": return "sub.limitUnavailable"
         case "live numbers unavailable": return "sub.liveUnavailable"
+        case "replit allowance core": return "sub.replitAllowanceCore"
+        case "replit allowance pro": return "sub.replitAllowancePro"
+        case "replit allowance": return "sub.replitAllowance"
         case "renewal date not set": return "sub.renewalUnset"
         case "quota unavailable": return "sub.quotaUnavailable"
         default: return "sub.usageUnavailable"
@@ -398,7 +401,7 @@ struct SubscriptionNoteSource: UsageSource {
 }
 
 enum SubscriptionRows {
-    static let ids: Set<String> = ["perplexity", "suno"]
+    static let ids: Set<String> = ServiceConnect.subscriptionIDs
 
     /// The saved plan and renewal replace any older row for that id, including one that still says the date is unset.
     static func apply(_ snaps: [ProviderSnapshot], note: (String) -> (plan: String, renewal: String)) -> [ProviderSnapshot] {
@@ -416,7 +419,10 @@ enum SubscriptionRows {
 
 extension ExtraSources {
     static func subscriptionSnapshot(_ spec: ProviderSpec, plan: String, renewal: String) -> ProviderSnapshot {
-        let reading = ServiceBalances.subscription(plan: plan, renewal: renewal)
+        var reading = ServiceBalances.subscription(plan: plan, renewal: renewal)
+        if let note = ServiceBalances.allowanceNote(id: spec.id, plan: plan) {
+            reading.windows.append(ServiceWindow(label: "ALLOW", kind: "unavailable", unit: "", note: note))
+        }
         return ProviderSnapshot(info: info(spec),
                                  state: .ok(windows: KeyedBalanceWindows.make(reading), plan: reading.plan),
                                  updatedAt: Date())

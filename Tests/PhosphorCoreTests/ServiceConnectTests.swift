@@ -28,6 +28,8 @@ import Testing
         #expect(ConnectCatalog.step(id: "grok", binaryPresent: false)?.installCommand == nil)
         #expect(ServiceConnect.kind(for: "suno") == .subscription)
         #expect(ServiceConnect.kind(for: "perplexity") == .subscription)
+        #expect(ServiceConnect.kind(for: "replit") == .subscription)
+        #expect(!ServiceConnect.apiKeyIDs.contains("replit"))
         for id in ServiceConnect.apiKeyIDs {
             guard case .apiKey(let url, _) = ServiceConnect.kind(for: id) else {
                 Issue.record("missing \(id)"); continue

@@ -74,16 +74,16 @@ struct RootView: View {
         return "\(title)  \(pct)  ·  \(countdown)"
     }
 
+    private var serviceTipIDs: Set<String> { Set(ServiceConnect.apiKeyIDs).union(SubscriptionRows.ids) }
+
     /// "Logs 7D: 182M tokens · ≈$412 API-equivalent" for tools whose session logs Phosphor reads.
     /// Devin's numbers are on its row. The token chart does not mix ACU into those bars.
     private var devinLegend: [String] {
-        store.visible.map(\.id).filter {
-            ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"].contains($0)
-        }
+        store.visible.map(\.id).filter { serviceTipIDs.contains($0) }
     }
 
     private func loggedLine(_ id: String) -> String? {
-        let tipped = ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno"]
+        let tipped = serviceTipIDs
         if tipped.contains(id), let snap = store.snapshots.first(where: { $0.id == id }) {
             let text = snap.windows.map { window in
                 "\(ProviderRow.shownLabel(window.label)) \(window.amountText ?? window.detail ?? "")"
@@ -409,7 +409,12 @@ func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)?
         let needsKey = snap.windows.contains { $0.notice == "l10n:sub.keyNeeded" } || snap.needsSignIn
         return needsKey ? { store.connect(base) } : nil
     case .subscription:
-        return { store.connect(base) }
+        return {
+            if base == "replit", let raw = ProviderCatalog.spec(base)?.billingURL, let url = URL(string: raw) {
+                NSWorkspace.shared.open(url)
+            }
+            store.connect(base)
+        }
     case .cli:
         let signingIn = snap.needsSignIn || store.connectNotes[base] != nil
         return signingIn ? { store.connect(base) } : nil
@@ -1183,6 +1188,15 @@ enum DetailFacts {
         lines.append(replaceEpochs(renewal(snap, account: account, now: now)))
         lines.append(connect(snap))
         lines.append(T.t("detail.sourceLine", source(snap, account: account)))
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        if SubscriptionRows.ids.contains(base) {
+            if let raw = ProviderCatalog.spec(base)?.billingURL {
+                lines.append(T.t("detail.usageLink", raw))
+            }
+            if let raw = ProviderCatalog.spec(base)?.secondaryURL {
+                lines.append(T.t("detail.billingLink", raw))
+            }
+        }
         if let at = snap.updatedAt { lines.append(T.t("detail.refreshed", T.clock(at, now: now))) }
         else { lines.append(T.t("detail.refreshMissing")) }
         if let logged, !logged.isEmpty { lines.append(replaceEpochs(logged)) }

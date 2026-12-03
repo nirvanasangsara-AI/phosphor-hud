@@ -64,6 +64,7 @@ enum Logos {
         "mistral": Source(page: "https://mistral.ai", direct: nil),
         "deepseek": Source(page: "https://www.deepseek.com", direct: "https://cdn.deepseek.com/logo.png"),
         "suno": Source(page: nil, direct: "https://cdn-o.suno.com/favicon-512x512.png"),
+        "replit": Source(page: "https://replit.com", direct: "https://replit.com/public/icons/favicon-prompt-192-rebrand.png"),
         "higgsfield": Source(page: nil, direct: "https://higgsfield.ai/apple-icon.png"),
         "elevenlabs": Source(page: nil, direct: "https://elevenlabs.io/apple-icon.png"),
         "devin": Source(page: nil, direct: "https://devin.ai/icon.png"),

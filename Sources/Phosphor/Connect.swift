@@ -562,13 +562,13 @@ enum Connect {
         let alert = NSAlert()
         alert.messageText = spec.name
         alert.icon = ServiceIcon.image(id)
-        alert.informativeText = T.t("menu.planHelp")
+        alert.informativeText = T.t(id == "replit" ? "menu.replitPlanHelp" : "menu.planHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
         armConfirmDefault(alert)
         let note = Prefs.shared.subscription(for: id)
         let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
-        plan.placeholderString = T.t("menu.planName")
+        plan.placeholderString = T.t(id == "replit" ? "menu.replitPlanHint" : "menu.planName")
         plan.stringValue = note.plan
         let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
         renewal.placeholderString = T.t("menu.renewalDate")

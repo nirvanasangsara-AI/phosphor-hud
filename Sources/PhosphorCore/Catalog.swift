@@ -53,17 +53,19 @@ public struct ProviderSpec: Sendable, Hashable, Identifiable {
     public let sources: Set<DataSource>
     public let detect: Detection
     public let status: StatusRef?
-    /// The page where the plan, price and next bill appear (for billing-screens.json readings).
+    /// The page the row opens. For a subscription this is the usage or account page.
     public let billingURL: String?
+    /// A second page, such as billing, when it is not the page the row opens.
+    public let secondaryURL: String?
     /// Environment variable that may hold an API key for `.apiKey` providers.
     public let apiKeyEnv: String?
 
     public init(id: String, name: String, monogram: String, colorHex: String, category: ProviderCategory,
                 sources: Set<DataSource>, detect: Detection, status: StatusRef? = nil,
-                billingURL: String? = nil, apiKeyEnv: String? = nil) {
+                billingURL: String? = nil, secondaryURL: String? = nil, apiKeyEnv: String? = nil) {
         self.id = id; self.name = name; self.monogram = monogram; self.colorHex = colorHex
         self.category = category; self.sources = sources; self.detect = detect; self.status = status
-        self.billingURL = billingURL; self.apiKeyEnv = apiKeyEnv
+        self.billingURL = billingURL; self.secondaryURL = secondaryURL; self.apiKeyEnv = apiKeyEnv
     }
 
     /// Keychain service name for a key the user stores for Phosphor:
@@ -225,6 +227,10 @@ public enum ProviderCatalog {
         .init(id: "suno", name: "Suno", monogram: "Su", colorHex: "#FB7185", category: .subscription,
               sources: [.billingScreen], detect: .init(),
               billingURL: "https://suno.com/account"),
+        .init(id: "replit", name: "Replit", monogram: "Rp", colorHex: "#F26207", category: .subscription,
+              sources: [.billingScreen], detect: .init(),
+              billingURL: "https://replit.com/settings/usage",
+              secondaryURL: "https://replit.com/settings/billing"),
         .init(id: "openrouter", name: "OpenRouter", monogram: "OR", colorHex: "#94A3B8", category: .api,
               sources: [.apiKey], detect: .init(), apiKeyEnv: "OPENROUTER_API_KEY"),
         .init(id: "openai-api", name: "OpenAI API", monogram: "OA", colorHex: "#74AA9C", category: .api,

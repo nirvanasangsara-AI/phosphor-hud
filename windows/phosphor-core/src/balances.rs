@@ -203,6 +203,18 @@ pub fn higgsfield(body: &Value) -> Reading {
     Reading { plan: None, windows }
 }
 
+/// Monthly included credits from the Replit pricing page. Not a live balance.
+pub fn replit_allowance(plan: &str) -> String {
+    let name = plan.trim().to_lowercase();
+    if name.contains("pro") {
+        return "replit allowance pro".into();
+    }
+    if name.contains("core") {
+        return "replit allowance core".into();
+    }
+    "replit allowance".into()
+}
+
 pub fn subscription(plan: &str, renewal: &str) -> Reading {
     let plan = plan.trim();
     let renewal = renewal.trim();

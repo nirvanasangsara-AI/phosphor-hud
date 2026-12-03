@@ -91,7 +91,11 @@ const STRINGS = {
     rankAsOf: "Rank date", lookedUp: "looked up", personalUnknown: "Personal figure unavailable",
     rankUnknown: "Rank unavailable", noPr: "No public PRs", offTable: "off the table", publicCount: "Public",
     personalTop: "Personal top", updateReady: "available", update: "Update", updateUnknown: "Update unavailable",
-    keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
+    keyPrompt: "Service id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno, replit)",
+    replitPlan: "Plan name (Core or Pro)",
+    replitAllowanceCore: "Core monthly allowance from the Replit pricing page: $20/mo includes $20 of credits, no rollover. Not a live balance.",
+    replitAllowancePro: "Pro monthly allowance from the Replit pricing page: from $100/mo. Not a live balance.",
+    replitAllowance: "Replit does not report live credits or usage. Core is $20/mo and includes $20 of credits with no rollover. Pro starts at $100/mo. Those figures are the plan's monthly allowance from the pricing page.",
     planPrompt: "Plan name", renewalPrompt: "Renewal date", secretPrompt: "API key",
     keyNeeded: "API key needed", showUnavailable: "Show unavailable", connect: "Connect",
     cancel: "Cancel", continue: "Continue",
@@ -113,7 +117,11 @@ const STRINGS = {
     rankAsOf: "순위 기준일", lookedUp: "조회", personalUnknown: "개인 수치 확인 불가",
     rankUnknown: "순위 확인 불가", noPr: "공개 PR 없음", offTable: "표 밖", publicCount: "공개",
     personalTop: "개인 상위", updateReady: "사용 가능", update: "업데이트", updateUnknown: "업데이트 확인 불가",
-    keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno)",
+    keyPrompt: "서비스 id (devin, elevenlabs, manus, deepseek, heygen, liveavatar, higgsfield, perplexity, suno, replit)",
+    replitPlan: "요금제 이름 (Core 또는 Pro)",
+    replitAllowanceCore: "Replit 가격표의 Core 월 포함량입니다. 월 $20에 크레딧 $20이 포함되고 이월되지 않습니다. 실시간 잔액이 아닙니다.",
+    replitAllowancePro: "Replit 가격표의 Pro 월 포함량입니다. 월 $100부터입니다. 실시간 잔액이 아닙니다.",
+    replitAllowance: "Replit은 실시간 크레딧과 사용량을 알려 주지 않습니다. Core는 월 $20에 크레딧 $20이 포함되고 이월되지 않습니다. Pro는 월 $100부터입니다. 이 금액은 가격표의 월 포함량입니다.",
     planPrompt: "요금제 이름", renewalPrompt: "갱신일", secretPrompt: "API 키",
     keyNeeded: "API 키 필요", showUnavailable: "연결 없는 서비스 표시", connect: "연결",
     cancel: "취소", continue: "계속",
@@ -192,9 +200,16 @@ function pct(n) {
   return Math.round(v);
 }
 
+function allowanceText(amount) {
+  if (amount === "replit allowance core") return t("replitAllowanceCore");
+  if (amount === "replit allowance pro") return t("replitAllowancePro");
+  if (amount === "replit allowance") return t("replitAllowance");
+  return amount;
+}
+
 function bar(window, color) {
   if (window.kind === "meter") {
-    return `<div class="amount">${escapeHtml(window.amount || "")}</div>`;
+    return `<div class="amount">${escapeHtml(allowanceText(window.amount || ""))}</div>`;
   }
   const used = pct(window.usedPercent);
   const warn = window.warns || used >= 90;
@@ -270,7 +285,7 @@ function render(model) {
             : (row.id.startsWith("gemini-api") ? t("apiBilling") : ""));
         const windows = (row.windows || []).map((w) => bar(w, row.color)).join("");
         const message = row.message === "API key needed" ? t("keyNeeded") : row.message;
-        const offerConnect = row.message === "API key needed" || row.id === "perplexity" || row.id === "suno"
+        const offerConnect = row.message === "API key needed" || SUBSCRIPTIONS.includes(row.id)
           || (CLI_LOGIN[row.id] && row.status !== "ok" && row.status !== "idle");
         const connect = offerConnect
           ? `<button type="button" data-connect="${escapeHtml(row.id)}">${escapeHtml(t("connect"))}</button>`
@@ -496,6 +511,15 @@ invoke("app_version").then((version) => {
   document.querySelector(".name").textContent = `Phosphor ${version}`;
   document.title = `Phosphor ${version}`;
 });
+const SUBSCRIPTIONS = ["perplexity", "suno", "replit"];
+const USAGE_PAGES = {
+  perplexity: "https://www.perplexity.ai/settings",
+  suno: "https://suno.com/account",
+  replit: "https://replit.com/settings/usage",
+};
+const BILLING_PAGES = {
+  replit: "https://replit.com/settings/billing",
+};
 const KEY_PAGES = {
   devin: "https://app.devin.ai/settings/devin-api",
   elevenlabs: "https://elevenlabs.io/app/settings/api-keys",
@@ -557,8 +581,16 @@ async function connectService(id) {
     if (!ok) return;
     await invoke("open_login", { command: CLI_LOGIN[id] }).catch(() => {});
   }
-  if (id === "perplexity" || id === "suno") {
-    const plan = window.prompt(t("planPrompt"), "") ?? "";
+  if (SUBSCRIPTIONS.includes(id)) {
+    if (USAGE_PAGES[id]) {
+      const open = await confirmChoice(tf("openPage", USAGE_PAGES[id]));
+      if (open) await invoke("open_external", { url: USAGE_PAGES[id] }).catch(() => {});
+    }
+    if (BILLING_PAGES[id]) {
+      const bill = await confirmChoice(tf("openPage", BILLING_PAGES[id]));
+      if (bill) await invoke("open_external", { url: BILLING_PAGES[id] }).catch(() => {});
+    }
+    const plan = window.prompt(id === "replit" ? t("replitPlan") : t("planPrompt"), "") ?? "";
     const renewal = window.prompt(t("renewalPrompt"), "") ?? "";
     await invoke("set_subscription", { id, plan, renewal });
   } else if (KEY_PAGES[id]) {
@@ -571,8 +603,8 @@ async function connectService(id) {
 document.getElementById("keys")?.addEventListener("click", async () => {
   const id = window.prompt(t("keyPrompt"), "elevenlabs");
   if (!id) return;
-  if (id === "perplexity" || id === "suno") {
-    const plan = window.prompt(t("planPrompt"), "") ?? "";
+  if (SUBSCRIPTIONS.includes(id)) {
+    const plan = window.prompt(id === "replit" ? t("replitPlan") : t("planPrompt"), "") ?? "";
     const renewal = window.prompt(t("renewalPrompt"), "") ?? "";
     await invoke("set_subscription", { id, plan, renewal });
   } else {

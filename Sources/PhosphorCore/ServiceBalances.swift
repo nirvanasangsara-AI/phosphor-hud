@@ -188,6 +188,15 @@ public enum ServiceBalances {
         return ServiceReading(plan: shown, windows: windows)
     }
 
+    /// A published monthly allowance. Nil for every service except Replit. This is not a live balance.
+    public static func allowanceNote(id: String, plan: String) -> String? {
+        guard id == "replit" else { return nil }
+        let name = plan.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if name.contains("pro") { return "replit allowance pro" }
+        if name.contains("core") { return "replit allowance core" }
+        return "replit allowance"
+    }
+
     private static func unavailable(_ label: String, _ note: String) -> ServiceWindow {
         ServiceWindow(label: label, kind: "unavailable", unit: "", note: note)
     }

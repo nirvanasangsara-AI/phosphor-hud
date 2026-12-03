@@ -62,3 +62,15 @@ fn subscription_has_no_live_numbers() {
     assert!(leaked.plan.is_none());
     assert!(leaked.windows.iter().any(|w| w.amount.contains("renewal date not set")));
 }
+
+#[test]
+fn replit_allowance_is_labeled_and_not_a_key() {
+    assert_eq!(balances::replit_allowance("Core"), "replit allowance core");
+    assert_eq!(balances::replit_allowance("Pro"), "replit allowance pro");
+    assert_eq!(balances::replit_allowance(""), "replit allowance");
+    assert!(phosphor_core::catalog::is_subscription("replit"));
+    assert!(phosphor_core::catalog::api_key_env("replit").is_none());
+    assert!(!phosphor_core::catalog::keyed_ids().contains(&"replit"));
+    let meta = phosphor_core::catalog::meta("replit").unwrap();
+    assert_eq!(meta.name, "Replit");
+}

@@ -25,7 +25,7 @@ final class ProviderRegistry: ObservableObject {
             let display = Prefs.shared.display(for: spec.id)
             if display == .hidden { return false }
             if installed[spec.id] != nil { return true }
-            let asksForKey = spec.sources.contains(.apiKey) || spec.id == "perplexity" || spec.id == "suno"
+            let asksForKey = spec.sources.contains(.apiKey) || SubscriptionRows.ids.contains(spec.id)
             if Prefs.shared.showUnavailable && asksForKey { return true }
             return ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),
                                           installed: installed[spec.id] != nil,
@@ -67,7 +67,7 @@ final class ProviderRegistry: ObservableObject {
         // billing screen has been read into billing-screens.json.
         let screens = ScreenReadings.all()
         for spec in ProviderCatalog.all where all[spec.id] == nil && screens[spec.id] != nil { all[spec.id] = "billing-screens.json" }
-        for id in ["perplexity", "suno"] {
+        for id in SubscriptionRows.ids {
             let note = Prefs.shared.subscription(for: id)
             if all[id] == nil, !note.plan.isEmpty || !note.renewal.isEmpty { all[id] = "subscription note" }
         }

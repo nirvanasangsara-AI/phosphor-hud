@@ -48,12 +48,15 @@ public enum ServiceConnect {
             return .cli(command: "gh auth login --hostname github.com --web --git-protocol https")
         case "muse":
             return .cli(command: "muse login")
-        case "perplexity", "suno":
+        case "perplexity", "suno", "replit":
             return .subscription
         default:
             return nil
         }
     }
+
+    /// Plan and renewal are typed in. These rows have no API key and no live balance.
+    public static var subscriptionIDs: Set<String> { ["perplexity", "suno", "replit"] }
 
     public static var apiKeyIDs: [String] {
         ["devin", "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield",

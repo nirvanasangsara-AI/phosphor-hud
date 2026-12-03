@@ -46,6 +46,7 @@ pub static CATALOG: &[Meta] = &[
     Meta { id: "higgsfield", name: "Higgsfield", monogram: "Hf", color: "#84CC16", show_always: false, fixed_unavailable: None },
     Meta { id: "perplexity", name: "Perplexity Pro", monogram: "Px", color: "#20B8CD", show_always: false, fixed_unavailable: None },
     Meta { id: "suno", name: "Suno", monogram: "Su", color: "#FB7185", show_always: false, fixed_unavailable: None },
+    Meta { id: "replit", name: "Replit", monogram: "Rp", color: "#F26207", show_always: false, fixed_unavailable: None },
     Meta { id: "openrouter", name: "OpenRouter", monogram: "OR", color: "#94A3B8", show_always: false, fixed_unavailable: None },
     Meta { id: "openai-api", name: "OpenAI API", monogram: "OA", color: "#74AA9C", show_always: false, fixed_unavailable: None },
     Meta { id: "anthropic-api", name: "Anthropic API", monogram: "An", color: "#CC785C", show_always: false, fixed_unavailable: None },
@@ -93,6 +94,14 @@ pub fn api_key_env(id: &str) -> Option<&'static str> {
         "gemini-api" => Some("GEMINI_API_KEY"),
         _ => None,
     }
+}
+
+pub fn subscription_ids() -> &'static [&'static str] {
+    &["perplexity", "suno", "replit"]
+}
+
+pub fn is_subscription(id: &str) -> bool {
+    subscription_ids().contains(&id)
 }
 
 pub fn keyed_ids() -> &'static [&'static str] {

@@ -1317,6 +1317,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let hide = item(T.t("menu.hideProvider", name), #selector(hideProvider(_:)))
             hide.representedObject = key
             menu.addItem(hide)
+            let base = String(key.split(separator: "@").first ?? Substring(key))
+            if SubscriptionRows.ids.contains(base), ProviderCatalog.spec(base)?.billingURL != nil {
+                let usage = item(T.t("menu.openUsage"), #selector(openUsagePage(_:)))
+                usage.representedObject = base
+                menu.addItem(usage)
+            }
+            if ProviderCatalog.spec(base)?.secondaryURL != nil {
+                let billing = item(T.t("menu.openBilling"), #selector(openBillingPage(_:)))
+                billing.representedObject = base
+                menu.addItem(billing)
+            }
             menu.addItem(.separator())
         }
 
@@ -1329,7 +1340,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
         let services = NSMenu()
         let keys = NSMenu()
-        for id in ServiceConnect.apiKeyIDs + ["perplexity", "suno"] {
+        for id in ServiceConnect.apiKeyIDs + SubscriptionRows.ids.sorted() {
             let name = ProviderCatalog.spec(id)?.name ?? id
             let saved = ProviderRegistry.shared.detected[id] != nil
             let base = saved ? "\(name) · \(T.t("menu.keySaved"))" : name
@@ -1960,6 +1971,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if prefs.showResetTicker { store.resetNews.refreshIfDue(force: true) }
     }
     @objc private func toggleRumors() { prefs.includeRumors.toggle() }
+    @objc private func openUsagePage(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let raw = ProviderCatalog.spec(id)?.billingURL, let url = URL(string: raw) else { return }
+        afterMenu { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func openBillingPage(_ sender: NSMenuItem) {
+        guard let id = sender.representedObject as? String,
+              let raw = ProviderCatalog.spec(id)?.secondaryURL, let url = URL(string: raw) else { return }
+        afterMenu { NSWorkspace.shared.open(url) }
+    }
+
     @objc private func editServiceKey(_ sender: NSMenuItem) {
         guard let id = sender.representedObject as? String else { return }
         afterMenu { [weak self] in self?.store.connect(id) }

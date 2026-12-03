@@ -12,6 +12,7 @@ public enum DetailMeaning {
         case "TODAY": return "detail.windowToday"
         case "RENEW": return "detail.windowRenew"
         case "LIVE": return "detail.windowLive"
+        case "ALLOW": return "detail.windowAllow"
         default: return nil
         }
     }
@@ -145,7 +146,7 @@ public enum RowOrdering {
         case unused = 3
     }
 
-    /// `perplexity` and `suno` are plan-only once a plan is saved. A row with no install, login, or past connection is unused.
+    /// Subscription rows such as Perplexity, Suno, and Replit are plan-only once a plan is saved. A row with no install, login, or past connection is unused.
     public static func tier(base: String, connected: Bool, readableUsage: Bool, hasPlan: Bool, evidence: Bool) -> Tier {
         if readableUsage { return .usage }
         if hasPlan { return .plan }

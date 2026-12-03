@@ -176,5 +176,17 @@ import PhosphorCore
         }
         #expect(also[0].plan == "Pro")
         #expect(also[0].windows.contains { ($0.notice ?? "").contains("2027-01-02") })
+        let replit = try #require(ProviderCatalog.spec("replit"))
+        let saved = ExtraSources.subscriptionSnapshot(replit, plan: "Core", renewal: "2026-12-20")
+        #expect(saved.plan == "Core")
+        #expect(saved.windows.contains { $0.notice == "l10n:sub.replitAllowanceCore" })
+        #expect(saved.windows.contains { $0.notice == "l10n:sub.liveUnavailable" })
+        #expect(saved.windows.allSatisfy { !$0.gauged })
+        let applied = SubscriptionRows.apply([saved]) { id in
+            #expect(id == "replit")
+            return ("Pro", "2027-02-01")
+        }
+        #expect(applied[0].plan == "Pro")
+        #expect(applied[0].windows.contains { $0.notice == "l10n:sub.replitAllowancePro" })
     }
 }

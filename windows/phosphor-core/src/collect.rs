@@ -782,7 +782,8 @@ fn extra_rows(opt: &HudOptions<'_>, screens: &HashMap<String, ScreenReading>) ->
         let evidence = install_evidence(m.id, opt.home, opt.env);
         let key_set = service_key(opt, m.id).is_some();
         let noted = subscription_note(opt, m.id).is_some();
-        let placeholder = opt.show_unavailable && catalog::keyed_ids().contains(&m.id);
+        let placeholder = opt.show_unavailable
+            && (catalog::keyed_ids().contains(&m.id) || catalog::is_subscription(m.id));
         if screen.is_none() && evidence.is_none() && !key_set && !noted && !placeholder {
             continue;
         }
@@ -848,12 +849,18 @@ fn subscription_note(opt: &HudOptions<'_>, id: &str) -> Option<(String, String)>
 }
 
 fn keyed_service_row(opt: &HudOptions<'_>, id: &str) -> Option<ProviderRow> {
-    if id == "perplexity" || id == "suno" {
+    if catalog::is_subscription(id) {
         let (plan, renewal) = subscription_note(opt, id).unwrap_or_default();
         if plan.trim().is_empty() && renewal.trim().is_empty() && !opt.show_unavailable {
             return None;
         }
-        let reading = balances::subscription(&plan, &renewal);
+        let mut reading = balances::subscription(&plan, &renewal);
+        if id == "replit" {
+            reading.windows.push(balances::Window {
+                label: "ALLOW".into(),
+                amount: balances::replit_allowance(&plan),
+            });
+        }
         return Some(reading_row(id, reading));
     }
     let Some(key) = service_key(opt, id) else {
