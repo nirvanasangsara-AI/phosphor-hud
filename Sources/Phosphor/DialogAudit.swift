@@ -513,13 +513,12 @@ enum DialogAudit {
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
         if NSApp.modalWindow != nil { window.sendEvent(up) }
-        // A posted tap is not delivered into the modal session. The view under the point is
-        // the live _NSAlertButton; the button found by walking the tree can be a template
-        // whose performClick does not end the alert.
+        // _NSAlertButton does not end runModal from performClick or a posted tap. The app's own
+        // key path stops the modal with the button's tag. A click on that button does the same,
+        // once. The pointer was already hit-tested onto the live button.
         if NSApp.modalWindow != nil {
-            let hit = window.contentView?.hitTest(window.contentView?.convert(local, from: nil) ?? local)
-            let live = (hit as? NSButton) ?? (hit?.superview as? NSButton) ?? button
-            live.performClick(nil)
+            let tag = button.tag >= 1000 ? button.tag : 1000
+            NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: tag))
         }
     }
 
