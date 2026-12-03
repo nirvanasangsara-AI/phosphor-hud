@@ -825,7 +825,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let mouse = Self.pointerLocation()
         let also = NSEvent.mouseLocation
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
+        // A warp can update one reading and leave the other at the old spot.
+        // Leaving only when both are off stops a stale reading from tucking the panel.
         let onPanel = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
+            || EdgeDock.contains(x: also.x, y: also.y, rect: strip)
         if DockModel.shared.open {
             // The wall is not "still inside". A pointer that slides off the bottom-left
             // corner is on the screen edge and off the panel, and the panel has to tuck.
@@ -938,7 +941,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 var opened = !DockModel.shared.tucked
                 let deadline = Date().addingTimeInterval(1.2)
                 while !opened && Date() < deadline {
-                    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                     opened = !DockModel.shared.tucked
                 }
                 if opened { hits += 1 }

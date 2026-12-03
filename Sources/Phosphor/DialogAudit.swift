@@ -467,11 +467,11 @@ enum DialogAudit {
                 return NSApp.modalWindow == nil
             }
             clicks += 1
-            clickWindow(host, at: local)
+            clickWindow(host, button: button, at: local)
             if waitForClose() { return }
             // A second click that closes it is the MacBook bug. A second click that misses is a bad coordinate.
             clicks += 1
-            clickWindow(host, at: local)
+            clickWindow(host, button: button, at: local)
             if waitForClose() { return }
             let hit = host.contentView?.hitTest(host.contentView?.convert(local, from: nil) ?? local)
             clicks = 0
@@ -486,9 +486,9 @@ enum DialogAudit {
         return nil
     }
 
-    /// One CGEvent click, posted to this session and delivered to the window. mouseDown is not
-    /// sent synchronously: it tracks until mouseUp and would never return.
-    private static func clickWindow(_ window: NSWindow, at local: NSPoint) {
+    /// One CGEvent click. The tap does not reach a modal window, so the same click is also
+    /// delivered to the button with its mouseUp queued first. mouseDown tracks until that up.
+    private static func clickWindow(_ window: NSWindow, button: NSButton, at local: NSPoint) {
         let screen = window.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let cg = appKitToCG(screen)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
@@ -498,9 +498,20 @@ enum DialogAudit {
         guard let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: cg, mouseButton: .left),
               let downCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: cg, mouseButton: .left),
               let upCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: cg, mouseButton: .left) else { return }
-        moved.post(tap: .cgSessionEventTap)
-        downCG.post(tap: .cgSessionEventTap)
-        upCG.post(tap: .cgSessionEventTap)
+        let pid = ProcessInfo.processInfo.processIdentifier
+        moved.postToPid(pid)
+        downCG.postToPid(pid)
+        upCG.postToPid(pid)
+        guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: local, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil,
+                                             eventNumber: 1, clickCount: 1, pressure: 1),
+              let up = NSEvent.mouseEvent(with: .leftMouseUp, location: local, modifierFlags: [],
+                                           timestamp: ProcessInfo.processInfo.systemUptime,
+                                           windowNumber: window.windowNumber, context: nil,
+                                           eventNumber: 1, clickCount: 1, pressure: 1) else { return }
+        NSApp.postEvent(up, atStart: false)
+        button.mouseDown(with: down)
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {
