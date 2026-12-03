@@ -498,6 +498,7 @@ enum DialogAudit {
         // mouseDown tracks until mouseUp. The up has to be queued first or sendEvent never returns.
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {

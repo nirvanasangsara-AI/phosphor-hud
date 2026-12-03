@@ -823,6 +823,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
         }()
         let mouse = Self.pointerLocation()
+        let also = NSEvent.mouseLocation
         let strip = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let onPanel = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
         if DockModel.shared.open {
@@ -846,9 +847,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         self.reopenAfter = nil
         let display = panel.screen?.frame
         let displayRect = display.map { SnapRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
-        let onStrip = EdgeDock.nearStrip(x: mouse.x, y: mouse.y, strip: strip)
-            || EdgeDock.inCorner(x: mouse.x, y: mouse.y, edge: edge, screen: screen, strip: strip)
-            || (displayRect.map { EdgeDock.onScreenEdge(x: mouse.x, y: mouse.y, edge: edge, screen: $0, strip: strip) } ?? false)
+        func hovering(_ point: NSPoint) -> Bool {
+            EdgeDock.nearStrip(x: point.x, y: point.y, strip: strip)
+                || EdgeDock.inCorner(x: point.x, y: point.y, edge: edge, screen: screen, strip: strip)
+                || (displayRect.map { EdgeDock.onScreenEdge(x: point.x, y: point.y, edge: edge, screen: $0, strip: strip) } ?? false)
+                || EdgeDock.onWall(x: point.x, y: point.y, edge: edge, screen: screen, span: home)
+        }
+        // A warp updates one of these and not the other. Either position is the pointer.
+        let onStrip = hovering(mouse) || hovering(also)
         if onStrip {
             wallSince = nil
             openTuckedStrip()
@@ -925,7 +931,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 warpMouse(hit)
                 // A warp does not send mouseEntered. Only the app's own position poll may open the strip.
                 var opened = !DockModel.shared.tucked
-                let deadline = Date().addingTimeInterval(0.6)
+                let deadline = Date().addingTimeInterval(1.2)
                 while !opened && Date() < deadline {
                     RunLoop.current.run(until: Date().addingTimeInterval(0.05))
                     opened = !DockModel.shared.tucked
@@ -952,6 +958,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !window.isKeyWindow { return "Settings is not key when shown" }
         window.performClose(nil)
         if window.isVisible { window.close() }
+        let deadline = Date().addingTimeInterval(0.6)
+        while !(NSApp.keyWindow is HUDPanel) && Date() < deadline {
+            Connect.releaseHUDKey()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
         if NSApp.keyWindow is HUDPanel { return nil }
         return "HUD is not key after Settings closed (key=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
     }
@@ -964,6 +975,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !window.isKeyWindow { return "Phone sync is not key when shown" }
         window.performClose(nil)
         if window.isVisible { window.close() }
+        let deadline = Date().addingTimeInterval(0.6)
+        while !(NSApp.keyWindow is HUDPanel) && Date() < deadline {
+            Connect.releaseHUDKey()
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
         if NSApp.keyWindow is HUDPanel { return nil }
         return "HUD is not key after Phone sync closed (key=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
     }

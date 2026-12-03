@@ -91,6 +91,10 @@ enum Connect {
         // again on the first turn, after activation has settled, is what makes the first
         // click land on the button.
         window.level = .statusBar
+        window.hidesOnDeactivate = false
+        if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
+        // The first click was making the button first responder instead of pressing it.
+        for button in alert.buttons { button.refusesFirstResponder = true }
         DispatchQueue.main.async {
             activateFront()
             window.orderFrontRegardless()
