@@ -928,6 +928,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 case .bottom: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: max(strip.minY + 1, display.minY + 1))
                 case .top: hit = NSPoint(x: min(max(strip.midX, display.minX + 2), display.maxX - 2), y: min(strip.maxY - 1, display.maxY - 1))
                 }
+                reopenAfter = nil
+                edgeReopen = .ready
                 warpMouse(hit)
                 // A warp does not send mouseEntered. Only the app's own position poll may open the strip.
                 var opened = !DockModel.shared.tucked
@@ -1057,10 +1059,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func warpMouse(_ point: NSPoint) {
-        let screen = NSScreen.screens.first { $0.frame.contains(point) } ?? NSScreen.main
-        let height = screen?.frame.height ?? point.y
-        CGWarpMouseCursorPosition(CGPoint(x: point.x, y: height - point.y))
-        CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: height - point.y)
+        // Dissociate so the warp actually moves the cursor the poll reads back.
+        for _ in 0..<5 {
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
+            CGWarpMouseCursorPosition(cg)
+            CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
+            let got = CGEvent(source: nil)?.location ?? .zero
+            if abs(got.x - cg.x) < 3, abs(got.y - cg.y) < 3 { return }
+        }
     }
 
     /// Hover, click, or a posted mouse event opens the 14-point strip into the full panel.

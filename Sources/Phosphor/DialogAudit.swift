@@ -458,7 +458,7 @@ enum DialogAudit {
             }
             let local = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
             clicks += 1
-            clickWindow(host, at: local)
+            clickWindow(host, button: button, at: local)
             let until = Date().addingTimeInterval(0.45)
             while NSApp.modalWindow != nil && Date() < until {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
@@ -474,15 +474,20 @@ enum DialogAudit {
         return nil
     }
 
-    /// One CGEvent click, delivered to `window` in that window's coordinates.
-    private static func clickWindow(_ window: NSWindow, at local: NSPoint) {
+    /// One CGEvent click on `button`. The up is queued before mouseDown, which tracks until mouseUp.
+    private static func clickWindow(_ window: NSWindow, button: NSButton, at local: NSPoint) {
         let screen = window.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let cg = appKitToCG(screen)
+        CGAssociateMouseAndMouseCursorPosition(boolean_t(0))
         CGWarpMouseCursorPosition(cg)
         CGAssociateMouseAndMouseCursorPosition(boolean_t(1))
         let source = CGEventSource(stateID: .hidSystemState)
-        if let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: cg, mouseButton: .left) {
-            moved.post(tap: .cghidEventTap)
+        if let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: cg, mouseButton: .left),
+           let downCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown, mouseCursorPosition: cg, mouseButton: .left),
+           let upCG = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: cg, mouseButton: .left) {
+            moved.post(tap: .cgSessionEventTap)
+            downCG.post(tap: .cgSessionEventTap)
+            upCG.post(tap: .cgSessionEventTap)
         }
         guard let down = NSEvent.mouseEvent(with: .leftMouseDown, location: local, modifierFlags: [],
                                              timestamp: ProcessInfo.processInfo.systemUptime,
@@ -491,14 +496,9 @@ enum DialogAudit {
               let up = NSEvent.mouseEvent(with: .leftMouseUp, location: local, modifierFlags: [],
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil,
-                                           eventNumber: 1, clickCount: 1, pressure: 1),
-              let downCG = down.cgEvent, let upCG = up.cgEvent else { return }
-        downCG.post(tap: .cghidEventTap)
-        upCG.post(tap: .cghidEventTap)
-        // mouseDown tracks until mouseUp. The up has to be queued first or sendEvent never returns.
+                                           eventNumber: 1, clickCount: 1, pressure: 1) else { return }
         NSApp.postEvent(up, atStart: false)
-        window.sendEvent(down)
-        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        button.mouseDown(with: down)
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {
