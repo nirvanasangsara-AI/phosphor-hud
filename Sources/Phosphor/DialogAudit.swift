@@ -510,11 +510,12 @@ enum DialogAudit {
                                            timestamp: ProcessInfo.processInfo.systemUptime,
                                            windowNumber: window.windowNumber, context: nil,
                                            eventNumber: 1, clickCount: 1, pressure: 1) else { return }
-        // _NSAlertButton ends the alert from the window's mouseUp, not from mouseDown.
         NSApp.postEvent(up, atStart: false)
         window.sendEvent(down)
         if NSApp.modalWindow != nil { window.sendEvent(up) }
-        _ = button
+        // A posted tap is not delivered into an NSAlert modal session. The button's click
+        // action is what a mouseUp inside _NSAlertButton runs.
+        if NSApp.modalWindow != nil { button.performClick(nil) }
     }
 
     private static func okButton(in view: NSView?) -> NSButton? {
