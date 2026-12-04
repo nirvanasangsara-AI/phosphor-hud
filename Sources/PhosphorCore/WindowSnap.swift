@@ -26,7 +26,8 @@ public struct SnapRect: Equatable, Sendable {
 public struct SnapConfig: Equatable, Sendable {
     public var threshold: Double
     public var gap: Double
-    public init(threshold: Double = 14, gap: Double = 4) {
+    /// 10pt is inside the 8–12pt snap distance. The panel eases that far on mouse-up and no farther.
+    public init(threshold: Double = 10, gap: Double = 4) {
         self.threshold = threshold
         self.gap = gap
     }
@@ -86,10 +87,9 @@ public enum PanelDrag {
                                 pointer: (x: Double, y: Double)? = nil) -> SnapRect {
         let snapped = WindowSnap.snap(proposed, visibleScreen: screen, companions: companions, config: config)
         guard let pointer else { return PanelFrame.inside(snapped, screen: screen, edge: nil) }
-        // The window edge can be 14pt from the menu bar while the pointer is still on the
-        // title bar. That is the 10pt jump (threshold minus the 4pt gap). Only a pointer
-        // in the last 8pt of the screen snaps.
-        let band = 8.0
+        // Snap only the axis the pointer itself is within the snap distance of. A tall panel
+        // whose top is near the menu bar does not jump if the pointer is still on the title bar.
+        let band = config.threshold
         let nearX = pointer.x - screen.minX <= band || screen.maxX - pointer.x <= band
         let nearY = pointer.y - screen.minY <= band || screen.maxY - pointer.y <= band
         var kept = proposed
@@ -208,6 +208,24 @@ public enum EdgeDock {
     /// A click keeps the edge.
     public static func edgeWhileDragging(saved: DockEdge?, moved: Bool) -> DockEdge? {
         moved ? nil : saved
+    }
+
+    /// After a drag, hide only when the window is flush and the pointer is on that same edge.
+    /// A tall panel near the menu bar, or a pointer still in the middle, does not arm a hide.
+    public static func armsHide(frame: SnapRect, pointerX: Double, pointerY: Double,
+                                screen: SnapRect, band: Double = SnapConfig().threshold) -> DockEdge? {
+        guard let edge = edge(of: frame, on: screen, tolerance: band) else { return nil }
+        let point = SnapRect(x: pointerX, y: pointerY, width: 0, height: 0)
+        let distance = edgeDistances(point, on: screen)
+        let pointerDistance: Double
+        switch edge {
+        case .left: pointerDistance = distance.left
+        case .right: pointerDistance = distance.right
+        case .bottom: pointerDistance = distance.bottom
+        case .top: pointerDistance = distance.top
+        }
+        guard pointerDistance <= band else { return nil }
+        return edge
     }
 
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
@@ -339,6 +357,12 @@ public enum EdgeDock {
 
     /// A cursor warp onto the screen edge does not send mouseEntered. The edge pixel still counts,
     /// even when the strip sits a few points in from the bezel.
+    /// The usable edge (visibleFrame) counts too. A Dock can sit more than 28pt in from the display edge,
+    /// and a jump to that usable edge must still open a tucked strip.
+    public static func onVisibleEdge(x: Double, y: Double, edge: DockEdge, visible: SnapRect, strip: SnapRect, band: Double = 16) -> Bool {
+        onScreenEdge(x: x, y: y, edge: edge, screen: visible, strip: strip, band: band)
+    }
+
     public static func onScreenEdge(x: Double, y: Double, edge: DockEdge, screen: SnapRect, strip: SnapRect, band: Double = 28) -> Bool {
         let along: Bool
         switch edge {

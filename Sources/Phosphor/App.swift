@@ -773,16 +773,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func refreshDock() {
         guard let panel, let host = panel.screen else { return }
+        // Option at release turns the magnet and the hide off.
+        if NSEvent.modifierFlags.contains(.option) {
+            if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
+            return
+        }
         let frame = SnapRect(x: panel.frame.minX, y: panel.frame.minY, width: panel.frame.width, height: panel.frame.height)
         let screen = SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height)
         let visibleRect = SnapRect(x: host.visibleFrame.minX, y: host.visibleFrame.minY,
                                    width: host.visibleFrame.width, height: host.visibleFrame.height)
-        guard let hit = EdgeDock.attach(frame: frame, display: screen, visible: visibleRect, tolerance: Collapse.edgeBand) else {
+        let pointer = panel.releasePointer ?? Self.pointerLocation()
+        // Hide is armed only when the pointer parked on the same edge. The panel stays open
+        // until that pointer leaves. A drag never tucks on mouse-up.
+        let parked = EdgeDock.armsHide(frame: frame, pointerX: pointer.x, pointerY: pointer.y, screen: visibleRect)
+            ?? EdgeDock.armsHide(frame: frame, pointerX: pointer.x, pointerY: pointer.y, screen: screen)
+        guard let attached = parked else {
             if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
             return
         }
-        let attached = hit.edge
-        dockBounds = hit.screen
+        dockBounds = attached == .top ? visibleRect : screen
         if frame.width > EdgeDock.thickness + 20 && frame.height > EdgeDock.thickness + 20 {
             dockHome = frame
         } else if var home = dockHome {
@@ -796,8 +805,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         DockModel.shared.pinned = false
         DockModel.shared.edge = attached
-        DockModel.shared.open = false
-        applyDock(open: false, animate: false)
+        DockModel.shared.open = true
+        panel.dockEdge = attached
+        panel.dockSize = NSSize(width: frame.width, height: frame.height)
+        leftDockAt = nil
     }
 
     private var leftDockAt: Date?
@@ -829,6 +840,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Leaving only when both are off stops a stale reading from tucking the panel.
         let onPanel = EdgeDock.contains(x: mouse.x, y: mouse.y, rect: strip)
             || EdgeDock.contains(x: also.x, y: also.y, rect: strip)
+            || EdgeDock.nearStrip(x: mouse.x, y: mouse.y, strip: strip)
+            || EdgeDock.nearStrip(x: also.x, y: also.y, strip: strip)
         if DockModel.shared.open {
             // The wall is not "still inside". A pointer that slides off the bottom-left
             // corner is on the screen edge and off the panel, and the panel has to tuck.
@@ -853,10 +866,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ?? NSScreen.main
         let display = hostScreen?.frame
         let displayRect = display.map { SnapRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
+        let visible = hostScreen?.visibleFrame
+        let visibleRect = visible.map { SnapRect(x: $0.minX, y: $0.minY, width: $0.width, height: $0.height) }
         func hovering(_ point: NSPoint) -> Bool {
             EdgeDock.nearStrip(x: point.x, y: point.y, strip: strip)
                 || EdgeDock.inCorner(x: point.x, y: point.y, edge: edge, screen: screen, strip: strip)
                 || (displayRect.map { EdgeDock.onScreenEdge(x: point.x, y: point.y, edge: edge, screen: $0, strip: strip) } ?? false)
+                || (visibleRect.map { EdgeDock.onVisibleEdge(x: point.x, y: point.y, edge: edge, visible: $0, strip: strip) } ?? false)
                 || EdgeDock.onWall(x: point.x, y: point.y, edge: edge, screen: screen, span: home)
         }
         // A warp updates one of these and not the other. Either position is the pointer.
@@ -1063,6 +1079,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 print("FAIL drag \(screen.localizedName) menu bar")
             } else {
                 print("PASS drag \(screen.localizedName) menu bar")
+            }
+            // A release near an edge snaps on mouse-up and stays open. It does not tuck while the pointer is there.
+            let gap = SnapConfig().gap
+            let parked: [(String, NSPoint, NSPoint, NSPoint)] = [
+                ("left", NSPoint(x: vis.minX + 8, y: vis.midY - 40), NSPoint(x: vis.minX + 4, y: vis.midY), NSPoint(x: vis.minX + gap, y: vis.midY - 40)),
+                ("right", NSPoint(x: vis.maxX - size.width - 8, y: vis.midY - 40), NSPoint(x: vis.maxX - 4, y: vis.midY), NSPoint(x: vis.maxX - size.width - gap, y: vis.midY - 40)),
+                ("bottom", NSPoint(x: vis.midX - 40, y: vis.minY + 8), NSPoint(x: vis.midX, y: vis.minY + 4), NSPoint(x: vis.midX - 40, y: vis.minY + gap)),
+                ("top", NSPoint(x: vis.midX - 40, y: vis.maxY - size.height - 8), NSPoint(x: vis.midX, y: vis.maxY - 4), NSPoint(x: vis.midX - 40, y: vis.maxY - size.height - gap)),
+            ]
+            for (edgeName, origin, pointer, want) in parked {
+                DockModel.shared.edge = nil
+                DockModel.shared.open = false
+                panel.dockEdge = nil
+                panel.place(NSRect(x: vis.midX, y: vis.midY, width: size.width, height: size.height), reason: "audit-drag-start")
+                // Mid-drag points follow the pointer. They are not pulled to the edge.
+                let mid = NSPoint(x: (vis.midX + origin.x) / 2, y: (vis.midY + origin.y) / 2)
+                let moving = PanelDrag.moving(SnapRect(x: mid.x, y: mid.y, width: size.width, height: size.height),
+                                              screen: SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height))
+                if abs(moving.x - mid.x) > 1 || abs(moving.y - mid.y) > 1 {
+                    failures.append("drag \(screen.localizedName) \(edgeName) snapped mid-drag")
+                    print("FAIL drag \(screen.localizedName) \(edgeName) mid")
+                    continue
+                }
+                panel.finishDrag(at: origin, size: size, pointer: pointer)
+                let got = panel.frame
+                let tucked = DockModel.shared.tucked || got.width <= EdgeDock.thickness + 2 || got.height <= EdgeDock.thickness + 2
+                if tucked || abs(got.minX - want.x) > 2 || abs(got.minY - want.y) > 2 {
+                    failures.append("drag \(screen.localizedName) \(edgeName) parked (\(Int(got.minX)),\(Int(got.minY))) \(Int(got.width))x\(Int(got.height)) tucked=\(tucked)")
+                    print("FAIL drag \(screen.localizedName) \(edgeName) park")
+                } else {
+                    print("PASS drag \(screen.localizedName) \(edgeName) park")
+                }
+            }
+            // Far from every edge, with the pointer in the middle: no snap and no hide.
+            let far = NSPoint(x: vis.minX + 80, y: vis.minY + 80)
+            DockModel.shared.edge = nil
+            panel.dockEdge = nil
+            panel.finishDrag(at: far, size: size, pointer: NSPoint(x: far.x + size.width / 2, y: far.y + size.height / 2))
+            if abs(panel.frame.minX - far.x) > 2 || abs(panel.frame.minY - far.y) > 2 || DockModel.shared.tucked {
+                failures.append("drag \(screen.localizedName) far snapped or hid")
+                print("FAIL drag \(screen.localizedName) far")
+            } else {
+                print("PASS drag \(screen.localizedName) far")
             }
         }
         return failures

@@ -1,3 +1,9 @@
+Phosphor 0.4.32
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The edge snap distance is 10 points. The panel follows the pointer while it is moving, then eases to the edge on release when the pointer is within those 10 points. It does not hide on mouse-up. It hides only after it is parked flush and the pointer leaves. Pulling a hidden strip out continues as a free drag in that same gesture. Holding Option disables snapping and hiding.
+
 Phosphor 0.4.31
 
 Test build. Not the public latest. The public latest stays 0.4.15.

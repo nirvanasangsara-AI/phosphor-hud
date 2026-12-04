@@ -1,6 +1,7 @@
 import AppKit
 import SwiftUI
 import CoreGraphics
+import QuartzCore
 import PhosphorCore
 
 /// Edges and corners of the borderless HUD that start a resize drag.
@@ -78,6 +79,8 @@ final class HUDPanel: NSPanel {
     static var yieldsKeyToDialog = false
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
+    /// Where the pointer was released. The audit sets this; a real drag uses the cursor.
+    var releasePointer: NSPoint?
 
     init() {
         super.init(contentRect: NSRect(x: 0, y: 0, width: 300, height: 200),
@@ -345,14 +348,34 @@ final class HUDPanel: NSPanel {
         if dragged {
             let proposed = SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
             let bypass = NSEvent.modifierFlags.contains(.option)
-            if !bypass {
-                let mouse = NSEvent.mouseLocation
-                let next = PanelDrag.released(proposed, screen: visibleSnap(for: proposed),
-                                              companions: CompanionWindows.frames(excluding: self),
-                                              pointer: (x: Double(mouse.x), y: Double(mouse.y)))
-                setFrameOrigin(NSPoint(x: next.x, y: next.y))
+            if bypass {
+                // Option disables the magnet. The panel stays where the pointer left it.
+                dockEdge = nil
+                dockSize = nil
+                onDragEnd?()
+                return
             }
-            onDragEnd?()
+            let mouse = NSEvent.mouseLocation
+            let next = PanelDrag.released(proposed, screen: visibleSnap(for: proposed),
+                                          companions: CompanionWindows.frames(excluding: self),
+                                          pointer: (x: Double(mouse.x), y: Double(mouse.y)))
+            let target = NSPoint(x: next.x, y: next.y)
+            let dx = target.x - frame.minX
+            let dy = target.y - frame.minY
+            let delta = (dx * dx + dy * dy).squareRoot()
+            // A snap of at most the 10pt distance eases in. Mid-drag never moved the panel.
+            if delta > 0.5 && delta <= SnapConfig().threshold + 2 {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = 0.16
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    self.animator().setFrameOrigin(target)
+                } completionHandler: { [weak self] in
+                    self?.onDragEnd?()
+                }
+            } else {
+                if delta > 0.5 { setFrameOrigin(target) }
+                onDragEnd?()
+            }
         }
     }
 
@@ -365,9 +388,11 @@ final class HUDPanel: NSPanel {
         let released = PanelDrag.released(moving, screen: visibleSnap(for: moving),
                                           companions: CompanionWindows.frames(excluding: self),
                                           pointer: (x: Double(point.x), y: Double(point.y)))
+        releasePointer = point
         setFrame(NSRect(x: released.x, y: released.y, width: released.width, height: released.height),
                  display: true, animate: false)
         onDragEnd?()
+        releasePointer = nil
     }
 
     private func visibleSnap(for proposed: SnapRect) -> SnapRect {

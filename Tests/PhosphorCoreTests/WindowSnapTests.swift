@@ -45,6 +45,29 @@ import Testing
         #expect(abs(out.y - y) < 2)
     }
 
+    @Test func snapEngagesWithinTenPointsAndNotBeyond() {
+        let screen = SnapRect(x: 0, y: 0, width: 1000, height: 800)
+        let beyond = SnapRect(x: 12, y: 200, width: 200, height: 100)
+        let held = PanelDrag.released(beyond, screen: screen, pointer: (x: 20, y: 250))
+        #expect(abs(held.x - 12) < 0.01)
+        let close = SnapRect(x: 9, y: 200, width: 200, height: 100)
+        let snapped = PanelDrag.released(close, screen: screen, pointer: (x: 9, y: 250))
+        #expect(abs(snapped.minX - (screen.minX + SnapConfig().gap)) < 0.01)
+        let midDrag = PanelDrag.moving(close, screen: screen)
+        #expect(abs(midDrag.x - 9) < 0.01)
+    }
+
+    @Test func aFlushPanelDoesNotHideUnlessThePointerIsOnThatEdge() {
+        let screen = SnapRect(x: 0, y: 0, width: 1440, height: 900)
+        let flush = SnapRect(x: 0, y: 200, width: 320, height: 400)
+        #expect(EdgeDock.armsHide(frame: flush, pointerX: 700, pointerY: 400, screen: screen) == nil)
+        #expect(EdgeDock.armsHide(frame: flush, pointerX: 6, pointerY: 400, screen: screen) == .left)
+        let right = SnapRect(x: screen.maxX - 320, y: 200, width: 320, height: 200)
+        #expect(EdgeDock.armsHide(frame: right, pointerX: screen.maxX - 4, pointerY: 300, screen: screen) == .right)
+        let away = SnapRect(x: 80, y: 80, width: 320, height: 200)
+        #expect(EdgeDock.armsHide(frame: away, pointerX: 200, pointerY: 180, screen: screen) == nil)
+    }
+
     @Test func aReleaseTwelvePointsUnderTheMenuBarStaysThere() {
         let screen = SnapRect(x: 0, y: 25, width: 1440, height: 800)
         let height = 360.0
