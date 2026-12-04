@@ -257,7 +257,7 @@ enum DialogAudit {
 
     /// The activation policy change is applied on a later turn. Keep asking until Phosphor is front.
     private static func becomeActive() {
-        let deadline = Date().addingTimeInterval(1.5)
+        let deadline = Date().addingTimeInterval(2.5)
         while Date() < deadline {
             Connect.activateFront()
             if NSApp.isActive,
@@ -267,6 +267,7 @@ enum DialogAudit {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         Connect.activateFront()
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.2))
     }
 
     /// Let a synthetic key finish before the next dialog opens, so it cannot hit that dialog.
