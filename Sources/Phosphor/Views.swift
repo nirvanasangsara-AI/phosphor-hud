@@ -117,7 +117,7 @@ struct RootView: View {
     private func panel(_ theme: Theme, now: Date) -> some View {
         let items = store.visible
         ZStack(alignment: .topLeading) {
-            headerClickBand
+            headerClickBand(width: panelWidth(theme, count: items.count))
             VStack(alignment: .leading, spacing: prefs.compact ? 6 : 10) {
             if prefs.showResetTicker {
                 ResetTickerBar(feed: store.resetNews, theme: theme)
@@ -197,14 +197,15 @@ struct RootView: View {
 
     /// Block glyphs, same as the title. A SwiftUI color never reaches the window alpha, so the
     /// empty center of the header was click-through. These pixels are not.
-    private var headerClickBand: some View {
-        let line = String(repeating: "█", count: 32)
-        return Text("\(line)\n\(line)")
-            .font(.system(size: 28, weight: .black))
+    private func headerClickBand(width: CGFloat) -> some View {
+        let line = String(repeating: "█", count: 48)
+        return Text(line)
+            .font(.system(size: 64, weight: .black))
             .foregroundStyle(Color.black)
-            .lineSpacing(-8)
-            .tracking(-6)
-            .frame(maxWidth: .infinity, minHeight: WallDrag.headerDepth, maxHeight: WallDrag.headerDepth, alignment: .topLeading)
+            .lineLimit(1)
+            .fixedSize()
+            .offset(y: -18)
+            .frame(width: max(width, 1), height: WallDrag.headerDepth, alignment: .topLeading)
             .clipped()
             .allowsHitTesting(false)
             .accessibilityHidden(true)
