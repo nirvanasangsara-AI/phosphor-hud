@@ -198,17 +198,27 @@ struct RootView: View {
     /// Block glyphs, same as the title. A SwiftUI color never reaches the window alpha, so the
     /// empty center of the header was click-through. These pixels are not.
     private func headerClickBand(width: CGFloat) -> some View {
-        let line = String(repeating: "█", count: 48)
-        return Text(line)
-            .font(.system(size: 64, weight: .black))
+        let line = String(repeating: "█", count: 64)
+        return ZStack(alignment: .topLeading) {
+            headerClickLine(line, shift: -16)
+            headerClickLine(line, shift: -8)
+            headerClickLine(line, shift: 0)
+            headerClickLine(line, shift: 8)
+        }
+        .frame(width: max(width, 1), height: WallDrag.headerDepth, alignment: .topLeading)
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+
+    private func headerClickLine(_ line: String, shift: CGFloat) -> some View {
+        Text(line)
+            .font(.system(size: 28, weight: .black))
             .foregroundStyle(Color.black)
+            .tracking(-8)
             .lineLimit(1)
-            .fixedSize()
-            .offset(y: -18)
-            .frame(width: max(width, 1), height: WallDrag.headerDepth, alignment: .topLeading)
-            .clipped()
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
+            .fixedSize(horizontal: true, vertical: true)
+            .offset(y: shift)
     }
 }
 
