@@ -1083,20 +1083,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.collapse.expanded { return "panel was already folded" }
         let before = panel.frame
         guard before.height > 120 else { return "panel was not tall enough (\(Int(before.height)))" }
-        let point = NSPoint(x: before.midX, y: before.maxY - 22)
+        let stable = headerFrameSettled(panel)
+        let point = panel.convertPoint(toScreen: NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 22))
+        let diagnosis = headerClickDiagnosis(panel, at: point, stable: stable)
+        NSLog("Phosphor header double-click %@", diagnosis)
+        print("header double-click \(diagnosis)")
+        fflush(stdout)
+        let wasThrough = panel.ignoresMouseEvents
+        panel.ignoresMouseEvents = false
         NSApp.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()
         warpMouse(point)
-        let clicks = headerDoubleClickEvents(at: point)
-        for event in clicks {
+        // A same-process HID post is dropped before sendEvent. The session tap is still the
+        // window server: it hit-tests and delivers. Nothing here calls sendEvent directly.
+        for event in headerDoubleClickEvents(at: point) {
             event.post(tap: .cgSessionEventTap)
         }
-        pump(NSEvent.doubleClickInterval + 0.4)
-        if prefs.collapse.expanded {
-            // The session tap did not reach the panel. Hand those same events to the header.
-            deliverHeaderDoubleClick(clicks, on: panel, at: point)
-            pump(0.3)
-        }
+        pump(NSEvent.doubleClickInterval + 0.5)
+        panel.ignoresMouseEvents = wasThrough
         if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
             return "double-click tucked the panel to \(Int(panel.frame.width))x\(Int(panel.frame.height))"
         }
@@ -1106,13 +1110,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// True once the frame stops changing. A click during the resize animation misses the header.
+    private func headerFrameSettled(_ panel: HUDPanel) -> Bool {
+        var mark = panel.frame
+        var stable = true
+        let until = Date().addingTimeInterval(0.35)
+        while Date() < until {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            if panel.frame != mark {
+                stable = false
+                mark = panel.frame
+            }
+        }
+        return stable && panel.frame == mark
+    }
+
+    /// Which of the delivery suspects applies, before the click is posted.
+    private func headerClickDiagnosis(_ panel: HUDPanel, at point: NSPoint, stable: Bool) -> String {
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: primary - point.y)
+        let owner = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        let unflipped = NSWindow.windowNumber(at: NSPoint(x: point.x, y: primary - point.y), belowWindowWithWindowNumber: 0)
+        let shield = (panel.contentView as? HUDChrome)?.headerShield
+        let hostAccepts = (panel.contentView as? HUDChrome)?.host.acceptsFirstMouse(for: nil) ?? false
+        let suspect: String
+        if panel.ignoresMouseEvents {
+            suspect = "ignoresMouseEvents"
+        } else if !stable {
+            suspect = "animation"
+        } else if owner != panel.windowNumber && unflipped == panel.windowNumber {
+            suspect = "flipped-coordinates"
+        } else if owner != panel.windowNumber {
+            suspect = "click-misses-panel"
+        } else {
+            suspect = "none"
+        }
+        return String(format: "suspect=%@ appKit=(%.0f,%.0f) cg=(%.0f,%.0f) primary=%.0f owner=%d hud=%d ignores=%d level=%d key=%d active=%d stable=%d shieldFirst=%d hostFirst=%d chromeFirst=%d",
+                      suspect, point.x, point.y, cg.x, cg.y, primary, owner, panel.windowNumber,
+                      panel.ignoresMouseEvents ? 1 : 0, panel.level.rawValue, panel.isKeyWindow ? 1 : 0,
+                      NSApp.isActive ? 1 : 0, stable ? 1 : 0,
+                      shield?.acceptsFirstMouse(for: nil) == true ? 1 : 0,
+                      hostAccepts ? 1 : 0,
+                      panel.contentView?.acceptsFirstMouse(for: nil) == true ? 1 : 0)
+    }
+
     /// Two presses at the same point. The second is click state 2, the way a double-click arrives.
+    /// Quartz mouse locations are top-left, so AppKit's bottom-left point is flipped on the way out.
     private func headerDoubleClickEvents(at point: NSPoint) -> [CGEvent] {
         let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
             ?? point.y
         let cg = CGPoint(x: point.x, y: primary - point.y)
-        let source = CGEventSource(stateID: .hidSystemState)
+        let source = CGEventSource(stateID: .combinedSessionState)
         func make(_ type: CGEventType, _ clicks: Int64) -> CGEvent? {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: cg, mouseButton: .left) else { return nil }
@@ -1120,25 +1171,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return event
         }
         return [make(.leftMouseDown, 1), make(.leftMouseUp, 1), make(.leftMouseDown, 2), make(.leftMouseUp, 2)].compactMap { $0 }
-    }
-
-    /// Queue the mouse-up and the second press, then deliver the first press. clickCount comes from the CGEvent.
-    private func deliverHeaderDoubleClick(_ clicks: [CGEvent], on panel: HUDPanel, at point: NSPoint) {
-        let local = NSPoint(x: point.x - panel.frame.minX, y: point.y - panel.frame.minY)
-        func mouse(_ type: NSEvent.EventType, _ cg: CGEvent) -> NSEvent? {
-            let count = Int(cg.getIntegerValueField(.mouseEventClickState))
-            return NSEvent.mouseEvent(with: type, location: local, modifierFlags: [],
-                                       timestamp: ProcessInfo.processInfo.systemUptime,
-                                       windowNumber: panel.windowNumber, context: nil,
-                                       eventNumber: count, clickCount: max(count, 1), pressure: 1)
-        }
-        let types: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp]
-        let events = zip(types, clicks).compactMap { mouse($0.0, $0.1) }
-        guard let first = events.first else { return }
-        for event in events.dropFirst() {
-            NSApp.postEvent(event, atStart: false)
-        }
-        panel.sendEvent(first)
     }
 
     /// Menu Hide then Show, through the same actions as the menu items.

@@ -178,6 +178,7 @@ final class HeaderShield: NSView {
 
 /// Plain container. The shield is a sibling of the SwiftUI host so its layer is in the window buffer.
 final class HUDChrome: NSView, HeaderShieldHost {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     let host: NSView
     let headerShield = HeaderShield(frame: .zero)
     private var layingOut = false
@@ -223,6 +224,8 @@ final class HUDChrome: NSView, HeaderShieldHost {
 
 /// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
 final class QuietHost<Content: View>: NSHostingView<Content> {
+    /// An inactive non-activating panel otherwise consumes the first click.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func keyDown(with event: NSEvent) {}
     override func noResponder(for eventSelector: Selector) {}
 }
@@ -420,6 +423,11 @@ final class HUDPanel: NSPanel {
     }
 
     override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown {
+            let p = event.locationInWindow
+            NSLog("Phosphor panel mouseDown loc=(%.0f, dy %.0f) clickCount=%d ignores=%d key=%d",
+                  p.x, frame.height - p.y, event.clickCount, ignoresMouseEvents ? 1 : 0, isKeyWindow ? 1 : 0)
+        }
         if event.type == .rightMouseDown {
             lastRightClick = event.locationInWindow
             let onRow = MainActor.assumeIsolated { providerKey(at: event.locationInWindow) != nil }
