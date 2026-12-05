@@ -210,6 +210,13 @@ public enum EdgeDock {
         moved ? nil : saved
     }
 
+    /// Where a drag may sit. Flush with the display on the left, right, and bottom.
+    /// The top stops at the menu bar (`visible.maxY`), so a Dock inset on the left cannot push a flush drop inward.
+    public static func dragScreen(display: SnapRect, visible: SnapRect) -> SnapRect {
+        let height = max(1, visible.maxY - display.minY)
+        return SnapRect(x: display.minX, y: display.minY, width: display.width, height: height)
+    }
+
     /// After a drag, hide only when the window is flush and the pointer is on that same edge.
     /// A tall panel near the menu bar, or a pointer still in the middle, does not arm a hide.
     public static func armsHide(frame: SnapRect, pointerX: Double, pointerY: Double,

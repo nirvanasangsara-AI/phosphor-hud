@@ -1,3 +1,9 @@
+Phosphor 0.4.35
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The header row always drags the window, including when the panel is flush with a wall or just under the menu bar. A drop on the left edge of the display stays flush. A Dock inset on that side no longer pushes it inward.
+
 Phosphor 0.4.34
 
 Test build. Not the public latest. The public latest stays 0.4.15.

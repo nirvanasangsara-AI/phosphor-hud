@@ -1231,6 +1231,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
             }
             if stripOK { print("PASS strip drag handle") }
+            // Header center, 22pt under the top, must drag even flush right and just under the menu bar.
+            let headerSize = NSSize(width: 438, height: min(1000, vis.height - 40))
+            let headerLocal = NSPoint(x: 219, y: headerSize.height - 22)
+            for edge in [nil, DockEdge.right, DockEdge.top, DockEdge.left] as [DockEdge?] {
+                let intent = WallDrag.intent(local: headerLocal, size: headerSize, docked: edge, inGrip: true)
+                if intent != .dragWindow {
+                    failures.append("header drag \(edge?.rawValue ?? "free") is \(intent)")
+                    print("FAIL header drag")
+                }
+            }
+            let top = vis.maxY - headerSize.height - 12
+            let flushRight = vis.maxX - headerSize.width
+            let bounds = EdgeDock.dragScreen(
+                display: SnapRect(x: screen.frame.minX, y: screen.frame.minY, width: screen.frame.width, height: screen.frame.height),
+                visible: screenRect)
+            let parked = SnapRect(x: flushRight, y: top, width: headerSize.width, height: headerSize.height)
+            let shifted = parked.offset(dx: -40, dy: 0)
+            let moved = PanelFrame.inside(PanelDrag.moving(shifted, screen: bounds), screen: bounds, edge: nil)
+            if abs(moved.x - shifted.x) > 1 || abs(moved.y - shifted.y) > 1 {
+                failures.append("header drag near the menu bar stuck at \(Int(moved.x)),\(Int(moved.y))")
+                print("FAIL header drag move")
+            } else {
+                print("PASS header drag")
+            }
+            let flushLeft = SnapRect(x: screen.frame.minX, y: 150, width: headerSize.width, height: min(headerSize.height, bounds.height - 160))
+            let leftKept = PanelFrame.inside(flushLeft, screen: bounds, edge: nil)
+            if abs(leftKept.x - screen.frame.minX) > 1 {
+                failures.append("left flush landed at \(Int(leftKept.x))")
+                print("FAIL left flush")
+            } else {
+                print("PASS left flush")
+            }
         }
         return failures
     }

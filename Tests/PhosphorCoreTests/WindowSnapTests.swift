@@ -57,6 +57,18 @@ import Testing
         #expect(abs(midDrag.x - 9) < 0.01)
     }
 
+    @Test func aDockInsetDoesNotPushAFlushLeftDropInward() {
+        let display = SnapRect(x: 0, y: 0, width: 2056, height: 1117)
+        let visible = SnapRect(x: 159, y: 50, width: 1800, height: 1000)
+        let bounds = EdgeDock.dragScreen(display: display, visible: visible)
+        let dropped = SnapRect(x: 0, y: 150, width: 438, height: 1000)
+        let kept = PanelFrame.inside(dropped, screen: bounds, edge: nil)
+        #expect(abs(kept.x) < 0.01)
+        #expect(abs(kept.y - 150) < 0.01)
+        let clamped = PanelFrame.inside(dropped, screen: visible, edge: nil)
+        #expect(abs(clamped.x - 159) < 0.01)
+    }
+
     @Test func aFlushPanelDoesNotHideUnlessThePointerIsOnThatEdge() {
         let screen = SnapRect(x: 0, y: 0, width: 1440, height: 900)
         let flush = SnapRect(x: 0, y: 200, width: 320, height: 400)

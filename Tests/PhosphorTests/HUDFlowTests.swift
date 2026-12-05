@@ -174,6 +174,12 @@ import PhosphorCore
         #expect(free == .resize(.w))
         #expect(WallDrag.intent(local: NSPoint(x: 200, y: 2), size: size, docked: .bottom, inGrip: false) == .dragWindow)
         #expect(WallDrag.intent(local: NSPoint(x: 200, y: size.height - 2), size: size, docked: .top, inGrip: false) == .dragWindow)
+        let header = NSPoint(x: 219, y: size.height - 22)
+        for edge in [nil, DockEdge.left, DockEdge.right, DockEdge.top, DockEdge.bottom] as [DockEdge?] {
+            #expect(WallDrag.intent(local: header, size: size, docked: edge, inGrip: true) == .dragWindow)
+        }
+        let corner = NSPoint(x: size.width - 4, y: size.height - 4)
+        #expect(WallDrag.intent(local: corner, size: size, docked: .right, inGrip: false) == .dragWindow)
     }
 
     @Test func savingASunoPlanShowsThePlanAndDateOnTheRow() throws {

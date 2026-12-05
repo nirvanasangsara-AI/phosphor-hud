@@ -59,6 +59,13 @@ enum WallDrag {
     /// Left grips sit at about x 13–30, past the 14-point strip, so the left handle is deeper.
     static let leftDepth: CGFloat = 30
     static let edgeDepth: CGFloat = 14
+    /// The header row. A press here always moves the window, including on a corner or under the menu bar.
+    static let headerDepth: CGFloat = 44
+
+    static func inHeader(_ local: NSPoint, size: NSSize) -> Bool {
+        local.y >= size.height - headerDepth && local.y <= size.height + 2
+            && local.x >= -2 && local.x <= size.width + 2
+    }
 
     static func claims(_ local: NSPoint, size: NSSize, edge: DockEdge) -> Bool {
         switch edge {
@@ -74,6 +81,7 @@ enum WallDrag {
     }
 
     static func intent(local: NSPoint, size: NSSize, docked: DockEdge?, inGrip: Bool) -> WallPress {
+        if inHeader(local, size: size) { return .dragWindow }
         if let docked, claims(local, size: size, edge: docked) { return .dragWindow }
         if inGrip { return .grip }
         if let edge = ResizeEdge.at(local, size: size) { return .resize(edge) }
@@ -212,7 +220,20 @@ final class HUDPanel: NSPanel {
         let host = screenForSliver(frameRect) ?? screen ?? NSScreen.main
         let thin = frameRect.width <= EdgeDock.thickness + 2 || frameRect.height <= EdgeDock.thickness + 2
         // A thin top strip uses the visible frame, so it is not tucked under the menu bar.
-        let bounds = (thin && dockEdge != .top) ? host?.frame : host?.visibleFrame
+        // A normal drag may sit flush with the display edge. The menu bar is still a ceiling.
+        let bounds: NSRect?
+        if thin && dockEdge == .top {
+            bounds = host?.visibleFrame
+        } else if thin {
+            bounds = host?.frame
+        } else if let host {
+            let drag = EdgeDock.dragScreen(
+                display: SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height),
+                visible: SnapRect(x: host.visibleFrame.minX, y: host.visibleFrame.minY, width: host.visibleFrame.width, height: host.visibleFrame.height))
+            bounds = NSRect(x: drag.x, y: drag.y, width: drag.width, height: drag.height)
+        } else {
+            bounds = nil
+        }
         guard let vis = bounds else {
             _ = DockLog.write("Phosphor dock \(frameReason ?? "setFrame"): no screen for \(Self.rectText(frameRect))",
                               directory: Paths.support)
@@ -408,8 +429,12 @@ final class HUDPanel: NSPanel {
 
     private func visibleSnap(for proposed: SnapRect) -> SnapRect {
         let rect = NSRect(x: proposed.x, y: proposed.y, width: proposed.width, height: proposed.height)
-        let vis = screenFor(frame: rect)?.visibleFrame ?? rect
-        return SnapRect(x: vis.minX, y: vis.minY, width: vis.width, height: vis.height)
+        guard let host = screenFor(frame: rect) ?? NSScreen.main else {
+            return SnapRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height)
+        }
+        return EdgeDock.dragScreen(
+            display: SnapRect(x: host.frame.minX, y: host.frame.minY, width: host.frame.width, height: host.frame.height),
+            visible: SnapRect(x: host.visibleFrame.minX, y: host.visibleFrame.minY, width: host.visibleFrame.width, height: host.visibleFrame.height))
     }
 
     // MARK: Edge / corner resize
