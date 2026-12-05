@@ -1,3 +1,9 @@
+Phosphor 0.4.37
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+A double-click on the header folds the panel. The drag no longer starts on the first press, so the second press is not dropped. A press that moves still drags the window.
+
 Phosphor 0.4.36
 
 Test build. Not the public latest. The public latest stays 0.4.15.

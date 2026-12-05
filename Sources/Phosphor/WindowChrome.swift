@@ -136,17 +136,43 @@ final class HeaderShield: NSView {
     override func mouseDown(with event: NSEvent) {
         let p = event.locationInWindow
         let height = window?.frame.height ?? bounds.height
-        NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) window=%d level=%d hit=HeaderShield hitWindow=%d",
-              p.x, height - p.y, window?.windowNumber ?? -1, window?.level.rawValue ?? 0, window?.windowNumber ?? -1)
+        NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) clickCount=%d window=%d hit=HeaderShield",
+              p.x, height - p.y, event.clickCount, window?.windowNumber ?? -1)
         if event.clickCount >= 2 {
-            MainActor.assumeIsolated { CollapseInput.send(.doubleClick) }
+            fold(clickCount: event.clickCount)
             return
         }
-        if let panel = window as? HUDPanel {
-            panel.beginWindowDrag(with: event)
-        } else {
+        guard let panel = window as? HUDPanel else {
             window?.performDrag(with: event)
+            return
         }
+        // The drag loop waits until mouse-up and drops every other event, including the
+        // second press of a double-click. Watch for that press before starting a drag.
+        let limit = Date().addingTimeInterval(NSEvent.doubleClickInterval)
+        while Date() < limit {
+            guard let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp],
+                                             until: limit, inMode: .eventTracking, dequeue: true) else {
+                return
+            }
+            if next.type == .leftMouseDown || next.clickCount >= 2 {
+                fold(clickCount: next.clickCount)
+                return
+            }
+            if next.type == .leftMouseDragged {
+                let dx = next.locationInWindow.x - p.x
+                let dy = next.locationInWindow.y - p.y
+                if (dx * dx + dy * dy) >= 36 {
+                    NSApp.postEvent(next, atStart: true)
+                    panel.beginWindowDrag(with: event)
+                    return
+                }
+            }
+        }
+    }
+
+    private func fold(clickCount: Int) {
+        NSLog("Phosphor header doubleClick clickCount=%d", clickCount)
+        MainActor.assumeIsolated { CollapseInput.send(.doubleClick) }
     }
 }
 

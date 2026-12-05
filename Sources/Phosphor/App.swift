@@ -1058,6 +1058,62 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// A real double-click on the header, not a direct fold call. The drag loop used to drop the second press.
+    func auditHeaderDoubleClick() -> String? {
+        guard let panel else { return "no panel" }
+        guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
+        let vis = screen.visibleFrame
+        let size = NSSize(width: min(438, vis.width * 0.5), height: min(640, vis.height * 0.6))
+        let origin = NSPoint(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2)
+        DockModel.shared.edge = nil
+        DockModel.shared.explicitHide = false
+        DockModel.shared.pinned = false
+        panel.dockEdge = nil
+        var state = prefs.collapse
+        state.mode = .doubleClick
+        state.expanded = true
+        state.armed = false
+        state.hoverPeek = false
+        state.held = false
+        prefs.collapse = state
+        panel.place(NSRect(origin: origin, size: size), reason: "audit-header-double")
+        panel.orderFrontRegardless()
+        (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
+        pump(0.3)
+        if !prefs.collapse.expanded { return "panel was already folded" }
+        let before = panel.frame
+        guard before.height > 120 else { return "panel was not tall enough (\(Int(before.height)))" }
+        let point = NSPoint(x: before.midX, y: before.maxY - 22)
+        postHeaderDoubleClick(at: point)
+        pump(NSEvent.doubleClickInterval + 0.4)
+        if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
+            return "double-click tucked the panel to \(Int(panel.frame.width))x\(Int(panel.frame.height))"
+        }
+        if prefs.collapse.expanded || panel.frame.height > before.height - 24 {
+            return "header double-click left the panel \(Int(panel.frame.width))x\(Int(panel.frame.height)) expanded=\(prefs.collapse.expanded)"
+        }
+        return nil
+    }
+
+    /// Two presses at the same point. The second is click state 2, the way a double-click arrives.
+    private func postHeaderDoubleClick(at point: NSPoint) {
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: primary - point.y)
+        let source = CGEventSource(stateID: .hidSystemState)
+        func post(_ type: CGEventType, _ clicks: Int64) {
+            guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                      mouseCursorPosition: cg, mouseButton: .left) else { return }
+            event.setIntegerValueField(.mouseEventClickState, value: clicks)
+            event.post(tap: .cghidEventTap)
+        }
+        post(.leftMouseDown, 1)
+        post(.leftMouseUp, 1)
+        post(.leftMouseDown, 2)
+        post(.leftMouseUp, 2)
+    }
+
     /// Menu Hide then Show, through the same actions as the menu items.
     func auditHideShow() -> String? {
         guard let panel else { return "no panel" }

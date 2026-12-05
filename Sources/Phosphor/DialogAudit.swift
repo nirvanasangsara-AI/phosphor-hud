@@ -99,6 +99,7 @@ enum DialogAudit {
         print("AUDIT drag")
         fflush(stdout)
         record("in-place collapse", app.auditInPlaceCollapse())
+        record("header double-click", app.auditHeaderDoubleClick())
         record("hide show", app.auditHideShow())
         for item in app.dragAudit() {
             failures.append(item)
