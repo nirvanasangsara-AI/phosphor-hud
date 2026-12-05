@@ -1,3 +1,9 @@
+Phosphor 0.4.33
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+A drop does not hide the HUD, and leaving the panel does not tuck it unless you chose Hide. The tucked strip, the 9-point resize band, and the left row grip are a drag handle for the full height of that wall. A diagonal drag lands on the corner where you let go.
+
 Phosphor 0.4.32
 
 Test build. Not the public latest. The public latest stays 0.4.15.

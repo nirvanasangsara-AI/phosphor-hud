@@ -5,7 +5,7 @@ import QuartzCore
 import PhosphorCore
 
 /// Edges and corners of the borderless HUD that start a resize drag.
-enum ResizeEdge: CaseIterable {
+enum ResizeEdge: CaseIterable, Equatable {
     case n, s, e, w, ne, nw, se, sw
 
     var isNorth: Bool { self == .n || self == .ne || self == .nw }
@@ -43,6 +43,41 @@ enum ResizeEdge: CaseIterable {
         case (_, _, _, true): return .e
         default: return nil
         }
+    }
+}
+
+/// What a press does. After a strip opens, the wall it opened from is a drag handle for the
+/// whole height, including the 9-point resize band and the left row grip.
+enum WallPress: Equatable {
+    case dragWindow
+    case resize(ResizeEdge)
+    case grip
+    case pass
+}
+
+enum WallDrag {
+    /// Left grips sit at about x 13–30, past the 14-point strip, so the left handle is deeper.
+    static let leftDepth: CGFloat = 30
+    static let edgeDepth: CGFloat = 14
+
+    static func claims(_ local: NSPoint, size: NSSize, edge: DockEdge) -> Bool {
+        switch edge {
+        case .left:
+            return local.x <= leftDepth && local.y >= -2 && local.y <= size.height + 2
+        case .right:
+            return local.x >= size.width - edgeDepth && local.y >= -2 && local.y <= size.height + 2
+        case .bottom:
+            return local.y <= edgeDepth && local.x >= -2 && local.x <= size.width + 2
+        case .top:
+            return local.y >= size.height - edgeDepth && local.x >= -2 && local.x <= size.width + 2
+        }
+    }
+
+    static func intent(local: NSPoint, size: NSSize, docked: DockEdge?, inGrip: Bool) -> WallPress {
+        if let docked, claims(local, size: size, edge: docked) { return .dragWindow }
+        if inGrip { return .grip }
+        if let edge = ResizeEdge.at(local, size: size) { return .resize(edge) }
+        return .pass
     }
 }
 
@@ -260,13 +295,20 @@ final class HUDPanel: NSPanel {
             }
             let p = event.locationInWindow
             let top = CGPoint(x: p.x, y: frame.height - p.y)
-            if let key = MainActor.assumeIsolated({ ReorderModel.shared.gripKey(at: top) }) {
-                trackGrip(key, from: event)
+            let docked = dockEdge ?? MainActor.assumeIsolated { DockModel.shared.edge }
+            let gripKey = MainActor.assumeIsolated { ReorderModel.shared.gripKey(at: top) }
+            switch WallDrag.intent(local: p, size: frame.size, docked: docked, inGrip: gripKey != nil) {
+            case .dragWindow:
+                dragWithSnap(from: event)
                 return
-            }
-            if let edge = ResizeEdge.at(p, size: frame.size) {
+            case .grip:
+                if let gripKey { trackGrip(gripKey, from: event) }
+                return
+            case .resize(let edge):
                 resize(from: event, edge: edge)
                 return
+            case .pass:
+                break
             }
             let before = frame.origin
             dragWithSnap(from: event)
@@ -324,11 +366,13 @@ final class HUDPanel: NSPanel {
 
     // MARK: Magnetic drag
 
-    private func dragWithSnap(from start: NSEvent) {
+    private func dragWithSnap(from _: NSEvent) {
+        // A drag is not pinned to an edge. Pinning here is what made diagonals miss the corner.
+        dockEdge = nil
+        dockSize = nil
         let grab = NSEvent.mouseLocation
         let origin0 = frame.origin
         let offset = NSPoint(x: grab.x - origin0.x, y: grab.y - origin0.y)
-        let savedEdge = dockEdge
         var dragged = false
         while true {
             guard let ev = NSApp.nextEvent(matching: [.leftMouseDragged, .leftMouseUp],
@@ -337,59 +381,24 @@ final class HUDPanel: NSPanel {
             if ev.type == .leftMouseUp { break }
             let loc = NSEvent.mouseLocation
             if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: loc.x, toY: loc.y) { dragged = true }
-            dockEdge = EdgeDock.edgeWhileDragging(saved: savedEdge, moved: dragged)
             let proposed = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
                                     width: frame.width, height: frame.height)
-            let bypass = ev.modifierFlags.contains(.option)
-            let next = bypass ? proposed : PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
+            let next = PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
             setFrameOrigin(NSPoint(x: next.x, y: next.y))
             invalidateShadow()
         }
         if dragged {
-            let proposed = SnapRect(x: frame.minX, y: frame.minY, width: frame.width, height: frame.height)
-            let bypass = NSEvent.modifierFlags.contains(.option)
-            if bypass {
-                // Option disables the magnet. The panel stays where the pointer left it.
-                dockEdge = nil
-                dockSize = nil
-                onDragEnd?()
-                return
-            }
-            let mouse = NSEvent.mouseLocation
-            let next = PanelDrag.released(proposed, screen: visibleSnap(for: proposed),
-                                          companions: CompanionWindows.frames(excluding: self),
-                                          pointer: (x: Double(mouse.x), y: Double(mouse.y)))
-            let target = NSPoint(x: next.x, y: next.y)
-            let dx = target.x - frame.minX
-            let dy = target.y - frame.minY
-            let delta = (dx * dx + dy * dy).squareRoot()
-            // A snap of at most the 10pt distance eases in. Mid-drag never moved the panel.
-            if delta > 0.5 && delta <= SnapConfig().threshold + 2 {
-                NSAnimationContext.runAnimationGroup { ctx in
-                    ctx.duration = 0.16
-                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                    self.animator().setFrameOrigin(target)
-                } completionHandler: { [weak self] in
-                    self?.onDragEnd?()
-                }
-            } else {
-                if delta > 0.5 { setFrameOrigin(target) }
-                onDragEnd?()
-            }
+            // The release stays where the pointer left it. A drop does not snap and does not hide.
+            onDragEnd?()
         }
     }
 
     /// The audit drops the panel at `origin` the way a pointer release does.
     func finishDrag(at origin: NSPoint, size: NSSize, pointer: NSPoint? = nil) {
         dockEdge = nil
-        let proposed = SnapRect(x: origin.x, y: origin.y, width: size.width, height: size.height)
-        let moving = PanelDrag.moving(proposed, screen: visibleSnap(for: proposed))
-        let point = pointer ?? NSPoint(x: origin.x + size.width / 2, y: origin.y + size.height / 2)
-        let released = PanelDrag.released(moving, screen: visibleSnap(for: moving),
-                                          companions: CompanionWindows.frames(excluding: self),
-                                          pointer: (x: Double(point.x), y: Double(point.y)))
-        releasePointer = point
-        setFrame(NSRect(x: released.x, y: released.y, width: released.width, height: released.height),
+        dockSize = nil
+        releasePointer = pointer
+        setFrame(NSRect(x: origin.x, y: origin.y, width: size.width, height: size.height),
                  display: true, animate: false)
         onDragEnd?()
         releasePointer = nil

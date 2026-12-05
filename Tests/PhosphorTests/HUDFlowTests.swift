@@ -158,6 +158,24 @@ import PhosphorCore
         #expect(Prefs.shared.rowOrder == ["claude", "grok", "codex"])
     }
 
+    @Test func aStripPressIsADragOnBothWalls() {
+        let size = NSSize(width: 438, height: 1000)
+        for x in 0...14 {
+            let left = WallDrag.intent(local: NSPoint(x: CGFloat(x), y: 400), size: size, docked: .left, inGrip: true)
+            let right = WallDrag.intent(local: NSPoint(x: size.width - CGFloat(x), y: 400), size: size, docked: .right, inGrip: false)
+            #expect(left == .dragWindow)
+            #expect(right == .dragWindow)
+        }
+        for x in [15, 20, 30] as [CGFloat] {
+            let left = WallDrag.intent(local: NSPoint(x: x, y: 10), size: size, docked: .left, inGrip: true)
+            #expect(left == .dragWindow)
+        }
+        let free = WallDrag.intent(local: NSPoint(x: 2, y: 400), size: size, docked: nil, inGrip: false)
+        #expect(free == .resize(.w))
+        #expect(WallDrag.intent(local: NSPoint(x: 200, y: 2), size: size, docked: .bottom, inGrip: false) == .dragWindow)
+        #expect(WallDrag.intent(local: NSPoint(x: 200, y: size.height - 2), size: size, docked: .top, inGrip: false) == .dragWindow)
+    }
+
     @Test func savingASunoPlanShowsThePlanAndDateOnTheRow() throws {
         let spec = try #require(ProviderCatalog.spec("suno"))
         let stale = ExtraSources.subscriptionSnapshot(spec, plan: "", renewal: "")
