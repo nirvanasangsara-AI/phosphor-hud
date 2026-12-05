@@ -1077,13 +1077,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         panel.place(NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2, width: size.width, height: size.height),
                     reason: "audit-stale")
-        let stayed = panel.frame
+        // A double-click that collapses is undone, so the window is open again before the drop.
         CollapseInput.send(.doubleClick)
-        if panel.frame != stayed { CollapseInput.send(.doubleClick) }
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         for (name, x) in [("right", vis.maxX - size.width), ("left", vis.minX)] {
             DockModel.shared.edge = nil
             DockModel.shared.explicitHide = false
             panel.dockEdge = nil
+            var peek = prefs.collapse
+            peek.expanded = true
+            peek.hoverPeek = true
+            peek.armed = true
+            prefs.collapse = peek
             let drop = NSPoint(x: x, y: vis.midY - size.height / 2)
             panel.finishDrag(at: drop, size: size, pointer: NSPoint(x: drop.x + size.width / 2, y: drop.y + 20))
             warpMouse(NSPoint(x: vis.midX, y: vis.minY + 8))
@@ -1092,7 +1097,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
             }
             let got = panel.frame
-            let hidden = DockModel.shared.tucked || got.width <= EdgeDock.thickness + 2
+            let hidden = DockModel.shared.tucked || got.width <= EdgeDock.thickness + 2 || got.height < 100
             if hidden || abs(got.minX - drop.x) > 1 || abs(got.minY - drop.y) > 1 {
                 return "\(name) drop tucked or moved to (\(Int(got.minX)),\(Int(got.minY))) \(Int(got.width))x\(Int(got.height))"
             }
