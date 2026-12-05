@@ -197,6 +197,7 @@ import PhosphorCore
             }
         }
         #expect(HeaderShield.paintedAlpha >= HeaderShield.minimumAlpha)
+        #expect(HeaderShield.bandAlpha >= HeaderShield.minimumAlpha)
         #expect(!HeaderOcclusion.claimsClick(alpha: 0, ignoresMouseEvents: false))
         #expect(HeaderOcclusion.claimsClick(alpha: HeaderShield.paintedAlpha, ignoresMouseEvents: false))
         #expect(!HeaderOcclusion.claimsClick(alpha: 1, ignoresMouseEvents: true))

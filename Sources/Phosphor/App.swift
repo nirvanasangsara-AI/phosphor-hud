@@ -1123,11 +1123,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let screen = panel.screen ?? NSScreen.main else { return ["header under window: no screen"] }
         let vis = screen.visibleFrame
         let saved = panel.frame
+        let savedWidth = panel.contentWidth
         let wasThrough = prefs.clickThrough
         prefs.clickThrough = false
         panel.ignoresMouseEvents = false
         defer {
             prefs.clickThrough = wasThrough
+            panel.contentWidth = savedWidth
             panel.orderFrontRegardless()
             panel.place(saved, reason: "audit-header-restore")
         }
@@ -1208,8 +1210,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
             let alpha = panel.pixelAlpha(atScreen: screenPoint)
             let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
-            NSLog("Phosphor header probe %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d hud=%d under=%d hit=%@",
-                  name, x, dy, alpha, owner, panel.windowNumber, under.windowNumber, hitName)
+            let shield = (panel.contentView as? HeaderShieldHost)?.headerShield.frame ?? .zero
+            NSLog("Phosphor header probe %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d hud=%d under=%d hit=%@ shield=(%.0f,%.0f,%.0f,%.0f)",
+                  name, x, dy, alpha, owner, panel.windowNumber, under.windowNumber, hitName,
+                  shield.minX, shield.minY, shield.width, shield.height)
             if owner != panel.windowNumber {
                 let line = "\(name) owner \(owner) not the HUD \(panel.windowNumber)"
                 failures.append("header under window \(line)")

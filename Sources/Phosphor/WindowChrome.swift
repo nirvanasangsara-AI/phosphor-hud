@@ -106,12 +106,14 @@ protocol HeaderShieldHost: AnyObject {
 /// title (painted) dragged and the empty center did not.
 final class HeaderShield: NSView {
     static let paintedAlpha: CGFloat = 0.08
+    /// The header band itself. High enough that vibrancy does not drop it back to clear.
+    static let bandAlpha: CGFloat = 0.25
     static let minimumAlpha: CGFloat = 0.05
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.paintedAlpha).cgColor
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.bandAlpha).cgColor
     }
 
     required init?(coder: NSCoder) { nil }
@@ -119,11 +121,11 @@ final class HeaderShield: NSView {
     override var wantsUpdateLayer: Bool { true }
 
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.paintedAlpha).cgColor
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.bandAlpha).cgColor
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(Self.paintedAlpha).setFill()
+        NSColor.black.withAlphaComponent(Self.bandAlpha).setFill()
         dirtyRect.fill()
     }
 
@@ -220,7 +222,9 @@ final class HUDPanel: NSPanel {
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
-        backgroundColor = .clear
+        // A clear pixel is delivered to the window underneath. This floor keeps the header,
+        // including the empty center, on this panel.
+        backgroundColor = NSColor.black.withAlphaComponent(HeaderShield.paintedAlpha)
         hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false

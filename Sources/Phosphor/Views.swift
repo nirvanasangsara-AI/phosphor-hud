@@ -183,12 +183,12 @@ struct RootView: View {
                 if theme.rain { MatrixRain(color: theme.fg).allowsHitTesting(false) }   // behind the text
             }
         }
-        .overlay(alignment: .top) {
-            // The title glyphs already have alpha. The spacer and the padding do not, so the
-            // window server was handing those clicks to the app underneath.
-            Color.black.opacity(HeaderShield.paintedAlpha)
-                .frame(maxWidth: .infinity)
-                .frame(height: WallDrag.headerDepth)
+        .overlay(alignment: .topLeading) {
+            // Explicit size. A flexible frame collapses to nothing, and the window server then
+            // hands the clear center to the app underneath.
+            Color.black.opacity(HeaderShield.bandAlpha)
+                .frame(width: panelWidth(theme, count: items.count), height: WallDrag.headerDepth, alignment: .topLeading)
+                .compositingGroup()
                 .allowsHitTesting(false)
         }
         .overlay(Effects(theme: theme))
@@ -258,7 +258,7 @@ struct Header: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(HeaderShield.paintedAlpha))
+        .background(Color.black.opacity(HeaderShield.bandAlpha).compositingGroup())
         .contentShape(Rectangle())
     }
 
