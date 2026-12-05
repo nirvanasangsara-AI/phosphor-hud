@@ -154,7 +154,7 @@ final class HeaderShield: NSView {
                                              until: limit, inMode: .eventTracking, dequeue: true) else {
                 return
             }
-            if next.type == .leftMouseDown || next.clickCount >= 2 {
+            if next.clickCount >= 2 {
                 fold(clickCount: next.clickCount)
                 return
             }

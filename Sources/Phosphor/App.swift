@@ -1099,7 +1099,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for event in headerDoubleClickEvents(at: point) {
             event.post(tap: .cgSessionEventTap)
         }
-        pump(NSEvent.doubleClickInterval + 0.5)
+        // The window server has already hit-tested these. A nested run loop does not
+        // dequeue them; NSApp.run does, by taking the next event and sending it.
+        drainPostedClicks(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.5))
         panel.ignoresMouseEvents = wasThrough
         if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
             return "double-click tucked the panel to \(Int(panel.frame.width))x\(Int(panel.frame.height))"
@@ -1164,6 +1166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ?? point.y
         let cg = CGPoint(x: point.x, y: primary - point.y)
         let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
         func make(_ type: CGEventType, _ clicks: Int64) -> CGEvent? {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: cg, mouseButton: .left) else { return nil }
@@ -1171,6 +1174,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return event
         }
         return [make(.leftMouseDown, 1), make(.leftMouseUp, 1), make(.leftMouseDown, 2), make(.leftMouseUp, 2)].compactMap { $0 }
+    }
+
+    /// Dispatch clicks the window server already queued. This is the main run loop's step, not a direct header call.
+    private func drainPostedClicks(until limit: Date) {
+        while Date() < limit {
+            let slice = Date().addingTimeInterval(0.05)
+            guard let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged],
+                                              until: slice, inMode: .default, dequeue: true) else { continue }
+            NSApp.sendEvent(event)
+        }
     }
 
     /// Menu Hide then Show, through the same actions as the menu items.
