@@ -323,7 +323,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         })
         host.sizingOptions = []   // we size the panel ourselves (see resize)
         host.menu = makeMenu()
-        panel.contentView = host
+        let chrome = HUDChrome(host: host)
+        chrome.menu = host.menu
+        panel.contentView = chrome
         panel.installEdgeTracking()
         panel.onPointerEntered = { [weak self] in self?.hoverOpenTucked() }
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
@@ -1173,7 +1175,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
             NSLog("Phosphor header probe 0.4.35 %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d standin=%d under=%d",
                   name, x, dy, alpha, owner, standin.windowNumber, under.windowNumber)
-            if owner == under.windowNumber || (alpha >= 0 && alpha < HeaderShield.minimumAlpha) {
+            if owner == under.windowNumber || alpha == 0 {
                 print("FAIL header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber)")
             } else {
                 print("NOTE header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber) capture=\(captureOK)")
@@ -1195,61 +1197,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
         panel.display()
-        pump(0.35)
+        pump(0.4)
         var failures: [String] = []
-        let probes: [(String, CGFloat, CGFloat)] = [
-            ("left", 40, 22),
-            ("center-8", 219, 8),
-            ("center-22", 219, 22),
-            ("center-44", 219, 44),
-            ("right", 400, 22),
-        ]
-        for (name, x, dy) in probes {
+        panel.place(parked, reason: "audit-header-under")
+        panel.orderFrontRegardless()
+        (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
+        panel.display()
+        let frame = panel.frame
+        let xs = headerSamples(frame.width)
+        let dys = headerSamples(WallDrag.headerDepth)
+        var missed = 0
+        var noted: [String] = []
+        for x in xs {
+            for dy in dys {
+                let local = NSPoint(x: x, y: frame.height - dy)
+                let screenPoint = NSPoint(x: frame.minX + x, y: frame.minY + local.y)
+                let hit = panel.contentView?.hitTest(local)
+                let alpha = panel.pixelAlpha(atScreen: screenPoint)
+                let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+                let owned = owner == panel.windowNumber && hit?.window === panel && alpha > 0
+                if !owned {
+                    missed += 1
+                    if noted.count < 6 {
+                        let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
+                        noted.append(String(format: "(%.0f, dy %.0f) alpha=%.3f owner=%d hit=%@",
+                                             x, dy, alpha, owner, hitName))
+                    }
+                }
+            }
+        }
+        NSLog("Phosphor header grid %d x %d missed %d", xs.count, dys.count, missed)
+        if missed > 0 {
+            let line = "grid missed \(missed) of \(xs.count * dys.count): \(noted.joined(separator: "; "))"
+            failures.append("header under window \(line)")
+            print("FAIL header under window \(line)")
+        }
+        for (name, x, dy) in [("center", frame.width / 2, CGFloat(22)),
+                              ("right", max(0, frame.width - 38), CGFloat(22))] {
             panel.place(parked, reason: "audit-header-under")
-            panel.orderFrontRegardless()
             (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
-            panel.display()
-            let frame = panel.frame
-            let local = NSPoint(x: x, y: frame.height - dy)
-            let screenPoint = NSPoint(x: frame.minX + x, y: frame.minY + local.y)
-            let hit = panel.contentView?.hitTest(local)
-            let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
-            let alpha = panel.pixelAlpha(atScreen: screenPoint)
-            let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
-            let shield = (panel.contentView as? HeaderShieldHost)?.headerShield.frame ?? .zero
-            NSLog("Phosphor header probe %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d hud=%d under=%d hit=%@ shield=(%.0f,%.0f,%.0f,%.0f)",
-                  name, x, dy, alpha, owner, panel.windowNumber, under.windowNumber, hitName,
-                  shield.minX, shield.minY, shield.width, shield.height)
-            if owner != panel.windowNumber {
-                let line = "\(name) owner \(owner) not the HUD \(panel.windowNumber)"
-                failures.append("header under window \(line)")
-                print("FAIL header under window \(line)")
-            }
-            if hit?.window !== panel {
-                let line = "\(name) hit \(hitName)"
-                failures.append("header under window \(line)")
-                print("FAIL header under window \(line)")
-            }
-            if captureOK && alpha >= 0 && alpha < HeaderShield.minimumAlpha {
-                let line = "\(name) alpha \(String(format: "%.3f", alpha))"
-                failures.append("header under window \(line)")
-                print("FAIL header under window \(line)")
-            }
+            let local = NSPoint(x: x, y: panel.frame.height - dy)
             catcher.presses = 0
             let before = panel.frame.origin
             let moved = headerDrag(panel, local: local, dx: -36, dy: -24)
-            let after = panel.frame.origin
             if catcher.presses > 0 {
                 let line = "\(name) click reached the window underneath"
                 failures.append("header under window \(line)")
                 print("FAIL header under window \(line)")
             }
             if !moved {
-                let line = "\(name) drag moved (\(Int(after.x - before.x)), \(Int(after.y - before.y)))"
+                let line = "\(name) drag moved (\(Int(panel.frame.origin.x - before.x)), \(Int(panel.frame.origin.y - before.y)))"
                 failures.append("header under window \(line)")
                 print("FAIL header under window \(line)")
             }
-            fflush(stdout)
         }
         if failures.isEmpty { print("PASS header under window") }
         fflush(stdout)
@@ -1276,6 +1276,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         canvas.addSubview(title)
         standin.contentView = canvas
         return standin
+    }
+
+    /// Points every 4pt across a length, including a sample just inside each end.
+    private func headerSamples(_ length: CGFloat) -> [CGFloat] {
+        guard length > 1 else { return [0.5] }
+        var values: [CGFloat] = [0.5]
+        var v: CGFloat = 4
+        while v < length - 0.5 {
+            values.append(v)
+            v += 4
+        }
+        values.append(length - 0.5)
+        return values
     }
 
     private func pump(_ seconds: TimeInterval) {

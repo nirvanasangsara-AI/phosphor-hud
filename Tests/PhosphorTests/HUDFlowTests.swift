@@ -196,8 +196,7 @@ import PhosphorCore
                 #expect(WallDrag.intent(local: point, size: size, docked: edge, inGrip: true) == .dragWindow)
             }
         }
-        #expect(HeaderShield.paintedAlpha >= HeaderShield.minimumAlpha)
-        #expect(HeaderShield.bandAlpha >= HeaderShield.minimumAlpha)
+        #expect(HeaderShield.paintedAlpha > 0)
         #expect(!HeaderOcclusion.claimsClick(alpha: 0, ignoresMouseEvents: false))
         #expect(HeaderOcclusion.claimsClick(alpha: HeaderShield.paintedAlpha, ignoresMouseEvents: false))
         #expect(!HeaderOcclusion.claimsClick(alpha: 1, ignoresMouseEvents: true))

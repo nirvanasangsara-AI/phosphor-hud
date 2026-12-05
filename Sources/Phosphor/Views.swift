@@ -116,9 +116,7 @@ struct RootView: View {
     @ViewBuilder
     private func panel(_ theme: Theme, now: Date) -> some View {
         let items = store.visible
-        ZStack(alignment: .topLeading) {
-            headerClickBand(width: panelWidth(theme, count: items.count))
-            VStack(alignment: .leading, spacing: prefs.compact ? 6 : 10) {
+        VStack(alignment: .leading, spacing: prefs.compact ? 6 : 10) {
             if prefs.showResetTicker {
                 ResetTickerBar(feed: store.resetNews, theme: theme)
             }
@@ -178,8 +176,7 @@ struct RootView: View {
         .id(prefs.language)   // redraw burn-rate lines and menus when the language changes
         .modifier(Glow(theme: theme))
         .padding(14)
-        }
-        .frame(minWidth: panelWidth(theme, count: items.count), maxWidth: .infinity, alignment: .leading)
+        .frame(width: panelWidth(theme, count: items.count), alignment: .leading)
         .background {
             ZStack {
                 BackdropView(theme: theme)
@@ -193,32 +190,6 @@ struct RootView: View {
                 .strokeBorder(theme.border ?? .clear, lineWidth: theme.borderWidth)
         )
         .environment(\.colorScheme, .dark)
-    }
-
-    /// Block glyphs, same as the title. A SwiftUI color never reaches the window alpha, so the
-    /// empty center of the header was click-through. These pixels are not.
-    private func headerClickBand(width: CGFloat) -> some View {
-        let line = String(repeating: "█", count: 64)
-        return ZStack(alignment: .topLeading) {
-            headerClickLine(line, shift: -16)
-            headerClickLine(line, shift: -8)
-            headerClickLine(line, shift: 0)
-            headerClickLine(line, shift: 8)
-        }
-        .frame(width: max(width, 1), height: WallDrag.headerDepth, alignment: .topLeading)
-        .clipped()
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-
-    private func headerClickLine(_ line: String, shift: CGFloat) -> some View {
-        Text(line)
-            .font(.system(size: 28, weight: .black))
-            .foregroundStyle(Color.black)
-            .tracking(-8)
-            .lineLimit(1)
-            .fixedSize(horizontal: true, vertical: true)
-            .offset(y: shift)
     }
 }
 
@@ -1780,7 +1751,7 @@ struct BackdropView: View {
 
 struct VisualEffect: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = HeaderVisualEffect()
+        let v = NSVisualEffectView()
         v.material = .hudWindow
         v.appearance = NSAppearance(named: .vibrantDark)   // stay dark over white windows
         v.blendingMode = .behindWindow
@@ -1788,19 +1759,6 @@ struct VisualEffect: NSViewRepresentable {
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
-}
-
-/// The blur is not stored in the window's alpha, so it cannot cover the header.
-/// The header is an opaque fill. This mask keeps the blur below that band.
-final class HeaderVisualEffect: NSVisualEffectView {
-    override func layout() {
-        super.layout()
-        guard bounds.width > 0, bounds.height > 0 else { return }
-        let mask = CAShapeLayer()
-        let header = min(WallDrag.headerDepth, bounds.height)
-        mask.path = CGPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - header), transform: nil)
-        layer?.mask = mask
-    }
 }
 
 struct Effects: View {

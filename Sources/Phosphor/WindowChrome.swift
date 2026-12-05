@@ -89,10 +89,10 @@ enum WallDrag {
     }
 }
 
-/// A pixel this faint in a non-opaque window is handed to the window underneath.
+/// A fully clear pixel in a non-opaque window is handed to the window underneath.
 enum HeaderOcclusion {
     static func claimsClick(alpha: CGFloat, ignoresMouseEvents: Bool) -> Bool {
-        !ignoresMouseEvents && alpha >= HeaderShield.minimumAlpha
+        !ignoresMouseEvents && alpha > 0
     }
 }
 
@@ -101,86 +101,102 @@ protocol HeaderShieldHost: AnyObject {
     func installHeaderShield()
 }
 
-/// Paints the header band so the window server delivers the click here.
-/// A clear pixel in this non-opaque panel is click-through, which is why the
-/// title (painted) dragged and the empty center did not.
+/// AppKit cover for the whole header. A SwiftUI color does not land in the window alpha,
+/// so this view's layer does. It sits above the hosting view, not inside it.
 final class HeaderShield: NSView {
-    static let paintedAlpha: CGFloat = 0.08
-    /// The header band itself. High enough that vibrancy does not drop it back to clear.
-    static let bandAlpha: CGFloat = 0.25
-    static let minimumAlpha: CGFloat = 0.05
+    /// Almost invisible. Any alpha above zero keeps the click on this window.
+    static let paintedAlpha: CGFloat = 0.02
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.bandAlpha).cgColor
+        paint()
     }
 
     required init?(coder: NSCoder) { nil }
 
     override var wantsUpdateLayer: Bool { true }
 
+    func paint() {
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.paintedAlpha).cgColor
+    }
+
     override func updateLayer() {
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.bandAlpha).cgColor
+        paint()
     }
 
-    override func draw(_ dirtyRect: NSRect) {
-        NSColor.black.withAlphaComponent(Self.bandAlpha).setFill()
-        dirtyRect.fill()
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
     }
 
-    /// Buttons under the band stay in the hit chain. The pixels still catch the window server.
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
-
-    override var mouseDownCanMoveWindow: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        let p = event.locationInWindow
+        let height = window?.frame.height ?? bounds.height
+        NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) window=%d level=%d hit=HeaderShield hitWindow=%d",
+              p.x, height - p.y, window?.windowNumber ?? -1, window?.level.rawValue ?? 0, window?.windowNumber ?? -1)
+        if event.clickCount >= 2 {
+            MainActor.assumeIsolated { CollapseInput.send(.doubleClick) }
+            return
+        }
+        if let panel = window as? HUDPanel {
+            panel.beginWindowDrag(with: event)
+        } else {
+            window?.performDrag(with: event)
+        }
+    }
 }
 
-/// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
-final class QuietHost<Content: View>: NSHostingView<Content>, HeaderShieldHost {
+/// Plain container. The shield is a sibling of the SwiftUI host so its layer is in the window buffer.
+final class HUDChrome: NSView, HeaderShieldHost {
+    let host: NSView
     let headerShield = HeaderShield(frame: .zero)
-    private var installingShield = false
+    private var layingOut = false
 
-    override func keyDown(with event: NSEvent) {}
-    override func noResponder(for eventSelector: Selector) {}
+    init(host: NSView) {
+        self.host = host
+        super.init(frame: host.frame)
+        addSubview(host)
+        addSubview(headerShield, positioned: .above, relativeTo: host)
+    }
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        installHeaderShield()
+    required init?(coder: NSCoder) { nil }
+
+    func installHeaderShield() {
+        layoutChrome()
     }
 
     override func layout() {
         super.layout()
-        installHeaderShield()
+        layoutChrome()
     }
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        installHeaderShield()
+        layoutChrome()
     }
 
-    func installHeaderShield() {
-        if installingShield { return }
-        installingShield = true
-        defer { installingShield = false }
+    private func layoutChrome() {
+        if layingOut { return }
+        layingOut = true
+        defer { layingOut = false }
+        host.frame = bounds
         let band = min(WallDrag.headerDepth, max(0, bounds.height))
         headerShield.frame = NSRect(x: 0, y: bounds.height - band, width: max(0, bounds.width), height: band)
+        headerShield.paint()
         headerShield.needsDisplay = true
-        if headerShield.superview !== self {
-            addSubview(headerShield, positioned: .above, relativeTo: nil)
-        } else if subviews.last !== headerShield {
-            addSubview(headerShield, positioned: .above, relativeTo: nil)
+        CATransaction.flush()
+        if subviews.last !== headerShield {
+            addSubview(headerShield, positioned: .above, relativeTo: host)
         }
     }
+}
 
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        installHeaderShield()
-        let found = super.hitTest(point)
-        let local = convert(point, from: superview)
-        if found == nil, WallDrag.inHeader(local, size: bounds.size) {
-            return headerShield
-        }
-        return found
-    }
+/// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
+final class QuietHost<Content: View>: NSHostingView<Content> {
+    override func keyDown(with event: NSEvent) {}
+    override func noResponder(for eventSelector: Selector) {}
 }
 
 final class HUDPanel: NSPanel {
@@ -411,11 +427,9 @@ final class HUDPanel: NSPanel {
             switch WallDrag.intent(local: p, size: frame.size, docked: docked, inGrip: gripKey != nil) {
             case .dragWindow:
                 if WallDrag.inHeader(p, size: frame.size) {
-                    logHeaderPress(event)
-                    if event.clickCount >= 2 {
-                        MainActor.assumeIsolated { CollapseInput.send(.doubleClick) }
-                        return
-                    }
+                    // The header shield takes the press and starts the drag.
+                    super.sendEvent(event)
+                    return
                 }
                 dragWithSnap(from: event)
                 return
@@ -484,13 +498,9 @@ final class HUDPanel: NSPanel {
 
     // MARK: Magnetic drag
 
-    /// Which view was under the header press. A clear pixel never reaches this method.
-    private func logHeaderPress(_ event: NSEvent) {
-        let p = event.locationInWindow
-        let hit = contentView?.hitTest(p)
-        let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
-        NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) window=%d level=%d hit=%@ hitWindow=%d",
-              p.x, frame.height - p.y, windowNumber, level.rawValue, hitName, hit?.window?.windowNumber ?? -1)
+    /// The header shield calls this from mouseDown.
+    func beginWindowDrag(with event: NSEvent) {
+        dragWithSnap(from: event)
     }
 
     /// Screen point of an event aimed at this window. A posted audit event has no cursor.
