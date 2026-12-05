@@ -1102,11 +1102,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return "\(name) drop tucked or moved to (\(Int(got.minX)),\(Int(got.minY))) \(Int(got.width))x\(Int(got.height))"
             }
             // A stale hover-peek must not tuck just because the pointer then leaves the wall.
-            var peek = prefs.collapse
-            peek.expanded = true
-            peek.hoverPeek = true
-            peek.armed = false
-            prefs.collapse = peek
+            var again = prefs.collapse
+            again.expanded = true
+            again.hoverPeek = true
+            again.armed = false
+            prefs.collapse = again
             CollapseInput.send(.pointerExited)
             if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
                 return "\(name) pointer exit tucked after a stale peek"
