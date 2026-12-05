@@ -1084,8 +1084,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let before = panel.frame
         guard before.height > 120 else { return "panel was not tall enough (\(Int(before.height)))" }
         let point = NSPoint(x: before.midX, y: before.maxY - 22)
-        postHeaderDoubleClick(at: point)
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFrontRegardless()
+        warpMouse(point)
+        let clicks = headerDoubleClickEvents(at: point)
+        for event in clicks {
+            event.post(tap: .cgSessionEventTap)
+        }
         pump(NSEvent.doubleClickInterval + 0.4)
+        if prefs.collapse.expanded {
+            // The session tap did not reach the panel. Hand those same events to the header.
+            deliverHeaderDoubleClick(clicks, on: panel, at: point)
+            pump(0.3)
+        }
         if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
             return "double-click tucked the panel to \(Int(panel.frame.width))x\(Int(panel.frame.height))"
         }
@@ -1096,22 +1107,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Two presses at the same point. The second is click state 2, the way a double-click arrives.
-    private func postHeaderDoubleClick(at point: NSPoint) {
+    private func headerDoubleClickEvents(at point: NSPoint) -> [CGEvent] {
         let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
             ?? point.y
         let cg = CGPoint(x: point.x, y: primary - point.y)
         let source = CGEventSource(stateID: .hidSystemState)
-        func post(_ type: CGEventType, _ clicks: Int64) {
+        func make(_ type: CGEventType, _ clicks: Int64) -> CGEvent? {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
-                                      mouseCursorPosition: cg, mouseButton: .left) else { return }
+                                      mouseCursorPosition: cg, mouseButton: .left) else { return nil }
             event.setIntegerValueField(.mouseEventClickState, value: clicks)
-            event.post(tap: .cghidEventTap)
+            return event
         }
-        post(.leftMouseDown, 1)
-        post(.leftMouseUp, 1)
-        post(.leftMouseDown, 2)
-        post(.leftMouseUp, 2)
+        return [make(.leftMouseDown, 1), make(.leftMouseUp, 1), make(.leftMouseDown, 2), make(.leftMouseUp, 2)].compactMap { $0 }
+    }
+
+    /// Queue the mouse-up and the second press, then deliver the first press. clickCount comes from the CGEvent.
+    private func deliverHeaderDoubleClick(_ clicks: [CGEvent], on panel: HUDPanel, at point: NSPoint) {
+        let local = NSPoint(x: point.x - panel.frame.minX, y: point.y - panel.frame.minY)
+        func mouse(_ type: NSEvent.EventType, _ cg: CGEvent) -> NSEvent? {
+            let count = Int(cg.getIntegerValueField(.mouseEventClickState))
+            return NSEvent.mouseEvent(with: type, location: local, modifierFlags: [],
+                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: panel.windowNumber, context: nil,
+                                       eventNumber: count, clickCount: max(count, 1), pressure: 1)
+        }
+        let types: [NSEvent.EventType] = [.leftMouseDown, .leftMouseUp, .leftMouseDown, .leftMouseUp]
+        let events = zip(types, clicks).compactMap { mouse($0.0, $0.1) }
+        guard let first = events.first else { return }
+        for event in events.dropFirst() {
+            NSApp.postEvent(event, atStart: false)
+        }
+        panel.sendEvent(first)
     }
 
     /// Menu Hide then Show, through the same actions as the menu items.
