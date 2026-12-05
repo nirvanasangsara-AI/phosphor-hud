@@ -190,6 +190,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// When the pointer first touched the screen edge. Opening waits for `EdgeDock.wallDwell`.
     private var wallSince: Date?
     private var hoverInside = false
+    /// A header double-click folded the panel while the pointer was still on it.
+    /// Hover must not open it again until the pointer leaves.
+    private var headerFoldPinned = false
     private var armedTask: Task<Void, Never>?
     /// Expanded frame, remembered before a fold so the top-left corner can grow back.
     private var expandedSize: NSSize?
@@ -610,6 +613,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if case .doubleClick = event, before.expanded == after.expanded {
             clearPendingCollapse()
+        }
+        if case .doubleClick = event {
+            headerFoldPinned = before.expanded && !after.expanded
         }
         // Remember the open frame before SwiftUI folds the content and the window follows.
         if before.expanded && !after.expanded { rememberExpandedFrame() }
@@ -1795,11 +1801,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick, let panel else { return }
         let inside = DetailWindows.contains(NSEvent.mouseLocation, panel: panel) && !panel.ignoresMouseEvents
         if prefs.collapse.mode == .doubleClick {
-            if inside && !prefs.collapse.expanded {
+            if !inside {
+                headerFoldPinned = false
+                if prefs.collapse.hoverPeek { sendCollapse(.pointerExited) }
+            } else if !headerFoldPinned && !prefs.collapse.expanded {
                 sendCollapse(.pointerEntered)
-            } else if !inside && prefs.collapse.hoverPeek {
-                sendCollapse(.pointerExited)
             }
+            hoverInside = inside
             return
         }
         // A click can set the hold after the pointer was already recorded as outside.
