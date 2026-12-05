@@ -35,6 +35,15 @@ struct Theme: Identifiable {
 
     func name(_ s: String) -> String { uppercase ? s.uppercased() : s }
 
+    /// Opaque pixels. A visual-effect fill is stored with alpha 0, so the window server
+    /// gives that part of the header to whatever window is underneath.
+    var headerFill: Color {
+        switch backdrop {
+        case .solid(let color): return color
+        case .material, .clear: return .black
+        }
+    }
+
     func headerText(online: Int) -> String {
         header.replacingOccurrences(of: "{online}", with: "\(online)")
               .replacingOccurrences(of: "{version}", with: Phosphor.version)

@@ -222,9 +222,7 @@ final class HUDPanel: NSPanel {
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         isOpaque = false
-        // A clear pixel is delivered to the window underneath. This floor keeps the header,
-        // including the empty center, on this panel.
-        backgroundColor = NSColor.black.withAlphaComponent(HeaderShield.paintedAlpha)
+        backgroundColor = .clear
         hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false

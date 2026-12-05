@@ -177,19 +177,18 @@ struct RootView: View {
         .modifier(Glow(theme: theme))
         .padding(14)
         .frame(width: panelWidth(theme, count: items.count), alignment: .leading)
+        .background(alignment: .topLeading) {
+            // Opaque, and behind the title. A translucent color is dropped from the window's
+            // alpha, which is what made the center and the right click through.
+            theme.headerFill
+                .frame(width: panelWidth(theme, count: items.count), height: WallDrag.headerDepth)
+                .compositingGroup()
+        }
         .background {
             ZStack {
                 BackdropView(theme: theme)
                 if theme.rain { MatrixRain(color: theme.fg).allowsHitTesting(false) }   // behind the text
             }
-        }
-        .overlay(alignment: .topLeading) {
-            // Explicit size. A flexible frame collapses to nothing, and the window server then
-            // hands the clear center to the app underneath.
-            Color.black.opacity(HeaderShield.bandAlpha)
-                .frame(width: panelWidth(theme, count: items.count), height: WallDrag.headerDepth, alignment: .topLeading)
-                .compositingGroup()
-                .allowsHitTesting(false)
         }
         .overlay(Effects(theme: theme))
         .clipShape(RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
@@ -258,7 +257,7 @@ struct Header: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.black.opacity(HeaderShield.bandAlpha).compositingGroup())
+        .background(theme.headerFill.compositingGroup())
         .contentShape(Rectangle())
     }
 
@@ -1760,7 +1759,7 @@ struct BackdropView: View {
 
 struct VisualEffect: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
+        let v = HeaderVisualEffect()
         v.material = .hudWindow
         v.appearance = NSAppearance(named: .vibrantDark)   // stay dark over white windows
         v.blendingMode = .behindWindow
@@ -1768,6 +1767,19 @@ struct VisualEffect: NSViewRepresentable {
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}
+}
+
+/// The blur is not stored in the window's alpha, so it cannot cover the header.
+/// The header is an opaque fill. This mask keeps the blur below that band.
+final class HeaderVisualEffect: NSVisualEffectView {
+    override func layout() {
+        super.layout()
+        guard bounds.width > 0, bounds.height > 0 else { return }
+        let mask = CAShapeLayer()
+        let header = min(WallDrag.headerDepth, bounds.height)
+        mask.path = CGPath(rect: CGRect(x: 0, y: 0, width: bounds.width, height: bounds.height - header), transform: nil)
+        layer?.mask = mask
+    }
 }
 
 struct Effects: View {

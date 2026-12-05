@@ -1169,7 +1169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
             NSLog("Phosphor header probe 0.4.35 %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d standin=%d under=%d",
                   name, x, dy, alpha, owner, standin.windowNumber, under.windowNumber)
-            if captureOK && alpha >= 0 && alpha < HeaderShield.minimumAlpha {
+            if owner == under.windowNumber || (alpha >= 0 && alpha < HeaderShield.minimumAlpha) {
                 print("FAIL header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber)")
             } else {
                 print("NOTE header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber) capture=\(captureOK)")
