@@ -182,6 +182,26 @@ import PhosphorCore
         #expect(WallDrag.intent(local: corner, size: size, docked: .right, inGrip: false) == .dragWindow)
     }
 
+    @Test func headerCenterAndRightStayOnTheHUD() {
+        let size = NSSize(width: 438, height: 640)
+        let points = [
+            NSPoint(x: 40, y: size.height - 22),
+            NSPoint(x: 219, y: size.height - 8),
+            NSPoint(x: 219, y: size.height - 22),
+            NSPoint(x: 219, y: size.height - 44),
+            NSPoint(x: 400, y: size.height - 22),
+        ]
+        for point in points {
+            for edge in [nil, DockEdge.left, DockEdge.right, DockEdge.top, DockEdge.bottom] as [DockEdge?] {
+                #expect(WallDrag.intent(local: point, size: size, docked: edge, inGrip: true) == .dragWindow)
+            }
+        }
+        #expect(HeaderShield.paintedAlpha >= HeaderShield.minimumAlpha)
+        #expect(!HeaderOcclusion.claimsClick(alpha: 0, ignoresMouseEvents: false))
+        #expect(HeaderOcclusion.claimsClick(alpha: HeaderShield.paintedAlpha, ignoresMouseEvents: false))
+        #expect(!HeaderOcclusion.claimsClick(alpha: 1, ignoresMouseEvents: true))
+    }
+
     @Test func savingASunoPlanShowsThePlanAndDateOnTheRow() throws {
         let spec = try #require(ProviderCatalog.spec("suno"))
         let stale = ExtraSources.subscriptionSnapshot(spec, plan: "", renewal: "")

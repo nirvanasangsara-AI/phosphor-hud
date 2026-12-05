@@ -89,10 +89,96 @@ enum WallDrag {
     }
 }
 
+/// A pixel this faint in a non-opaque window is handed to the window underneath.
+enum HeaderOcclusion {
+    static func claimsClick(alpha: CGFloat, ignoresMouseEvents: Bool) -> Bool {
+        !ignoresMouseEvents && alpha >= HeaderShield.minimumAlpha
+    }
+}
+
+protocol HeaderShieldHost: AnyObject {
+    var headerShield: HeaderShield { get }
+    func installHeaderShield()
+}
+
+/// Paints the header band so the window server delivers the click here.
+/// A clear pixel in this non-opaque panel is click-through, which is why the
+/// title (painted) dragged and the empty center did not.
+final class HeaderShield: NSView {
+    static let paintedAlpha: CGFloat = 0.08
+    static let minimumAlpha: CGFloat = 0.05
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.paintedAlpha).cgColor
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var wantsUpdateLayer: Bool { true }
+
+    override func updateLayer() {
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(Self.paintedAlpha).cgColor
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        NSColor.black.withAlphaComponent(Self.paintedAlpha).setFill()
+        dirtyRect.fill()
+    }
+
+    /// Buttons under the band stay in the hit chain. The pixels still catch the window server.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override var mouseDownCanMoveWindow: Bool { true }
+}
+
 /// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
-final class QuietHost<Content: View>: NSHostingView<Content> {
+final class QuietHost<Content: View>: NSHostingView<Content>, HeaderShieldHost {
+    let headerShield = HeaderShield(frame: .zero)
+    private var installingShield = false
+
     override func keyDown(with event: NSEvent) {}
     override func noResponder(for eventSelector: Selector) {}
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        installHeaderShield()
+    }
+
+    override func layout() {
+        super.layout()
+        installHeaderShield()
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        installHeaderShield()
+    }
+
+    func installHeaderShield() {
+        if installingShield { return }
+        installingShield = true
+        defer { installingShield = false }
+        let band = min(WallDrag.headerDepth, max(0, bounds.height))
+        headerShield.frame = NSRect(x: 0, y: bounds.height - band, width: max(0, bounds.width), height: band)
+        headerShield.needsDisplay = true
+        if headerShield.superview !== self {
+            addSubview(headerShield, positioned: .above, relativeTo: nil)
+        } else if subviews.last !== headerShield {
+            addSubview(headerShield, positioned: .above, relativeTo: nil)
+        }
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        installHeaderShield()
+        let found = super.hitTest(point)
+        let local = convert(point, from: superview)
+        if found == nil, WallDrag.inHeader(local, size: bounds.size) {
+            return headerShield
+        }
+        return found
+    }
 }
 
 final class HUDPanel: NSPanel {
@@ -205,6 +291,7 @@ final class HUDPanel: NSPanel {
         let reason = frameReason ?? "setFrame"
         frameReason = reason
         super.setFrame(frameRect, display: displayFlag, animate: animateFlag)
+        (contentView as? HeaderShieldHost)?.installHeaderShield()
         if frameReason == reason { frameReason = nil }
     }
 
@@ -321,6 +408,13 @@ final class HUDPanel: NSPanel {
             let gripKey = MainActor.assumeIsolated { ReorderModel.shared.gripKey(at: top) }
             switch WallDrag.intent(local: p, size: frame.size, docked: docked, inGrip: gripKey != nil) {
             case .dragWindow:
+                if WallDrag.inHeader(p, size: frame.size) {
+                    logHeaderPress(event)
+                    if event.clickCount >= 2 {
+                        MainActor.assumeIsolated { CollapseInput.send(.doubleClick) }
+                        return
+                    }
+                }
                 dragWithSnap(from: event)
                 return
             case .grip:
@@ -388,12 +482,29 @@ final class HUDPanel: NSPanel {
 
     // MARK: Magnetic drag
 
-    private func dragWithSnap(from _: NSEvent) {
+    /// Which view was under the header press. A clear pixel never reaches this method.
+    private func logHeaderPress(_ event: NSEvent) {
+        let p = event.locationInWindow
+        let hit = contentView?.hitTest(p)
+        let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
+        NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) window=%d level=%d hit=%@ hitWindow=%d",
+              p.x, frame.height - p.y, windowNumber, level.rawValue, hitName, hit?.window?.windowNumber ?? -1)
+    }
+
+    /// Screen point of an event aimed at this window. A posted audit event has no cursor.
+    private func screenPoint(of event: NSEvent) -> NSPoint {
+        if event.windowNumber == windowNumber {
+            return convertPoint(toScreen: event.locationInWindow)
+        }
+        return NSEvent.mouseLocation
+    }
+
+    private func dragWithSnap(from start: NSEvent) {
         // A drag is not pinned to an edge. Pinning here is what made diagonals miss the corner.
         onDragStart?()
         dockEdge = nil
         dockSize = nil
-        let grab = NSEvent.mouseLocation
+        let grab = screenPoint(of: start)
         let origin0 = frame.origin
         let offset = NSPoint(x: grab.x - origin0.x, y: grab.y - origin0.y)
         var dragged = false
@@ -402,7 +513,7 @@ final class HUDPanel: NSPanel {
                                            until: .distantFuture, inMode: .eventTracking, dequeue: true)
             else { break }
             if ev.type == .leftMouseUp { break }
-            let loc = NSEvent.mouseLocation
+            let loc = screenPoint(of: ev)
             if EdgeDock.isDockDrag(fromX: grab.x, fromY: grab.y, toX: loc.x, toY: loc.y) { dragged = true }
             let proposed = SnapRect(x: loc.x - offset.x, y: loc.y - offset.y,
                                     width: frame.width, height: frame.height)
@@ -489,6 +600,22 @@ final class HUDPanel: NSPanel {
 
 private extension NSRect {
     var area: CGFloat { width * height }
+}
+
+extension NSWindow {
+    /// Alpha of this window's own pixel at an AppKit screen point. Negative when the capture fails.
+    func pixelAlpha(atScreen point: NSPoint) -> CGFloat {
+        guard let primary = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.main else { return -1 }
+        let rect = CGRect(x: floor(point.x), y: floor(primary.frame.height - point.y), width: 1, height: 1)
+        guard let image = CGWindowListCreateImage(rect, .optionIncludingWindow, CGWindowID(windowNumber),
+                                                   [.boundsIgnoreFraming, .nominalResolution]),
+              image.width > 0, image.height > 0 else { return -1 }
+        let rep = NSBitmapImageRep(cgImage: image)
+        let px = min(max(0, rep.pixelsWide / 2), max(0, rep.pixelsWide - 1))
+        let py = min(max(0, rep.pixelsHigh / 2), max(0, rep.pixelsHigh - 1))
+        guard rep.pixelsWide > 0, rep.pixelsHigh > 0, let color = rep.colorAt(x: px, y: py) else { return -1 }
+        return color.usingColorSpace(.deviceRGB)?.alphaComponent ?? color.alphaComponent
+    }
 }
 
 /// Other on-screen floating HUD panels (일정, other Phosphor windows, similar floaters)

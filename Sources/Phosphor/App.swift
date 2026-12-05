@@ -1116,6 +1116,186 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// A normal window under a flush top-right HUD. A clear header pixel belongs to that window.
+    /// The painted header must own the center and the right, and a press there must drag.
+    func auditHeaderOverForeignWindow() -> [String] {
+        guard let panel else { return ["header under window: no panel"] }
+        guard let screen = panel.screen ?? NSScreen.main else { return ["header under window: no screen"] }
+        let vis = screen.visibleFrame
+        let saved = panel.frame
+        let wasThrough = prefs.clickThrough
+        prefs.clickThrough = false
+        panel.ignoresMouseEvents = false
+        defer {
+            prefs.clickThrough = wasThrough
+            panel.orderFrontRegardless()
+            panel.place(saved, reason: "audit-header-restore")
+        }
+        let size = NSSize(width: min(438, vis.width - 40), height: min(520, max(200, vis.height - 80)))
+        let origin = NSPoint(x: vis.maxX - size.width, y: vis.maxY - size.height - 12)
+        let parked = NSRect(origin: origin, size: size)
+
+        let under = NSWindow(contentRect: NSRect(x: origin.x - 80, y: origin.y + size.height - 240,
+                                                  width: size.width + 160, height: 320),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
+                              backing: .buffered, defer: false)
+        under.title = "Under"
+        under.level = .normal
+        under.isOpaque = true
+        under.backgroundColor = .windowBackgroundColor
+        under.isReleasedWhenClosed = false
+        let catcher = UnderWindowCatcher(frame: .zero)
+        under.contentView = catcher
+        defer { under.close() }
+        under.orderFrontRegardless()
+
+        let ear = NSPoint(x: under.frame.minX + 12, y: under.frame.midY)
+        let earAlpha = under.pixelAlpha(atScreen: ear)
+        let captureOK = earAlpha >= 0.5
+
+        panel.orderOut(nil)
+        let standin = clearHeaderStandIn(frame: parked)
+        defer { standin.close() }
+        standin.orderFrontRegardless()
+        standin.display()
+        pump(0.25)
+        let repro: [(String, CGFloat, CGFloat)] = [("center", 219, 22), ("right", 400, 22)]
+        for (name, x, dy) in repro {
+            let localY = parked.height - dy
+            let screenPoint = NSPoint(x: parked.minX + x, y: parked.minY + localY)
+            let alpha = standin.pixelAlpha(atScreen: screenPoint)
+            let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+            NSLog("Phosphor header probe 0.4.35 %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d standin=%d under=%d",
+                  name, x, dy, alpha, owner, standin.windowNumber, under.windowNumber)
+            if captureOK && alpha >= 0 && alpha < HeaderShield.minimumAlpha {
+                print("FAIL header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber)")
+            } else {
+                print("NOTE header under window 0.4.35 \(name) alpha=\(String(format: "%.3f", alpha)) owner=\(owner) under=\(under.windowNumber) capture=\(captureOK)")
+            }
+            fflush(stdout)
+        }
+        standin.orderOut(nil)
+
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        DockModel.shared.explicitHide = false
+        DockModel.shared.pinned = false
+        panel.dockEdge = nil
+        panel.dockSize = nil
+        panel.contentWidth = size.width
+        panel.place(parked, reason: "audit-header-under")
+        panel.orderFrontRegardless()
+        (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
+        panel.display()
+        pump(0.35)
+        var failures: [String] = []
+        let probes: [(String, CGFloat, CGFloat)] = [
+            ("left", 40, 22),
+            ("center-8", 219, 8),
+            ("center-22", 219, 22),
+            ("center-44", 219, 44),
+            ("right", 400, 22),
+        ]
+        for (name, x, dy) in probes {
+            panel.place(parked, reason: "audit-header-under")
+            panel.orderFrontRegardless()
+            (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
+            panel.display()
+            let frame = panel.frame
+            let local = NSPoint(x: x, y: frame.height - dy)
+            let screenPoint = NSPoint(x: frame.minX + x, y: frame.minY + local.y)
+            let hit = panel.contentView?.hitTest(local)
+            let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
+            let alpha = panel.pixelAlpha(atScreen: screenPoint)
+            let owner = NSWindow.windowNumber(at: screenPoint, belowWindowWithWindowNumber: 0)
+            NSLog("Phosphor header probe %@ local=(%.0f, dy %.0f) alpha=%.3f owner=%d hud=%d under=%d hit=%@",
+                  name, x, dy, alpha, owner, panel.windowNumber, under.windowNumber, hitName)
+            if owner != panel.windowNumber {
+                let line = "\(name) owner \(owner) not the HUD \(panel.windowNumber)"
+                failures.append("header under window \(line)")
+                print("FAIL header under window \(line)")
+            }
+            if hit?.window !== panel {
+                let line = "\(name) hit \(hitName)"
+                failures.append("header under window \(line)")
+                print("FAIL header under window \(line)")
+            }
+            if captureOK && alpha >= 0 && alpha < HeaderShield.minimumAlpha {
+                let line = "\(name) alpha \(String(format: "%.3f", alpha))"
+                failures.append("header under window \(line)")
+                print("FAIL header under window \(line)")
+            }
+            catcher.presses = 0
+            let before = panel.frame.origin
+            let moved = headerDrag(panel, local: local, dx: -36, dy: -24)
+            let after = panel.frame.origin
+            if catcher.presses > 0 {
+                let line = "\(name) click reached the window underneath"
+                failures.append("header under window \(line)")
+                print("FAIL header under window \(line)")
+            }
+            if !moved {
+                let line = "\(name) drag moved (\(Int(after.x - before.x)), \(Int(after.y - before.y)))"
+                failures.append("header under window \(line)")
+                print("FAIL header under window \(line)")
+            }
+            fflush(stdout)
+        }
+        if failures.isEmpty { print("PASS header under window") }
+        fflush(stdout)
+        return failures
+    }
+
+    /// The 0.4.35 header: a title on the left, and nothing painted in the center or on the right.
+    private func clearHeaderStandIn(frame: NSRect) -> NSPanel {
+        let standin = NSPanel(contentRect: frame, styleMask: [.borderless, .nonactivatingPanel],
+                              backing: .buffered, defer: false)
+        standin.isFloatingPanel = true
+        standin.level = .floating
+        standin.isOpaque = false
+        standin.backgroundColor = .clear
+        standin.hasShadow = false
+        standin.hidesOnDeactivate = false
+        standin.isReleasedWhenClosed = false
+        let canvas = ClearHeaderCanvas(frame: NSRect(origin: .zero, size: frame.size))
+        let title = NSTextField(labelWithString: "PHOSPHOR")
+        title.drawsBackground = false
+        title.isBezeled = false
+        title.textColor = .white
+        title.frame = NSRect(x: 16, y: frame.height - 36, width: 110, height: 18)
+        canvas.addSubview(title)
+        standin.contentView = canvas
+        return standin
+    }
+
+    private func pump(_ seconds: TimeInterval) {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    /// Posts a short drag at `local` and reports whether the panel followed it.
+    private func headerDrag(_ panel: HUDPanel, local: NSPoint, dx: CGFloat, dy: CGFloat) -> Bool {
+        var ticket = 0
+        func mouse(_ type: NSEvent.EventType, _ point: NSPoint) -> NSEvent {
+            ticket += 1
+            return NSEvent.mouseEvent(with: type, location: point, modifierFlags: [],
+                                      timestamp: ProcessInfo.processInfo.systemUptime,
+                                      windowNumber: panel.windowNumber, context: nil,
+                                      eventNumber: ticket, clickCount: 1, pressure: 1)!
+        }
+        let moved = NSPoint(x: local.x + dx, y: local.y + dy)
+        NSApp.postEvent(mouse(.leftMouseDragged, moved), atStart: false)
+        NSApp.postEvent(mouse(.leftMouseUp, moved), atStart: false)
+        let before = panel.frame.origin
+        panel.sendEvent(mouse(.leftMouseDown, local))
+        let after = panel.frame.origin
+        return after.x - before.x < -20 && after.y - before.y < -12
+            && panel.frame.width > EdgeDock.thickness + 2
+            && !DockModel.shared.tucked
+    }
+
     /// Drops the panel at several heights on every display. A mid-screen release must stay there.
     func dragAudit() -> [String] {
         guard let panel else { return ["drag: no panel"] }
@@ -2337,4 +2517,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         try? data.write(to: dest, options: .atomic)
     }
     @objc private func quit() { NSApp.terminate(nil) }
+}
+
+/// Records a click that passed through the HUD into the app underneath.
+private final class UnderWindowCatcher: NSView {
+    var presses = 0
+    override var isOpaque: Bool { true }
+    override func mouseDown(with event: NSEvent) {
+        presses += 1
+        NSLog("Phosphor under-window mouseDown local=(%.0f,%.0f) window=%d",
+              event.locationInWindow.x, event.locationInWindow.y, window?.windowNumber ?? -1)
+    }
+}
+
+/// Empty header used to reproduce a clear pixel. Only the title string is painted.
+private final class ClearHeaderCanvas: NSView {
+    override var isOpaque: Bool { false }
 }

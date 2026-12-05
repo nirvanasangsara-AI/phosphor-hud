@@ -1,3 +1,9 @@
+Phosphor 0.4.36
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+The header is opaque to clicks across its full width. A press in the center or on the right starts a window drag even when another app's window is underneath, including flush with the top-right of the screen. A clear pixel there no longer passes the click through. The left edge, the other corners, and a drop that stays open are unchanged.
+
 Phosphor 0.4.35
 
 Test build. Not the public latest. The public latest stays 0.4.15.

@@ -103,6 +103,9 @@ enum DialogAudit {
         for item in app.dragAudit() {
             failures.append(item)
         }
+        for item in app.auditHeaderOverForeignWindow() {
+            failures.append(item)
+        }
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {

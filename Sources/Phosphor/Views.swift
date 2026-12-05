@@ -183,6 +183,14 @@ struct RootView: View {
                 if theme.rain { MatrixRain(color: theme.fg).allowsHitTesting(false) }   // behind the text
             }
         }
+        .overlay(alignment: .top) {
+            // The title glyphs already have alpha. The spacer and the padding do not, so the
+            // window server was handing those clicks to the app underneath.
+            Color.black.opacity(HeaderShield.paintedAlpha)
+                .frame(maxWidth: .infinity)
+                .frame(height: WallDrag.headerDepth)
+                .allowsHitTesting(false)
+        }
         .overlay(Effects(theme: theme))
         .clipShape(RoundedRectangle(cornerRadius: theme.corner, style: .continuous))
         .overlay(
@@ -249,6 +257,9 @@ struct Header: View {
                 .help(T.t("hud.monthlyHelp"))
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.black.opacity(HeaderShield.paintedAlpha))
+        .contentShape(Rectangle())
     }
 
     private var status: String {
