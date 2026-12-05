@@ -227,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             self.rememberExpanded(size)
             self.clearDockIfAway(reason: "user-resize")
         }
+        panel.onDragStart = { [weak self] in self?.clearPendingCollapse() }
         panel.onDragEnd = { [weak self] in self?.refreshDock() }
         panel.onStripClick = { [weak self] in self?.pinDock() }
         NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -572,11 +573,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return home
     }
 
+    /// Drop any armed collapse or hover-peek. A later drop must not inherit it and tuck.
+    private func clearPendingCollapse() {
+        armedTask?.cancel()
+        armedTask = nil
+        var state = prefs.collapse
+        guard state.armed || state.hoverPeek else { return }
+        state.armed = false
+        state.hoverPeek = false
+        prefs.collapse = state
+    }
+
     private func sendCollapse(_ event: CollapseEvent) {
+        let frameBefore = panel.frame
         let before = prefs.collapse
         let after = Collapse.reduce(before, event)
-        // Within 8pt of a screen edge, auto-collapse tucks into that edge. Otherwise it folds to one line in place.
-        if (before.mode == .auto || before.mode == .doubleClick), before.expanded, !after.expanded, let edge = autoDockEdge() {
+        // Only an explicit collapse may tuck. A pointer exit or a stale armed timer must not.
+        let explicit = switch event {
+        case .doubleClick, .delayElapsed, .choose, .togglePin: true
+        case .pointerEntered, .pointerExited, .clickStrip: false
+        }
+        if explicit, (before.mode == .auto || before.mode == .doubleClick), before.expanded, !after.expanded, let edge = autoDockEdge() {
             rememberExpandedFrame()
             var stay = before
             stay.armed = false
@@ -588,6 +605,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             armedTask = nil
             tuckIntoEdge(edge)
             return
+        }
+        if case .doubleClick = event, before.expanded == after.expanded {
+            clearPendingCollapse()
         }
         // Remember the open frame before SwiftUI folds the content and the window follows.
         if before.expanded && !after.expanded { rememberExpandedFrame() }
@@ -608,6 +628,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if !before.expanded && after.expanded && prefs.hudUserSized {
             restoreExpandedFrame(animate: true)
+        }
+        // A double-click that did not move the window must not leave a tuck or an armed timer behind.
+        if case .doubleClick = event, panel.frame == frameBefore {
+            clearPendingCollapse()
+            if DockModel.shared.edge != nil { undock(restoreAt: panel.frame.origin) }
         }
     }
 
@@ -775,10 +800,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     private func refreshDock() {
         guard let panel else { return }
+        clearPendingCollapse()
         // A drop never hides the panel and never arms a hide for when the pointer leaves.
         if DockModel.shared.edge != nil {
             undock(restoreAt: panel.frame.origin)
         }
+        DockModel.shared.explicitHide = false
     }
 
     private var leftDockAt: Date?
@@ -1002,6 +1029,86 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             try? line.write(toFile: result, atomically: true, encoding: .utf8)
         }
         exit(ok ? 0 : 1)
+    }
+
+    /// Header double-click away from every edge folds in place and does not tuck.
+    func auditInPlaceCollapse() -> String? {
+        guard let panel else { return "no panel" }
+        guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
+        let vis = screen.visibleFrame
+        let size = NSSize(width: min(320, vis.width * 0.4), height: min(280, vis.height * 0.35))
+        let origin = NSPoint(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2)
+        DockModel.shared.edge = nil
+        DockModel.shared.explicitHide = false
+        panel.dockEdge = nil
+        panel.place(NSRect(origin: origin, size: size), reason: "audit-collapse")
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        let before = panel.frame
+        CollapseInput.send(.doubleClick)
+        if DockModel.shared.tucked || DockModel.shared.explicitHide {
+            return "mid-screen double-click tucked the panel"
+        }
+        if prefs.collapse.expanded { return "double-click did not collapse" }
+        CollapseInput.send(.doubleClick)
+        if !prefs.collapse.expanded { return "double-click did not expand again" }
+        if DockModel.shared.tucked { return "restoring the panel tucked it" }
+        if abs(panel.frame.width - before.width) > 80 { return "in-place collapse changed the width" }
+        return nil
+    }
+
+    /// Menu Hide then Show, through the same actions as the menu items.
+    func auditHideShow() -> String? {
+        guard let panel else { return "no panel" }
+        if !panel.isVisible { revealPanel() }
+        UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        toggleHUD()
+        if panel.isVisible { return "Hide left the panel visible" }
+        toggleHUD()
+        if !panel.isVisible { return "Show left the panel hidden" }
+        return nil
+    }
+
+    /// A double-click that does not move the window must not make the next wall drop tuck.
+    func auditStaleDoubleClickThenWall() -> String? {
+        guard let panel else { return "no panel" }
+        guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
+        let vis = screen.visibleFrame
+        let size = NSSize(width: min(320, vis.width * 0.35), height: min(280, vis.height * 0.35))
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        panel.place(NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2, width: size.width, height: size.height),
+                    reason: "audit-stale")
+        let stayed = panel.frame
+        CollapseInput.send(.doubleClick)
+        if panel.frame != stayed { CollapseInput.send(.doubleClick) }
+        for (name, x) in [("right", vis.maxX - size.width), ("left", vis.minX)] {
+            DockModel.shared.edge = nil
+            DockModel.shared.explicitHide = false
+            panel.dockEdge = nil
+            let drop = NSPoint(x: x, y: vis.midY - size.height / 2)
+            panel.finishDrag(at: drop, size: size, pointer: NSPoint(x: drop.x + size.width / 2, y: drop.y + 20))
+            warpMouse(NSPoint(x: vis.midX, y: vis.minY + 8))
+            let until = Date().addingTimeInterval(0.55)
+            while Date() < until {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+            let got = panel.frame
+            let hidden = DockModel.shared.tucked || got.width <= EdgeDock.thickness + 2
+            if hidden || abs(got.minX - drop.x) > 1 || abs(got.minY - drop.y) > 1 {
+                return "\(name) drop tucked or moved to (\(Int(got.minX)),\(Int(got.minY))) \(Int(got.width))x\(Int(got.height))"
+            }
+            // A stale hover-peek must not tuck just because the pointer then leaves the wall.
+            var peek = prefs.collapse
+            peek.expanded = true
+            peek.hoverPeek = true
+            peek.armed = false
+            prefs.collapse = peek
+            CollapseInput.send(.pointerExited)
+            if DockModel.shared.tucked || panel.frame.width <= EdgeDock.thickness + 2 {
+                return "\(name) pointer exit tucked after a stale peek"
+            }
+            if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        }
+        return nil
     }
 
     /// Drops the panel at several heights on every display. A mid-screen release must stay there.

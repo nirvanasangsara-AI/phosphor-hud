@@ -1,3 +1,9 @@
+Phosphor 0.4.34
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+A header double-click that does not move the window clears any armed collapse or tuck. Dragging and dropping do the same. The panel tucks only when Hide or a real collapse asks it to. A flush drop on a wall stays open after the pointer leaves.
+
 Phosphor 0.4.33
 
 Test build. Not the public latest. The public latest stays 0.4.15.

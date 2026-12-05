@@ -91,6 +91,7 @@ final class HUDPanel: NSPanel {
     static let minWidth: CGFloat = 240
     static let minHeight: CGFloat = 140
     var onUserResize: ((CGSize) -> Void)?
+    var onDragStart: (() -> Void)?
     var onDragEnd: (() -> Void)?
     var onFrame: ((String) -> Void)?
     var lastRightClick: NSPoint?
@@ -368,6 +369,7 @@ final class HUDPanel: NSPanel {
 
     private func dragWithSnap(from _: NSEvent) {
         // A drag is not pinned to an edge. Pinning here is what made diagonals miss the corner.
+        onDragStart?()
         dockEdge = nil
         dockSize = nil
         let grab = NSEvent.mouseLocation

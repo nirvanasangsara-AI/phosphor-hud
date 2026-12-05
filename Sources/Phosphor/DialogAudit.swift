@@ -98,9 +98,12 @@ enum DialogAudit {
         }
         print("AUDIT drag")
         fflush(stdout)
+        record("in-place collapse", app.auditInPlaceCollapse())
+        record("hide show", app.auditHideShow())
         for item in app.dragAudit() {
             failures.append(item)
         }
+        record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
             // After the dialogs, the HUD may be key again. Yielding must be off.
