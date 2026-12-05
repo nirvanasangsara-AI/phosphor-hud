@@ -126,6 +126,8 @@ final class HeaderShield: NSView {
         paint()
     }
 
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
         return bounds.contains(local) ? self : nil
@@ -427,8 +429,12 @@ final class HUDPanel: NSPanel {
             switch WallDrag.intent(local: p, size: frame.size, docked: docked, inGrip: gripKey != nil) {
             case .dragWindow:
                 if WallDrag.inHeader(p, size: frame.size) {
-                    // The header shield takes the press and starts the drag.
-                    super.sendEvent(event)
+                    // Deliver it to the shield. super.sendEvent drops the first press on an inactive panel.
+                    if let chrome = contentView as? HUDChrome {
+                        chrome.headerShield.mouseDown(with: event)
+                    } else {
+                        dragWithSnap(from: event)
+                    }
                     return
                 }
                 dragWithSnap(from: event)
