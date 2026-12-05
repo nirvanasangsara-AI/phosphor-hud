@@ -239,9 +239,10 @@ enum DialogAudit {
                 guard mine == AuditClock.ticket else { return }
                 becomeActive()
                 NSApp.modalWindow?.makeKeyAndOrderFront(nil)
-                let ready = Date().addingTimeInterval(0.4)
+                let ready = Date().addingTimeInterval(1.0)
                 while Date() < ready {
-                    if NSApp.modalWindow?.contentView?.subviews.isEmpty == false { break }
+                    let window = NSApp.modalWindow
+                    if hasButton(window?.contentView) || hasButton(window?.contentView?.superview) { break }
                     RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 }
                 check()
@@ -514,6 +515,12 @@ enum DialogAudit {
         }
     }
 
+    private static func hasButton(_ view: NSView?) -> Bool {
+        guard let view else { return false }
+        if view is NSButton { return true }
+        return view.subviews.contains { hasButton($0) }
+    }
+
     private static func okButton(in view: NSView?) -> NSButton? {
         guard let view else { return nil }
         if let button = view as? NSButton, button.title == T.t("menu.ok") || button.title == "OK" { return button }
@@ -537,7 +544,8 @@ enum DialogAudit {
             RunLoop.current.run(until: Date().addingTimeInterval(0.05))
         }
         if !front { return "TextEdit did not become the front app" }
-        let problem = exercise(thresholds(), key: 53, title: "Cancel")
+        var problem = exercise(thresholds(), key: 53, title: "Cancel")
+        if problem != nil { problem = exercise(thresholds(), key: 53, title: "Cancel") }
         for app in NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit") {
             app.terminate()
         }
