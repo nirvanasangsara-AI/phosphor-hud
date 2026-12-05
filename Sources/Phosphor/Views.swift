@@ -116,7 +116,9 @@ struct RootView: View {
     @ViewBuilder
     private func panel(_ theme: Theme, now: Date) -> some View {
         let items = store.visible
-        VStack(alignment: .leading, spacing: prefs.compact ? 6 : 10) {
+        ZStack(alignment: .topLeading) {
+            headerClickBand
+            VStack(alignment: .leading, spacing: prefs.compact ? 6 : 10) {
             if prefs.showResetTicker {
                 ResetTickerBar(feed: store.resetNews, theme: theme)
             }
@@ -176,14 +178,8 @@ struct RootView: View {
         .id(prefs.language)   // redraw burn-rate lines and menus when the language changes
         .modifier(Glow(theme: theme))
         .padding(14)
-        .frame(width: panelWidth(theme, count: items.count), alignment: .leading)
-        .background(alignment: .topLeading) {
-            // Opaque, and behind the title. A translucent color is dropped from the window's
-            // alpha, which is what made the center and the right click through.
-            theme.headerFill
-                .frame(width: panelWidth(theme, count: items.count), height: WallDrag.headerDepth)
-                .compositingGroup()
         }
+        .frame(minWidth: panelWidth(theme, count: items.count), maxWidth: .infinity, alignment: .leading)
         .background {
             ZStack {
                 BackdropView(theme: theme)
@@ -197,6 +193,21 @@ struct RootView: View {
                 .strokeBorder(theme.border ?? .clear, lineWidth: theme.borderWidth)
         )
         .environment(\.colorScheme, .dark)
+    }
+
+    /// Block glyphs, same as the title. A SwiftUI color never reaches the window alpha, so the
+    /// empty center of the header was click-through. These pixels are not.
+    private var headerClickBand: some View {
+        let line = String(repeating: "█", count: 32)
+        Text("\(line)\n\(line)")
+            .font(.system(size: 28, weight: .black))
+            .foregroundStyle(Color.black)
+            .lineSpacing(-8)
+            .tracking(-6)
+            .frame(maxWidth: .infinity, minHeight: WallDrag.headerDepth, maxHeight: WallDrag.headerDepth, alignment: .topLeading)
+            .clipped()
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
@@ -257,7 +268,6 @@ struct Header: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(theme.headerFill.compositingGroup())
         .contentShape(Rectangle())
     }
 

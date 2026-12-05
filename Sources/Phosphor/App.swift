@@ -1124,11 +1124,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let vis = screen.visibleFrame
         let saved = panel.frame
         let savedWidth = panel.contentWidth
+        let savedSized = prefs.hudUserSized
+        let savedHudWidth = prefs.hudWidth
         let wasThrough = prefs.clickThrough
         prefs.clickThrough = false
         panel.ignoresMouseEvents = false
         defer {
             prefs.clickThrough = wasThrough
+            prefs.hudUserSized = savedSized
+            prefs.hudWidth = savedHudWidth
             panel.contentWidth = savedWidth
             panel.orderFrontRegardless()
             panel.place(saved, reason: "audit-header-restore")
@@ -1185,6 +1189,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.dockEdge = nil
         panel.dockSize = nil
         panel.contentWidth = size.width
+        prefs.hudUserSized = true
+        prefs.hudWidth = size.width
         panel.place(parked, reason: "audit-header-under")
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
