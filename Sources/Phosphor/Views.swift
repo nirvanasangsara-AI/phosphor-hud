@@ -199,7 +199,7 @@ struct RootView: View {
     /// empty center of the header was click-through. These pixels are not.
     private var headerClickBand: some View {
         let line = String(repeating: "█", count: 32)
-        Text("\(line)\n\(line)")
+        return Text("\(line)\n\(line)")
             .font(.system(size: 28, weight: .black))
             .foregroundStyle(Color.black)
             .lineSpacing(-8)
