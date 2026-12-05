@@ -15,7 +15,7 @@ import Foundation
         #expect(PRBenchmark.place(prsPerWeek: 2.0).tier == "Good")
         #expect(PRBenchmark.place(prsPerWeek: 2.0).topPercent == 10)
         #expect(PRBenchmark.place(prsPerWeek: 2.0).label == "Good band · 2.0 PR/wk (benchmark 1.2-2.0)")
-        #expect(PRBenchmark.place(prsPerWeek: 1.2) == .init(tier: "Good", topPercent: 30, label: "Good band · 1.2 PR/wk (benchmark 1.2-2.0)"))
+        #expect(PRBenchmark.place(prsPerWeek: 1.2) == .init(tier: "Good", topPercent: 30, rate: "1.2", band: "1.2-2.0", label: "Good band · 1.2 PR/wk (benchmark 1.2-2.0)"))
         #expect(PRBenchmark.place(prsPerWeek: 0.66).tier == "Fair")
         #expect(PRBenchmark.place(prsPerWeek: 0.66).label.contains("benchmark 0.66-1.2"))
         #expect(PRBenchmark.place(prsPerWeek: 0.65).tier == "Needs focus")

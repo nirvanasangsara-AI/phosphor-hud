@@ -1,4 +1,5 @@
 import AppKit
+import PhosphorCore
 
 /// "Connect" = run the service's own official sign-in (installing its CLI first if needed) in a
 /// Terminal window the user can see, then pick the result up the moment it finishes.
@@ -16,84 +17,418 @@ enum Connect {
             .appendingPathComponent("Phosphor/connect")
     }
 
-    static let supported = ["claude", "codex", "antigravity", "grok", "copilot", "muse"]
+    static let supported = ["claude", "codex", "antigravity", "grok", "copilot", "muse", "gemini"]
 
-    static func plan(for id: String) -> Plan? {
-        let brew = Shell.which("brew")
-        let npm = Shell.which("npm")
-        func have(_ bin: String) -> String? { Shell.which(bin) }
-        func install(_ name: String, brewPkg: String?, npmPkg: String?) -> String {
-            if let brewPkg, let brew { return "\"\(brew)\" install \(brewPkg)" }
-            if let npmPkg, let npm { return "\"\(npm)\" install -g \(npmPkg)" }
-            return "echo 'Install \(name) first (Homebrew or npm not found).'; exit 1"
+    private static func stepBinary(_ id: String) -> String {
+        ConnectCatalog.step(id: id, binaryPresent: true)?.binary ?? id
+    }
+
+    /// The command written into Terminal. Installers are not included.
+    private static func script(for step: ConnectStep) -> String {
+        let command = step.command ?? ""
+        if step.id == "grok", let bin = Shell.which("grok") { return "\"\(bin)\" login" }
+        if step.id == "antigravity" || step.id == "muse" {
+            return "export PATH=\"$HOME/.local/bin:$PATH\"\n\(command)"
         }
-        switch id {
-        case "claude":
-            let bin = have("claude")
-            return Plan(title: "Sign in to Claude Code", script: """
-                \(bin == nil ? install("Claude Code", brewPkg: "--cask claude-code", npmPkg: "@anthropic-ai/claude-code") : ":")
-                claude auth login
-                """)
-        case "codex":
-            let bin = have("codex")
-            return Plan(title: "Sign in to Codex with ChatGPT", script: """
-                \(bin == nil ? install("Codex CLI", brewPkg: "--cask codex", npmPkg: "@openai/codex") : ":")
-                codex login
-                """)
-        case "antigravity":
-            let bin = have("agy")
-            let installer = brew != nil ? "\"\(brew!)\" install --cask antigravity-cli"
-                : "curl -fsSL https://antigravity.google/cli/install.sh | bash"
-            return Plan(title: "Sign in to Antigravity", script: """
-                \(bin == nil ? installer + " || exit 1" : ":")
-                export PATH="$HOME/.local/bin:$PATH"
-                echo
-                echo "  Sign in with Google in the browser."
-                echo "  When agy is ready, type /quit here and Phosphor checks the connection."
-                echo
-                agy
-                """)
-        case "grok":
-            // Absolute path on purpose: a shell function named `grok` (e.g. an API-key wrapper)
-            // must not shadow the CLI's own login.
-            guard let bin = have("grok") else {
-                return Plan(title: "Grok CLI not found", script: "echo 'Install the Grok CLI from xAI, then press Connect again.'; exit 1")
-            }
-            return Plan(title: "Sign in to Grok", script: "\"\(bin)\" login")
-        case "copilot":
-            let bin = have("gh")
-            return Plan(title: "Sign in to GitHub (Copilot)", script: """
-                \(bin == nil ? install("GitHub CLI", brewPkg: "gh", npmPkg: nil) : ":")
-                gh auth login --hostname github.com --web --git-protocol https
-                """)
-        case "muse":
-            // Meta's own installer (checks the launcher's sha256) puts `muse` in ~/.local/bin.
-            // `muse login` is a device-code flow: it shows a code, you approve it in the browser.
-            let bin = have("muse")
-            return Plan(title: "Sign in to Muse Code", script: """
-                \(bin == nil ? "curl -fsSL https://dev.meta.ai/install.sh | bash || exit 1" : ":")
-                export PATH="$HOME/.local/bin:$PATH"
-                echo
-                echo "  Open the link, check the code matches, and press Approve in the browser."
-                echo "  Nothing happens until you press Approve."
-                echo
-                muse login
-                """)
-        default:
-            return nil
+        return command
+    }
+
+    private enum Confirm { case cancel, proceed }
+
+    /// AppKit treats a button titled Cancel as Escape-only and highlights the other button.
+    /// Call this after the buttons exist and immediately before runModal.
+    static func armCancelDefault(_ alert: NSAlert) {
+        _ = alert.window
+        guard let cancel = alert.buttons.first else { return }
+        for button in alert.buttons {
+            button.keyEquivalent = ""
+            button.focusRingType = .default
+        }
+        cancel.keyEquivalent = "\r"
+        if let cell = cancel.cell as? NSButtonCell {
+            alert.window.defaultButtonCell = cell
+        }
+        focus(alert)
+    }
+
+    /// An alert or save panel cannot become main. `makeMain()` raises
+    /// NSInternalInconsistencyException in `-[NSWindow _changeJustMain]`.
+    static func mayMakeMain(_ window: NSWindow) -> Bool {
+        window.canBecomeMain && !(window is NSPanel)
+    }
+
+    /// Wire the default button and the first responder. Do not show the window here:
+    /// ordering it front before `run` lets the HUD panel become key again.
+    static func focus(_ alert: NSAlert) {
+        assignDefaultButton(alert)
+    }
+
+    /// Activate, hand key to the alert, then `runModal`. The HUD cannot become key during this.
+    /// The alert currently in runModal, so a key event can find its real buttons.
+    static var front: NSAlert?
+    /// Title of the button the last Return or Escape click activated.
+    static var lastClickedTitle = ""
+    /// Every button a key activated, in order. A second entry means a second key arrived.
+    static var clickLog: [String] = []
+    /// Return reached a modal whose default button did not take it. AppKit then beeps.
+    static var passedThroughReturns = 0
+    /// True when the alert was shown only after Phosphor was already the front app.
+    static var shownWhileActive = false
+    /// performClick can re-enter the key monitor. Ignore that nested call.
+    private static var clicking = false
+    /// Titles seen on the window when that click was chosen.
+    static var buttonDump = ""
+
+    @discardableResult
+    static func run(_ alert: NSAlert) -> NSApplication.ModalResponse {
+        holdHUDKey()
+        front = alert
+        defer { front = nil; releaseHUDKey() }
+        let window = alert.window
+        assignDefaultButton(alert)
+        repairLiveButtons(alert)
+        // Above the floating HUD. The modal session shows the window; ordering it front
+        // again on the first turn, after activation has settled, is what makes the first
+        // click land on the button.
+        window.level = .statusBar
+        window.hidesOnDeactivate = false
+        if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
+        DispatchQueue.main.async {
+            activateFront()
+            window.orderFrontRegardless()
+            if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+            let key = window.isKeyWindow || NSApp.keyWindow === window
+            shownWhileActive = NSApp.isActive && key
+        }
+        let response = alert.runModal()
+        window.orderOut(nil)
+        textGates[ObjectIdentifier(alert)] = nil
+        return response
+    }
+
+    /// Copy Return and Escape onto the buttons AppKit actually shows.
+    static func repairLiveButtons(_ alert: NSAlert) {
+        assignDefaultButton(alert)
+        let live = buttons(in: alert.window.contentView)
+        for button in live {
+            guard let match = alert.buttons.first(where: { $0.title == button.title && !button.title.isEmpty }) else { continue }
+            button.tag = match.tag
+            button.keyEquivalent = match.keyEquivalent
+            button.isEnabled = match.isEnabled
         }
     }
 
-    enum Started { case opened, alreadyOpen, unsupported }
+    /// A standalone save panel. It is not a sheet on the nonactivating HUD.
+    @discardableResult
+    static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
+        holdHUDKey()
+        defer { releaseHUDKey() }
+        if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
+        return panel.runModal()
+    }
 
-    /// Opens Terminal running the plan, unless that sign-in is already open (then it's brought
-    /// to the front instead of opening a second window).
+    /// The app is active, and the HUD panel is not allowed to become key, before the dialog shows.
+    static func holdHUDKey() {
+        let wasAccessory = NSApp.activationPolicy() != .regular
+        NSApp.setActivationPolicy(.regular)
+        HUDPanel.yieldsKeyToDialog = true
+        if let key = NSApp.keyWindow as? HUDPanel { key.resignKey() }
+        activateFront()
+        // Switching off accessory status applies on the next turn. Activate again then,
+        // or a prompt shown while Chrome is front keeps sending keys to Chrome.
+        if wasAccessory || !NSApp.isActive {
+            DispatchQueue.main.async { activateFront() }
+        }
+    }
+
+    /// Bring Phosphor in front of whichever app was active.
+    static func activateFront() {
+        NSApp.setActivationPolicy(.regular)
+        if #available(macOS 14, *) { NSApp.activate() }
+        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// After a dialog, the HUD may take key again unless a real Phosphor window is still open.
+    static func releaseHUDKey() {
+        let stillOpen = NSApp.windows.contains { window in
+            window.isVisible && !(window is HUDPanel)
+                && window.identifier?.rawValue.hasPrefix("Phosphor") == true
+        }
+        HUDPanel.yieldsKeyToDialog = stillOpen
+        guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+        let deadline = Date().addingTimeInterval(0.4)
+        while Date() < deadline {
+            activateFront()
+            hud.orderFrontRegardless()
+            hud.makeKeyAndOrderFront(nil)
+            if NSApp.keyWindow === hud { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    /// `closing` is the window that just closed. It can still report itself visible inside windowDidClose.
+    static func releaseHUDKey(closing: NSWindow?) {
+        if let closing {
+            let stillOpen = NSApp.windows.contains { window in
+                window !== closing && window.isVisible && !(window is HUDPanel)
+                    && window.identifier?.rawValue.hasPrefix("Phosphor") == true
+            }
+            HUDPanel.yieldsKeyToDialog = stillOpen
+            guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+            let deadline = Date().addingTimeInterval(0.4)
+            while Date() < deadline {
+                activateFront()
+                hud.orderFrontRegardless()
+                hud.makeKeyAndOrderFront(nil)
+                if NSApp.keyWindow === hud { return }
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+            return
+        }
+        releaseHUDKey()
+    }
+
+    private static var textGates: [ObjectIdentifier: NonEmptyGate] = [:]
+
+    /// Save stays disabled until one field has text. An empty Return does not confirm.
+    static func requireNonEmpty(_ alert: NSAlert, fields: [NSTextField]) {
+        let gate = NonEmptyGate(button: alert.buttons.first, fields: fields)
+        textGates[ObjectIdentifier(alert)] = gate
+        gate.apply()
+    }
+
+    /// Runs the alert. Nil when the user cancels or every field is blank.
+    static func confirmText(_ alert: NSAlert, fields: [NSTextField]) -> [String]? {
+        requireNonEmpty(alert, fields: fields)
+        guard run(alert) == .alertFirstButtonReturn else { return nil }
+        let values = fields.map { $0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard values.contains(where: { !$0.isEmpty }) else { return nil }
+        return values
+    }
+
+    private static func assignDefaultButton(_ alert: NSAlert) {
+        let window = alert.window
+        // The first button is Return. A following Cancel button is Escape.
+        // AppKit swaps these when a button is merely titled Cancel, which sent
+        // Return to Cancel and Escape to Save.
+        if let first = alert.buttons.first {
+            // Tags survive AppKit rewriting key equivalents when a button is titled Cancel.
+            for (index, button) in alert.buttons.enumerated() {
+                button.tag = 1000 + index
+            }
+            first.keyEquivalent = "\r"
+            if alert.buttons.count > 1 {
+                let second = alert.buttons[1]
+                second.keyEquivalent = isCancelTitle(second.title) && !isCancelTitle(first.title) ? "\u{1b}" : ""
+            }
+            if let cell = first.cell as? NSButtonCell {
+                window.defaultButtonCell = cell
+            }
+        }
+        let button = alert.buttons.first
+        let field = firstTextField(in: window.contentView)
+        let initial: NSView? = field ?? button
+        window.initialFirstResponder = initial
+        if let initial { window.makeFirstResponder(initial) }
+    }
+
+    /// The buttons that actually dismiss the alert. The window can contain extra buttons
+    /// that are not part of the alert, so a count of every NSButton is the wrong list.
+    private static func alertButtons(in window: NSWindow) -> [NSButton] {
+        if let front, front.window === window {
+            return front.buttons
+        }
+        return allButtons(window)
+    }
+
+    /// Return clicks the button whose key equivalent is Return, which is the first button.
+    @discardableResult
+    static func clickDefault(in window: NSWindow) -> Bool {
+        if clicking { return true }
+        clicking = true
+        defer { clicking = false }
+        let found = alertButtons(in: window)
+        buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
+        let tagged = found.filter { $0.tag == 1000 }
+        let button = tagged.first { !isCancelTitle($0.title) }
+            ?? tagged.first
+            ?? found.first { $0.keyEquivalent == "\r" }
+        if let button {
+            guard button.isEnabled else { return false }
+            activate(button)
+            return true
+        }
+        if let button = window.defaultButtonCell?.controlView as? NSButton, button.isEnabled {
+            activate(button)
+            return true
+        }
+        return false
+    }
+
+    /// Return on an empty field. The default button is disabled, so the key must not reach NSBeep.
+    static func suppressesReturn(in window: NSWindow) -> Bool {
+        let found = alertButtons(in: window)
+        guard let button = found.first(where: { $0.tag == 1000 }) ?? found.first else { return false }
+        return !button.isEnabled
+    }
+
+    /// Escape clicks the Cancel button, or the only button on a one-button alert.
+    @discardableResult
+    static func clickEscape(in window: NSWindow) -> Bool {
+        if clicking { return true }
+        clicking = true
+        defer { clicking = false }
+        let found = alertButtons(in: window)
+        buttonDump = found.map { "\($0.tag):\($0.title)" }.joined(separator: ",")
+        if let cancel = found.first(where: { $0.tag == 1001 && isCancelTitle($0.title) })
+            ?? found.first(where: { isCancelTitle($0.title) }) {
+            activate(cancel)
+            return true
+        }
+        if let cancel = found.first(where: { $0.keyEquivalent == "\u{1b}" }) {
+            activate(cancel)
+            return true
+        }
+        if found.count == 1 {
+            activate(found[0])
+            return true
+        }
+        // Cancel is the default on this alert, so Escape closes it too.
+        if let cancel = found.first(where: { $0.tag == 1000 && isCancelTitle($0.title) }) {
+            activate(cancel)
+            return true
+        }
+        return false
+    }
+
+    /// Click the alert button. performClick does not always end the modal for a button
+    /// titled Cancel, so stop the modal with that button's response if it is still up.
+    private static func activate(_ button: NSButton) {
+        noteClick(button)
+        let tag = button.tag
+        button.performClick(nil)
+        guard NSApp.modalWindow != nil, tag >= 1000 else { return }
+        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: tag))
+    }
+
+    /// Record the button, then clear its key equivalent so performClick cannot post that key
+    /// back into the monitor and activate the other button.
+    private static func noteClick(_ button: NSButton) {
+        lastClickedTitle = button.title
+        clickLog.append(button.title)
+        button.keyEquivalent = ""
+    }
+
+    static func isCancelTitle(_ title: String) -> Bool {
+        title == "Cancel" || title == "취소" || title == T.t("menu.githubCancel") || title == T.t("menu.logoKeep")
+    }
+
+    /// Save and open panels handle their own Return and Escape.
+    static func passesEscapeThrough(eventWindow: NSWindow?, keyWindow: NSWindow?, modalWindow: NSWindow?) -> Bool {
+        eventWindow is NSSavePanel || keyWindow is NSSavePanel || modalWindow is NSSavePanel
+    }
+
+    private static func buttons(in view: NSView?) -> [NSButton] {
+        guard let view else { return [] }
+        var found: [NSButton] = []
+        if let button = view as? NSButton { found.append(button) }
+        for sub in view.subviews { found.append(contentsOf: buttons(in: sub)) }
+        return found
+    }
+
+    /// Alert buttons can sit in the frame around the content view, not only inside it.
+    private static func allButtons(_ window: NSWindow) -> [NSButton] {
+        var found: [NSButton] = []
+        var seen = Set<ObjectIdentifier>()
+        func add(_ view: NSView?) {
+            for button in buttons(in: view) where seen.insert(ObjectIdentifier(button)).inserted {
+                found.append(button)
+            }
+        }
+        add(window.contentView)
+        add(window.contentView?.superview)
+        return found
+    }
+
+    private static func firstTextField(in view: NSView?) -> NSTextField? {
+        guard let view else { return nil }
+        if let field = view as? NSTextField, field.isEditable { return field }
+        for sub in view.subviews {
+            if let field = firstTextField(in: sub) { return field }
+        }
+        return nil
+    }
+
+    /// Save or Continue is the default. The other button is Cancel and answers Escape, in either language.
+    static func armConfirmDefault(_ alert: NSAlert) {
+        _ = alert.window
+        guard alert.buttons.count > 1 else { return }
+        alert.buttons[1].keyEquivalent = "\u{1b}"
+        for button in alert.buttons { button.focusRingType = .default }
+        focus(alert)
+    }
+
+    /// Cancel is the default button. Opening a page or copying a command does not run a sign-in.
+    @MainActor
+    private static func confirm(_ step: ConnectStep, name: String) -> Confirm {
+        let alert = NSAlert()
+        alert.messageText = name
+        alert.alertStyle = .informational
+        alert.icon = ServiceIcon.image(step.id)
+        if let command = step.command {
+            alert.informativeText = T.t("connect.willRun", command)
+            alert.addButton(withTitle: T.t("menu.githubCancel"))
+            alert.addButton(withTitle: T.t("connect.continue"))
+            NSApp.activate(ignoringOtherApps: true)
+            armCancelDefault(alert)
+            return run(alert) == .alertSecondButtonReturn ? .proceed : .cancel
+        }
+        if step.id == "grok" {
+            alert.informativeText = T.t("connect.grokMissing")
+        } else if let install = step.installCommand, let page = step.page {
+            alert.informativeText = T.t("connect.notInstalled", name, install, page)
+        } else if let install = step.installCommand {
+            alert.informativeText = T.t("connect.notInstalledNoPage", name) + "\n\n" + install
+        } else {
+            alert.informativeText = T.t("connect.notInstalledNoPage", name)
+        }
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        if step.page != nil { alert.addButton(withTitle: T.t("connect.openPage")) }
+        if step.installCommand != nil { alert.addButton(withTitle: T.t("connect.copyCommand")) }
+        NSApp.activate(ignoringOtherApps: true)
+        armCancelDefault(alert)
+        let response = run(alert)
+        let openedPage = step.page != nil && response == .alertSecondButtonReturn
+        let copyIndex: NSApplication.ModalResponse = step.page != nil ? .alertThirdButtonReturn : .alertSecondButtonReturn
+        if openedPage, let page = step.page, let url = URL(string: page) {
+            NSWorkspace.shared.open(url)
+        } else if response == copyIndex, let install = step.installCommand {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(install, forType: .string)
+        }
+        return .cancel
+    }
+
+    enum Started { case opened, alreadyOpen, unsupported, cancelled }
+
+    /// Opens Terminal running the official sign-in, after a confirmation whose default is Cancel.
+    /// A missing CLI is never installed. The dialog shows the command and the page instead.
+    @MainActor
     static func start(_ id: String, name: String) -> Started {
         if isRunning(id) {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Terminal").first?.activate()
             return .alreadyOpen
         }
-        guard let plan = plan(for: id) else { return .unsupported }
+        guard let step = ConnectCatalog.step(id: id, binaryPresent: Shell.which(stepBinary(id)) != nil) else {
+            return .unsupported
+        }
+        switch confirm(step, name: name) {
+        case .cancel: return .cancelled
+        case .proceed: break
+        }
+        guard step.command != nil else { return .cancelled }
+        let plan = Plan(title: "Sign in to \(name)", script: script(for: step))
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? fm.removeItem(at: url(id, "failed"))
@@ -169,5 +504,147 @@ enum Connect {
     static func finish(_ id: String) {
         try? FileManager.default.removeItem(at: url(id, "started"))
         try? FileManager.default.removeItem(at: url(id, "failed"))
+    }
+
+    /// Opens the official key page and a secure field. The key is stored only after one
+    /// documented call accepts it, and it is never drawn.
+    @MainActor
+    static func editKey(_ id: String, saved: @escaping () -> Void) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        let pageURL: URL? = {
+            if case .apiKey(let raw, _) = ServiceConnect.kind(for: id) { return URL(string: raw) }
+            return nil
+        }()
+        let ask = NSAlert()
+        ask.messageText = spec.name
+        ask.icon = ServiceIcon.image(id)
+        let admin = id == "openai-api" || id == "anthropic-api"
+        ask.informativeText = T.t(admin ? "connect.adminKey" : "connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
+        ask.addButton(withTitle: T.t("menu.githubCancel"))
+        ask.addButton(withTitle: T.t("connect.continue"))
+        NSApp.activate(ignoringOtherApps: true)
+        armCancelDefault(ask)
+        guard run(ask) == .alertSecondButtonReturn else { return }
+        if let pageURL { NSWorkspace.shared.open(pageURL) }
+        let alert = NSAlert()
+        alert.messageText = spec.name
+        alert.icon = ServiceIcon.image(id)
+        alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        armConfirmDefault(alert)
+        let field = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        alert.accessoryView = field
+        guard run(alert) == .alertFirstButtonReturn else { return }
+        let secret = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        field.stringValue = ""
+        guard !secret.isEmpty else { return }
+        Task { @MainActor in
+            do {
+                try await APIKeys.store(spec, secret: secret)
+            } catch {
+                noteFailure("Could not save the key.")
+                return
+            }
+            if let why = await KeyCheck.validate(id: id, token: secret) {
+                await APIKeys.delete(spec)
+                noteFailure(why)
+                return
+            }
+            Prefs.shared.setDisplay(id, .always)
+            saved()
+        }
+    }
+
+    @MainActor
+    static func editSubscription(_ id: String, saved: @escaping () -> Void) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        let alert = NSAlert()
+        alert.messageText = spec.name
+        alert.icon = ServiceIcon.image(id)
+        alert.informativeText = T.t(id == "replit" ? "menu.replitPlanHelp" : "menu.planHelp")
+        alert.addButton(withTitle: T.t("menu.githubSave"))
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        armConfirmDefault(alert)
+        let note = Prefs.shared.subscription(for: id)
+        let plan = NSTextField(frame: NSRect(x: 0, y: 28, width: 320, height: 24))
+        plan.placeholderString = T.t(id == "replit" ? "menu.replitPlanHint" : "menu.planName")
+        plan.stringValue = note.plan
+        let renewal = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+        renewal.placeholderString = T.t("menu.renewalDate")
+        renewal.stringValue = note.renewal
+        let box = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 52))
+        box.addSubview(plan)
+        box.addSubview(renewal)
+        alert.accessoryView = box
+        guard let values = confirmText(alert, fields: [plan, renewal]) else { return }
+        Prefs.shared.setSubscription(id: id, plan: values[0], renewal: values.count > 1 ? values[1] : "")
+        Prefs.shared.setDisplay(id, .always)
+        saved()
+    }
+
+    @MainActor
+    private static func noteFailure(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = T.surface(message)
+        alert.informativeText = T.t("connect.keyRejected")
+        alert.addButton(withTitle: T.t("menu.githubCancel"))
+        run(alert)
+    }
+}
+
+/// Disables Save while every field is blank, including after the user deletes the text.
+final class NonEmptyGate: NSObject, NSTextFieldDelegate {
+    weak var button: NSButton?
+    let fields: [NSTextField]
+
+    init(button: NSButton?, fields: [NSTextField]) {
+        self.button = button
+        self.fields = fields
+        super.init()
+        for field in fields { field.delegate = self }
+        NotificationCenter.default.addObserver(self, selector: #selector(changed(_:)), name: NSControl.textDidChangeNotification, object: nil)
+    }
+
+    func controlTextDidChange(_ obj: Notification) { apply() }
+
+    @objc private func changed(_ note: Notification) {
+        guard let field = note.object as? NSTextField, fields.contains(where: { $0 === field }) else { return }
+        apply()
+    }
+
+    func apply() {
+        let filled = fields.contains { !$0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        button?.isEnabled = filled
+        guard let window = button?.window, let title = button?.title else { return }
+        func walk(_ view: NSView) {
+            if let live = view as? NSButton, live.title == title { live.isEnabled = filled }
+            view.subviews.forEach(walk)
+        }
+        if let content = window.contentView {
+            walk(content)
+            if let host = content.superview { walk(host) }
+        }
+    }
+}
+
+/// The first Command-W explains how to show the panel again. One OK button, run modally.
+/// The preference is written only after that modal ends, then the panel hides.
+enum HideHint {
+    static let shownKey = "hideHintShown"
+
+    static func alert() -> NSAlert {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.showsSuppressionButton = false
+        alert.messageText = T.t("menu.hideHintTitle")
+        alert.informativeText = T.t("menu.hideHint")
+        alert.addButton(withTitle: T.t("menu.ok"))
+        return alert
+    }
+
+    static func present(defaults: UserDefaults = .standard) {
+        _ = Connect.run(alert())
+        defaults.set(true, forKey: shownKey)
     }
 }

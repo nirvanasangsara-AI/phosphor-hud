@@ -113,4 +113,124 @@ import PhosphorCore
         let waited = HostLedgers.deferOffCaller { Thread.sleep(forTimeInterval: 0.3) }
         #expect(waited < 0.5)
     }
+
+    @Test @MainActor func draggingTheReorderHandleSavesRowOrderAndDoesNotMoveTheWindow() throws {
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let panel = HUDPanel()
+        panel.setFrame(NSRect(x: 200, y: 180, width: 330, height: 280), display: false)
+        panel.orderFrontRegardless()
+        defer { panel.orderOut(nil) }
+        let origin = panel.frame.origin
+        let previous = Prefs.shared.rowOrder
+        defer {
+            Prefs.shared.rowOrder = previous
+            ReorderModel.shared.grips = [:]
+            ReorderModel.shared.frames = [:]
+            ReorderModel.shared.scopes = [:]
+            ReorderModel.shared.dragging = nil
+            ReorderModel.shared.offset = 0
+        }
+        Prefs.shared.rowOrder = []
+        ReorderModel.shared.frames = [
+            "claude": CGRect(x: 0, y: 10, width: 300, height: 28),
+            "codex": CGRect(x: 0, y: 40, width: 300, height: 28),
+            "grok": CGRect(x: 0, y: 80, width: 300, height: 28),
+        ]
+        ReorderModel.shared.grips["codex"] = CGRect(x: 2, y: 40, width: 18, height: 18)
+        ReorderModel.shared.scopes["codex"] = ["claude", "codex", "grok"]
+        let store = UsageStore(demo: true)
+        panel.onGripEnd = { key in
+            guard let scope = ReorderModel.shared.scopes[key] else { return }
+            ReorderModel.shared.finish(key, scope: scope, store: store)
+        }
+        func mouse(_ type: NSEvent.EventType, _ y: CGFloat) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: NSPoint(x: 8, y: y),
+                               modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                               windowNumber: panel.windowNumber, context: nil,
+                               eventNumber: 7, clickCount: 1, pressure: 1)!
+        }
+        let downY = panel.frame.height - 49
+        let dragY = panel.frame.height - 100
+        NSApp.postEvent(mouse(.leftMouseDragged, dragY), atStart: false)
+        NSApp.postEvent(mouse(.leftMouseUp, dragY), atStart: false)
+        panel.sendEvent(mouse(.leftMouseDown, downY))
+        #expect(panel.frame.origin == origin)
+        #expect(Prefs.shared.rowOrder == ["claude", "grok", "codex"])
+    }
+
+    @Test func aStripPressIsADragOnBothWalls() {
+        let size = NSSize(width: 438, height: 1000)
+        for x in 0...14 {
+            let left = WallDrag.intent(local: NSPoint(x: CGFloat(x), y: 400), size: size, docked: .left, inGrip: true)
+            let right = WallDrag.intent(local: NSPoint(x: size.width - CGFloat(x), y: 400), size: size, docked: .right, inGrip: false)
+            #expect(left == .dragWindow)
+            #expect(right == .dragWindow)
+        }
+        for x in [15, 20, 30] as [CGFloat] {
+            let left = WallDrag.intent(local: NSPoint(x: x, y: 10), size: size, docked: .left, inGrip: true)
+            #expect(left == .dragWindow)
+        }
+        let free = WallDrag.intent(local: NSPoint(x: 2, y: 400), size: size, docked: nil, inGrip: false)
+        #expect(free == .resize(.w))
+        #expect(WallDrag.intent(local: NSPoint(x: 200, y: 2), size: size, docked: .bottom, inGrip: false) == .dragWindow)
+        #expect(WallDrag.intent(local: NSPoint(x: 200, y: size.height - 2), size: size, docked: .top, inGrip: false) == .dragWindow)
+        let header = NSPoint(x: 219, y: size.height - 22)
+        for edge in [nil, DockEdge.left, DockEdge.right, DockEdge.top, DockEdge.bottom] as [DockEdge?] {
+            #expect(WallDrag.intent(local: header, size: size, docked: edge, inGrip: true) == .dragWindow)
+        }
+        let corner = NSPoint(x: size.width - 4, y: size.height - 4)
+        #expect(WallDrag.intent(local: corner, size: size, docked: .right, inGrip: false) == .dragWindow)
+    }
+
+    @Test func headerCenterAndRightStayOnTheHUD() {
+        let size = NSSize(width: 438, height: 640)
+        let points = [
+            NSPoint(x: 40, y: size.height - 22),
+            NSPoint(x: 219, y: size.height - 8),
+            NSPoint(x: 219, y: size.height - 22),
+            NSPoint(x: 219, y: size.height - 44),
+            NSPoint(x: 400, y: size.height - 22),
+        ]
+        for point in points {
+            for edge in [nil, DockEdge.left, DockEdge.right, DockEdge.top, DockEdge.bottom] as [DockEdge?] {
+                #expect(WallDrag.intent(local: point, size: size, docked: edge, inGrip: true) == .dragWindow)
+            }
+        }
+        #expect(HeaderShield.paintedAlpha > 0)
+        #expect(!HeaderOcclusion.claimsClick(alpha: 0, ignoresMouseEvents: false))
+        #expect(HeaderOcclusion.claimsClick(alpha: HeaderShield.paintedAlpha, ignoresMouseEvents: false))
+        #expect(!HeaderOcclusion.claimsClick(alpha: 1, ignoresMouseEvents: true))
+    }
+
+    @Test func savingASunoPlanShowsThePlanAndDateOnTheRow() throws {
+        let spec = try #require(ProviderCatalog.spec("suno"))
+        let stale = ExtraSources.subscriptionSnapshot(spec, plan: "", renewal: "")
+        let shown = SubscriptionRows.apply([stale]) { id in
+            #expect(id == "suno")
+            return ("Premier", "2026-12-15")
+        }
+        let row = try #require(shown.first)
+        #expect(row.plan == "Premier")
+        let text = row.windows.map { $0.notice ?? $0.detail ?? "" }.joined(separator: " ")
+        #expect(text.contains("2026-12-15"))
+        #expect(!text.contains("renewal date not set"))
+        let perplexity = try #require(ProviderCatalog.spec("perplexity"))
+        let also = SubscriptionRows.apply([ExtraSources.subscriptionSnapshot(perplexity, plan: "", renewal: "")]) { _ in
+            ("Pro", "2027-01-02")
+        }
+        #expect(also[0].plan == "Pro")
+        #expect(also[0].windows.contains { ($0.notice ?? "").contains("2027-01-02") })
+        let replit = try #require(ProviderCatalog.spec("replit"))
+        let saved = ExtraSources.subscriptionSnapshot(replit, plan: "Core", renewal: "2026-12-20")
+        #expect(saved.plan == "Core")
+        #expect(saved.windows.contains { $0.notice == "l10n:sub.replitAllowanceCore" })
+        #expect(saved.windows.contains { $0.notice == "l10n:sub.liveUnavailable" })
+        #expect(saved.windows.allSatisfy { !$0.gauged })
+        let applied = SubscriptionRows.apply([saved]) { id in
+            #expect(id == "replit")
+            return ("Pro", "2027-02-01")
+        }
+        #expect(applied[0].plan == "Pro")
+        #expect(applied[0].windows.contains { $0.notice == "l10n:sub.replitAllowancePro" })
+    }
 }

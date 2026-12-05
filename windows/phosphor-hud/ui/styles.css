@@ -102,6 +102,13 @@ main {
   padding: 6px 8px 8px;
 }
 
+.group {
+  margin: 8px 6px 0;
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--dim);
+}
+
 .row {
   padding: 8px 6px;
   border-bottom: 1px solid var(--line);
