@@ -1,3 +1,9 @@
+Phosphor 0.4.38
+
+Test build. Not the public latest. The public latest stays 0.4.15.
+
+Command-Shift-M is a system hotkey, so it shows the HUD while another app is front and the panel is hidden. The hidden-panel alert's OK, Return, and Escape dismiss it, and Show or the hotkey closes that alert if it is still open.
+
 Phosphor 0.4.37
 
 Test build. Not the public latest. The public latest stays 0.4.15.

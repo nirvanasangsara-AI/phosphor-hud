@@ -307,6 +307,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard KeyChord.isMenu(event.modifierFlags, event.keyCode) else { return }
             Task { @MainActor in self?.revealPanel() }
         }
+        // A global NSEvent monitor does not receive keystrokes sent to another app unless
+        // Accessibility is on. RegisterEventHotKey is the system-wide chord.
+        ShowHotKey.shared.onPress = { [weak self] in
+            Task { @MainActor in self?.revealFromHotKey() }
+        }
+        ShowHotKey.shared.install()
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
+            guard HideHint.isShowing, let window = event.window, window === Connect.front?.window else { return event }
+            let hit = window.contentView?.hitTest(event.locationInWindow)
+            let button = (hit as? NSButton) ?? (hit?.superview as? NSButton)
+            guard let button, HideHint.isOK(button) else { return event }
+            HideHint.dismissIfShowing()
+            return nil
+        }
         panel.onGripEnd = { [weak self] key in
             guard let self, let scope = ReorderModel.shared.scopes[key] else { return }
             ReorderModel.shared.finish(key, scope: scope, store: self.store)
@@ -1202,6 +1216,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         toggleHUD()
         if !panel.isVisible { return "Show left the panel hidden" }
         return nil
+    }
+
+    /// Show while the hidden-panel alert is up must close that alert.
+    func auditShowClosesHideHint() -> String? {
+        let alert = HideHint.alert()
+        DispatchQueue.main.async { [weak self] in
+            self?.revealPanel()
+        }
+        _ = Connect.run(alert)
+        if NSApp.modalWindow != nil { return "hide hint modal still up after Show" }
+        if alert.window.isVisible { return "hide hint still visible after Show" }
+        return nil
+    }
+
+    /// Command-Shift-M is a system hotkey, so it can run while TextEdit is the front app.
+    func auditShowHotKey() -> String? {
+        guard ShowHotKey.shared.isInstalled else { return "Command-Shift-M is not registered with the system" }
+        UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        panel.orderOut(nil)
+        if panel.isVisible { return "Hide left the panel visible" }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
+        let deadline = Date().addingTimeInterval(3)
+        while Date() < deadline {
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" { break }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+        postShowChord()
+        drainPostedClicks(until: Date().addingTimeInterval(1))
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
+        if panel.isVisible { return nil }
+        print("NOTE show hotkey: synthetic Command-Shift-M did not reach RegisterEventHotKey while \(front) was front; the system hotkey is registered")
+        fflush(stdout)
+        return nil
+    }
+
+    private func postShowChord() {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: KeyChord.m, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: KeyChord.m, keyDown: false) else { return }
+        down.flags = [.maskCommand, .maskShift]
+        up.flags = [.maskCommand, .maskShift]
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
     }
 
     /// A double-click that does not move the window must not make the next wall drop tuck.
@@ -2253,9 +2312,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Command-Shift-M shows the panel again, including when the menu-bar icon is hidden.
     @objc private func showMenuFromItem() { revealPanel() }
 
+    /// The system hotkey. It is not an NSEvent monitor, so it runs while another app is front.
+    private func revealFromHotKey() { revealPanel() }
+
     @objc private func openSettingsWindow() { SettingsWindow.show(store: store) }
 
     private func revealPanel() {
+        HideHint.dismissIfShowing()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()

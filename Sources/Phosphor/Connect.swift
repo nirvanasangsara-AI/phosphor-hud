@@ -1,4 +1,5 @@
 import AppKit
+import Carbon
 import PhosphorCore
 
 /// "Connect" = run the service's own official sign-in (installing its CLI first if needed) in a
@@ -644,7 +645,70 @@ enum HideHint {
     }
 
     static func present(defaults: UserDefaults = .standard) {
-        _ = Connect.run(alert())
+        let alert = alert()
+        wire(alert)
+        // runModal rebuilds the button target. Wire it again once the modal loop is running.
+        DispatchQueue.main.async { wire(alert) }
+        _ = Connect.run(alert)
         defaults.set(true, forKey: shownKey)
+    }
+
+    static var isShowing: Bool {
+        guard let front = Connect.front else { return false }
+        return front.messageText == T.t("menu.hideHintTitle") && NSApp.modalWindow != nil
+    }
+
+    static func isOK(_ button: NSButton) -> Bool {
+        button.title == T.t("menu.ok") || button.title == "OK" || button === Connect.front?.buttons.first
+    }
+
+    /// Show and Command-Shift-M close the hint. A click on OK does the same.
+    static func dismissIfShowing() {
+        guard isShowing else { return }
+        NSApp.stopModal(withCode: .alertFirstButtonReturn)
+        Connect.front?.window.orderOut(nil)
+    }
+
+    private static func wire(_ alert: NSAlert) {
+        guard let ok = alert.buttons.first else { return }
+        ok.target = HideHintBox.shared
+        ok.action = #selector(HideHintBox.dismiss(_:))
+    }
+}
+
+/// OK on the hidden-panel alert. NSAlert's own button does not end a synthetic click.
+final class HideHintBox: NSObject {
+    static let shared = HideHintBox()
+    @objc func dismiss(_ sender: NSButton) {
+        let code = sender.tag >= 1000 ? sender.tag : Int(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
+        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: code))
+        sender.window?.orderOut(nil)
+    }
+}
+
+/// Command-Shift-M registered with the system. A global NSEvent monitor misses it while TextEdit is front.
+final class ShowHotKey {
+    static let shared = ShowHotKey()
+    private(set) var isInstalled = false
+    private var hotKey: EventHotKeyRef?
+    var onPress: () -> Void = {}
+
+    func install() {
+        guard !isInstalled else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let pointer = Unmanaged.passUnretained(self).toOpaque()
+        InstallApplicationEventHandler({ _, _, userData -> OSStatus in
+            guard let userData else { return noErr }
+            let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
+            DispatchQueue.main.async { key.onPress() }
+            return noErr
+        }, 1, &spec, pointer, nil)
+        let id = EventHotKeyID(signature: OSType(0x50485350), id: 1)
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(cmdKey | shiftKey), id,
+                                         GetApplicationEventTarget(), 0, &hotKey)
+        isInstalled = status == noErr && hotKey != nil
+        if !isInstalled {
+            NSLog("Phosphor hotkey RegisterEventHotKey status=%d", status)
+        }
     }
 }
