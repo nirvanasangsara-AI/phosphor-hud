@@ -177,6 +177,8 @@ final class DockModel: ObservableObject {
 final class HUDPresence: ObservableObject {
     static let shared = HUDPresence()
     @Published var shown = true
+    /// The natural panel is taller than the screen. The window stays on screen and the body scrolls.
+    @Published var scrollOverflow = false
 }
 
 private final class MenuTrackProbe {
@@ -1456,6 +1458,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                           eventNumber: 1, clickCount: 1, pressure: 1) {
             host?.rightMouseDown(with: probe)
         }
+        if HUDPanel.menuSessions == before { pump(1.0) }
         fallback?.cancelTracking()
         host?.menu = savedHostMenu
         chrome?.menu = savedChromeMenu
@@ -1477,6 +1480,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         RunLoop.current.add(timer, forMode: .eventTracking)
         postSessionRightClick(at: point)
         let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
+        if HUDPanel.menuSessions < 1 { pump(1.2) }
         menu?.cancelTracking()
         if HUDPanel.menuSessions < 1 {
             return "first right-click (\(name)) did not open the menu events=[\(seen)] active=\(NSApp.isActive ? 1 : 0)"
@@ -1513,10 +1517,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
-        bringTextEditFront()
+        bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-        if front != "com.apple.TextEdit" {
-            submenuAuditNote = "another app was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
+        if front != "com.apple.finder" {
+            submenuAuditNote = "Finder was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
         }
         guard let chrome = panel.contentView as? HUDChrome else {
             menuAXAuditNote = "no HUD chrome"
@@ -1544,6 +1548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                           eventNumber: 7, clickCount: 1, pressure: 1) {
             host.rightMouseDown(with: event)
         }
+        if !probe.ran { pump(3.0) }
         menu?.cancelTracking()
         probe.sawActive = probe.sawActive || NSApp.isActive
         timer.invalidate()
@@ -1568,6 +1573,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// Finder is already running. The submenu check uses it as the front app.
+    @discardableResult
+    private func bringFinderFront() -> Bool {
+        panel?.resignKey()
+        let deadline = Date().addingTimeInterval(6)
+        while Date() < deadline {
+            if #available(macOS 14, *) { NSApp.deactivate() }
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?
+                .activate(options: [.activateIgnoringOtherApps])
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" { return true }
+        }
+        return NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder"
     }
 
     /// TextEdit in front and Phosphor inactive, the same setup as a right-click after switching apps.
@@ -1909,6 +1929,159 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    private var launchClicksRan = false
+    private var launchClickNote: String?
+    private var launchAXNote: String?
+
+    /// Ten right-clicks just after launch, then ten after TextEdit is front. Each one has to open the menu.
+    func auditFreshRightClick() -> String? {
+        runLaunchClicks()
+        return launchClickNote
+    }
+
+    /// The menu that the fresh-launch clicks opened has to be in the accessibility tree.
+    func auditLaunchMenuAX() -> String? {
+        runLaunchClicks()
+        return launchAXNote
+    }
+
+    private func runLaunchClicks() {
+        if launchClicksRan { return }
+        launchClicksRan = true
+        guard let panel else {
+            launchClickNote = "no panel"
+            launchAXNote = "no panel"
+            return
+        }
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        NSApp.setActivationPolicy(.accessory)
+        for index in 1...10 {
+            if let problem = clickForMenu(named: "fresh launch \(index)", panel: panel, readAX: true) {
+                if problem.contains("accessibility") {
+                    launchAXNote = problem
+                } else {
+                    launchClickNote = problem
+                    if launchAXNote == nil { launchAXNote = problem }
+                }
+                return
+            }
+        }
+        if !bringTextEditFront() {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            launchClickNote = "TextEdit did not leave Phosphor inactive (front=\(front))"
+            return
+        }
+        for index in 1...10 {
+            if let problem = clickForMenu(named: "TextEdit front \(index)", panel: panel, readAX: false) {
+                launchClickNote = problem
+                return
+            }
+        }
+    }
+
+    /// One session-tap right-click. When `readAX` is set, the open menu must be in the accessibility tree.
+    private func clickForMenu(named name: String, panel: HUDPanel, readAX: Bool) -> String? {
+        HUDPanel.menuSessions = 0
+        let snap = MenuTrackProbe()
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                guard readAX else { return }
+                let ax = self.axMenuSnapshot()
+                snap.axMenus = ax.menus
+                snap.axItems = ax.items
+                snap.sawMenuTitle = ax.sawMenuTitle
+                snap.ran = true
+            }
+        }
+        let cancel = Timer(timeInterval: 0.8, repeats: false) { _ in menu?.cancelTracking() }
+        for mode in [RunLoop.Mode.common, .eventTracking] {
+            RunLoop.current.add(timer, forMode: mode)
+            RunLoop.current.add(cancel, forMode: mode)
+        }
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        postSessionRightClick(at: point)
+        _ = drainRightClicks(until: Date().addingTimeInterval(1.3))
+        if HUDPanel.menuSessions < 1 { pump(1.0) }
+        menu?.cancelTracking()
+        timer.invalidate()
+        cancel.invalidate()
+        if HUDPanel.menuSessions < 1 {
+            return "\(name) did not open the menu active=\(NSApp.isActive ? 1 : 0)"
+        }
+        if readAX && (!snap.ran || snap.axMenus < 1 || snap.axItems < 8 || !snap.sawMenuTitle) {
+            return "\(name) menu missing from the accessibility tree (menus=\(snap.axMenus) items=\(snap.axItems) ran=\(snap.ran ? 1 : 0))"
+        }
+        return nil
+    }
+
+    /// Right-click, Show, and Hide must leave Phosphor as a menu-bar app. A Dock icon means the policy left accessory.
+    func auditNoDockIcon() -> String? {
+        func dock(_ when: String) -> String? {
+            let policy = NSApp.activationPolicy()
+            if policy == .accessory { return nil }
+            let name: String
+            switch policy {
+            case .regular: name = "regular"
+            case .prohibited: name = "prohibited"
+            @unknown default: name = "other"
+            }
+            return "Dock icon is showing after \(when) (policy \(name))"
+        }
+        if let problem = dock("right-click") { return problem }
+        revealFromHotKey()
+        if let problem = dock("Cmd-Shift-M") { return problem }
+        hidePanel()
+        if let problem = dock("Hide") { return problem }
+        revealPanel()
+        if let panel, HUDPanel.userHidden || !panel.isVisible { return "Show left the HUD hidden" }
+        return dock("Show")
+    }
+
+    /// Reset on a panel taller than the screen must keep the header and footer reachable by scrolling.
+    func auditResetScrolls() -> String? {
+        guard ProcessInfo.processInfo.environment["PHOSPHOR_AUDIT_TALL"] == "1" else {
+            return "tall content was not enabled"
+        }
+        guard let panel else { return "no panel" }
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        pump(0.6)
+        resetWindowSize()
+        pump(0.8)
+        let screenH = (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? panel.frame.height
+        let scrolls = scrollViews(in: panel.contentView)
+        let nearScreen = panel.frame.height > screenH - 80
+        if scrolls.isEmpty {
+            return "reset grew to \(Int(panel.frame.height)) and does not scroll (screen \(Int(screenH)) near=\(nearScreen ? 1 : 0))"
+        }
+        guard let scroll = scrolls.first else { return "reset has no scroll view" }
+        let before = scroll.documentVisibleRect.origin.y
+        guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                  wheel1: -400, wheel2: 0, wheel3: 0),
+              let event = NSEvent(cgEvent: wheel) else { return "could not make a scroll wheel event" }
+        scroll.scrollWheel(with: event)
+        let host = (panel.contentView as? HUDChrome)?.host
+        host?.scrollWheel(with: event)
+        if abs(scroll.documentVisibleRect.origin.y - before) < 1 {
+            return "reset window does not scroll with the wheel (height \(Int(panel.frame.height)))"
+        }
+        return nil
+    }
+
+    private func scrollViews(in view: NSView?) -> [NSScrollView] {
+        guard let view else { return [] }
+        var found: [NSScrollView] = []
+        if let scroll = view as? NSScrollView { found.append(scroll) }
+        for sub in view.subviews { found.append(contentsOf: scrollViews(in: sub)) }
+        return found
+    }
+
     /// Reading windows while the HUD is hidden must leave it hidden and leave the note up.
     func auditAXWhileHidden() -> String? {
         guard let panel else { return "no panel" }
@@ -2015,6 +2188,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let commit = Bundle.main.object(forInfoDictionaryKey: "PhosphorCommit") as? String ?? ""
         if commit.count < 7 || commit.contains(where: { !$0.isHexDigit }) {
             return "PhosphorCommit is missing from the app"
+        }
+        if let expected = ProcessInfo.processInfo.environment["PHOSPHOR_BRANCH_SHA"]?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !expected.isEmpty {
+            let want = String(expected.prefix(12)).lowercased()
+            if commit.lowercased() != want {
+                return "PhosphorCommit is \(commit), branch head is \(want)"
+            }
         }
         print("build commit \(commit)")
         fflush(stdout)

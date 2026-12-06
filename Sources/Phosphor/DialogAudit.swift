@@ -15,6 +15,10 @@ enum DialogAudit {
     static func run(_ app: AppDelegate) -> Int32 {
         print("AUDIT start \(Phosphor.version)")
         fflush(stdout)
+        record("fresh right-click", app.auditFreshRightClick())
+        record("menu accessibility launch", app.auditLaunchMenuAX())
+        record("no dock icon", app.auditNoDockIcon())
+        record("reset scrolls", app.auditResetScrolls())
         var failures: [String] = []
         func record(_ name: String, _ problem: String?) {
             if let problem {

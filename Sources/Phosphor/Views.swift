@@ -43,7 +43,7 @@ struct RootView: View {
             collapsedStrip(theme, now: now)
                 .fixedSize()
                 .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
-        } else if prefs.hudUserSized, prefs.hudWidth >= 240, prefs.hudHeight >= 140 {
+        } else if presence.scrollOverflow || (prefs.hudUserSized && prefs.hudWidth >= 240 && prefs.hudHeight >= 140) {
             ScrollView(.vertical, showsIndicators: false) {
                 panel(theme, now: now)
             }
@@ -193,6 +193,9 @@ struct RootView: View {
                 if prefs.showChart { UsageChartView(logs: store.logs, theme: theme, extraLegend: devinLegend) }
             }
             UnusedServices(store: store, theme: theme, now: now)
+            if ProcessInfo.processInfo.environment["PHOSPHOR_AUDIT_TALL"] == "1" {
+                Color.clear.frame(height: 4000)
+            }
             PanelIdentity(theme: theme)
         }
         .id(prefs.language)   // redraw burn-rate lines and menus when the language changes

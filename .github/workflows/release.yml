@@ -187,6 +187,9 @@ jobs:
           echo "NOTARIZED=true" >> "$GITHUB_ENV"
 
       - name: Launch the packaged app
+        env:
+          PHOSPHOR_BRANCH_SHA: ${{ github.event.pull_request.head.sha }}
+          PHOSPHOR_AUDIT_TALL: "1"
         run: |
           set -euo pipefail
           ./scripts/launch-packaged.sh dist/Phosphor.zip dist/Phosphor.dmg
