@@ -44,12 +44,18 @@ final class UsageStore: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static var alertMemoryFile: URL { Paths.support.appendingPathComponent("alerts-memory.json") }
     static var alertSettingsFile: URL { Paths.config.appendingPathComponent(AlertSettings.file) }
+    /// One copy for the menu and for Settings. A change in either place updates the other.
+    @Published var alertSettings: AlertSettings {
+        didSet { persistAlertSettings() }
+    }
     private let demoSource = DemoSource()
 
     /// Fixed order for the native three; everything else is sorted by name.
     private let order = ["claude", "codex", "antigravity", "grok", "grokbot", "copilot", "muse"]
 
     init(demo: Bool) {
+        let loaded = (try? Data(contentsOf: Self.alertSettingsFile)).map(AlertSettings.decode) ?? AlertSettings()
+        self.alertSettings = loaded
         self.demo = demo
         self.history = History(persist: !demo)
         self.logs = UsageLogs(load: !demo)
@@ -73,14 +79,11 @@ final class UsageStore: ObservableObject {
            let m = try? JSONDecoder().decode(AlertMemory.self, from: d) { alertMemory = m }
     }
 
-    /// Notification settings from ~/.config/phosphor/alerts.json (defaults when absent).
-    var alertSettings: AlertSettings {
-        get { (try? Data(contentsOf: Self.alertSettingsFile)).map(AlertSettings.decode) ?? AlertSettings() }
-        set {
-            try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
-            let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try? e.encode(newValue).write(to: Self.alertSettingsFile, options: .atomic)
-        }
+    private func persistAlertSettings() {
+        try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(alertSettings).write(to: Self.alertSettingsFile, options: .atomic)
     }
 
     func start() {

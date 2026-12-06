@@ -18,8 +18,9 @@ struct UsageChartView: View {
     @StateObject private var explain = HoverState()
 
     private let chartHeight: CGFloat = 96
-    private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
-    private var bars: [ChartBar] { UsageChartModel.bars(slots: slots, totals: logs.daily, cost: showCost) }
+    private var picture: UsageLogs.ChartPicture { logs.chart(cost: showCost) }
+    private var slots: [String] { picture.slots }
+    private var bars: [ChartBar] { picture.bars }
     private var showCost: Bool { prefs.chartCost && logs.pricesReady }
     /// Hover wins so the bar under the pointer is the one on screen. A click keeps that day after the pointer leaves.
     private var shownDay: String? { hoverDay ?? pinnedDay }
@@ -208,7 +209,7 @@ struct UsageChartView: View {
     }
 
     private func dayNotes(day: String, detail: UsageChartModel.DayDetail, services: [UsageLedger.DayServiceUse]) -> [DayCardNotes.Row] {
-        let slots = UsageChartModel.slots(now: Date(), tz: .current)
+        let slots = self.slots
         let sum = slots.reduce(0) { acc, key in
             acc + logs.daily.filter { $0.day == key }.reduce(0) { $0 + $1.tokens }
         }

@@ -1,4 +1,5 @@
 import AppKit
+import Darwin
 import SwiftUI
 import Combine
 import ServiceManagement
@@ -172,6 +173,13 @@ final class DockModel: ObservableObject {
     var tucked: Bool { edge != nil && !open }
 }
 
+/// The HUD view draws only while the user has it open. Hiding it stops the redraws.
+@MainActor
+final class HUDPresence: ObservableObject {
+    static let shared = HUDPresence()
+    @Published var shown = true
+}
+
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
@@ -194,6 +202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// When the pointer first touched the screen edge. Opening waits for `EdgeDock.wallDwell`.
     private var wallSince: Date?
     private var hoverInside = false
+    private var menuTracking = false
     /// A header double-click folded the panel while the pointer was still on it.
     /// Hover must not open it again until the pointer leaves.
     private var headerFoldPinned = false
@@ -204,10 +213,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var animateNextResize = false
 
     func applicationDidBecomeActive(_ notification: Notification) {
-        HideHint.dismiss()
-        guard panel != nil, !panel.isVisible else { return }
-        panel.orderFrontRegardless()
-        if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
+        // Accessibility clients activate the app while reading windows. That is not a Show.
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -216,6 +222,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.applicationIconImage = ServiceIcon.mark("phosphor")
         panel = HUDPanel()
         panel.onUserResize = { [weak self] size in
             guard let self else { return }
@@ -332,6 +339,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard frame.insetBy(dx: -4, dy: -4).contains(screen) else { return event }
             HideHint.dismiss()
             return nil
+        }
+        HUDPanel.onRightClick = { [weak self] event in
+            MainActor.assumeIsolated { self?.openHUDContextMenu(event) ?? false }
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
+            if HUDPanel.onRightClick?(event) == true { return nil }
+            return event
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
@@ -1299,12 +1313,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let owner = NSWindow.windowNumber(at: ok, belowWindowWithWindowNumber: 0)
             return "\(stuck) \(prepared) owner=\(owner) hint=\(HideHint.windowNumber) events=[\(seen)]"
         }
+        UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        hidePanel()
         HideHint.present()
         applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
-        if let stuck = hideHintStuck("Dock") { return stuck }
-        HideHint.present()
+        _ = panel.accessibilityFrame()
+        _ = panel.accessibilityChildren()
+        for window in NSApp.windows { _ = window.accessibilityFrame() }
+        if panel.isVisible { return "AX query showed the hidden HUD" }
+        if !HideHint.isShowing { return "AX query closed the hide hint" }
         _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
         if let stuck = hideHintStuck("reopen") { return stuck }
+        if !panel.isVisible { return "Dock reopen left the HUD hidden" }
         HideHint.present()
         guard let menu = statusItem?.menu else { return "no status menu" }
         menuWillOpen(menu)
@@ -1322,6 +1342,176 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if HideHint.isShowing || HideHint.isListed { return "hide hint stayed up after close" }
         }
         return nil
+    }
+
+    /// The first right-click after launch opens the menu. A later click is not required.
+    func auditFirstRightClick() -> String? {
+        guard let panel else { return "no panel" }
+        guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        let vis = screen.visibleFrame
+        let size = NSSize(width: min(360, vis.width * 0.4), height: min(280, vis.height * 0.4))
+        panel.place(NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2,
+                           width: size.width, height: size.height), reason: "audit-right-click")
+        pump(0.3)
+        HUDPanel.menuSessions = 0
+        let local = NSPoint(x: min(80, panel.frame.width / 2), y: max(4, panel.frame.height - 6))
+        let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        let timer = Timer(timeInterval: 0.35, repeats: false) { _ in NSMenu.cancelTracking() }
+        RunLoop.current.add(timer, forMode: .common)
+        RunLoop.current.add(timer, forMode: .eventTracking)
+        postRightClick(at: screen)
+        let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
+        NSMenu.cancelTracking()
+        if HUDPanel.menuSessions < 1 {
+            return "first right-click did not open the menu events=[\(seen)]"
+        }
+        return nil
+    }
+
+    /// Reading windows while the HUD is hidden must leave it hidden and leave the note up.
+    func auditAXWhileHidden() -> String? {
+        guard let panel else { return "no panel" }
+        UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        if !panel.isVisible { revealPanel() }
+        hidePanel()
+        HideHint.present()
+        applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        _ = panel.accessibilityFrame()
+        _ = panel.accessibilityChildren()
+        _ = panel.accessibilityParent()
+        for window in NSApp.windows {
+            _ = window.accessibilityFrame()
+            _ = window.accessibilityChildren()
+        }
+        if panel.isVisible { return "AX query showed the hidden HUD" }
+        if !HideHint.isShowing { return "AX query closed the hide hint" }
+        revealPanel()
+        if !panel.isVisible { return "Show left the HUD hidden after the AX query" }
+        if HideHint.isShowing { return "Show left the hide hint up after the AX query" }
+        return nil
+    }
+
+    /// While the HUD is hidden, usage stats stay cached and the process stays near idle.
+    func auditIdleCPU() -> String? {
+        guard let panel else { return "no panel" }
+        UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        HideHint.dismiss()
+        if panel.isVisible { hidePanel() }
+        pump(0.3)
+        let builds = UsageLogs.chartBuilds
+        let start = processCPUSeconds()
+        let wall = Date()
+        pump(1.5)
+        let used = processCPUSeconds() - start
+        let elapsed = Date().timeIntervalSince(wall)
+        revealPanel()
+        if UsageLogs.chartBuilds > builds {
+            return "usage stats were rebuilt while the HUD was hidden"
+        }
+        if start < 0 || used < 0 { return "could not sample process CPU" }
+        let ratio = elapsed > 0 ? used / elapsed : 1
+        print(String(format: "idle CPU %.2f%%", ratio * 100))
+        fflush(stdout)
+        if ratio > 0.03 {
+            return String(format: "idle CPU %.1f%% while the HUD was hidden", ratio * 100)
+        }
+        return nil
+    }
+
+    /// The menu and Settings read one sound setting.
+    func auditSharedSound() -> String? {
+        let before = store.alertSettings.soundEnabled
+        var next = store.alertSettings
+        next.soundEnabled = !before
+        store.alertSettings = next
+        let live = store.alertSettings.soundEnabled
+        let disk = (try? Data(contentsOf: UsageStore.alertSettingsFile)).map(AlertSettings.decode)?.soundEnabled
+        next.soundEnabled = before
+        store.alertSettings = next
+        if live == before { return "the sound setting did not change" }
+        if disk != !before { return "Settings would still show the old sound checkbox" }
+        return nil
+    }
+
+    /// Every provider dialog icon is a logo or a drawn monogram, never the blank app icon.
+    func auditDialogIcons() -> String? {
+        let ids = ["claude", "codex", "gemini", "cursor", "copilot", "grok", "deepseek"]
+        for id in ids {
+            let image = ServiceIcon.mark(id)
+            if image.size.width < 8 || image.size.height < 8 { return "\(id) icon is empty" }
+            if image === NSApp.applicationIconImage { return "\(id) uses the blank app icon" }
+            if !ServiceIcon.hasInk(image) { return "\(id) icon draws nothing" }
+        }
+        return nil
+    }
+
+    /// A right-click on the HUD background. The window does not have to be key already.
+    private func openHUDContextMenu(_ event: NSEvent) -> Bool {
+        guard let panel, panel.isVisible, !HUDPanel.userHidden, NSApp.modalWindow == nil else { return false }
+        let local: NSPoint
+        if event.window === panel {
+            local = event.locationInWindow
+        } else {
+            let screen = event.window.map {
+                $0.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
+            } ?? NSEvent.mouseLocation
+            guard panel.frame.insetBy(dx: -2, dy: -2).contains(screen) else { return false }
+            local = panel.convertPoint(fromScreen: screen)
+        }
+        if panel.providerKey(at: local) != nil { return false }
+        guard !menuTracking else { return true }
+        guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
+        menuTracking = true
+        defer { menuTracking = false }
+        if !panel.isKeyWindow { panel.makeKey() }
+        HUDTips.dismiss()
+        menu.popUp(positioning: nil, at: local, in: view)
+        return true
+    }
+
+    private func postRightClick(at point: NSPoint) {
+        warpMouse(point)
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: primary - point.y)
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        for type in [CGEventType.rightMouseDown, CGEventType.rightMouseUp] {
+            guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                      mouseCursorPosition: cg, mouseButton: .right) else { continue }
+            event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    private func drainRightClicks(until limit: Date) -> String {
+        var seen: [String] = []
+        while Date() < limit {
+            let slice = Date().addingTimeInterval(0.05)
+            guard let event = NSApp.nextEvent(matching: [.rightMouseDown, .rightMouseUp],
+                                              until: slice, inMode: .default, dequeue: true) else { continue }
+            seen.append("\(event.type.rawValue)@\(event.window?.windowNumber ?? -1)")
+            NSApp.sendEvent(event)
+        }
+        return seen.joined(separator: ",")
+    }
+
+    private func processCPUSeconds() -> Double {
+        var info = task_thread_times_info_data_t()
+        var count = mach_msg_type_number_t(TASK_THREAD_TIMES_INFO_COUNT)
+        let result = withUnsafeMutablePointer(to: &info) {
+            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                task_info(mach_task_self_, task_flavor_t(TASK_THREAD_TIMES_INFO), $0, &count)
+            }
+        }
+        guard result == KERN_SUCCESS else { return -1 }
+        let user = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1_000_000
+        let system = Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000
+        return user + system
     }
 
     /// Idle means no dock timer and no hover timer. Those run only while docked or while the pointer moves.
@@ -2022,7 +2212,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func pollHover() {
-        guard prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick, let panel else { return }
+        guard let panel, panel.isVisible, !HUDPanel.userHidden else { return }
+        guard prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick else { return }
         let inside = DetailWindows.contains(NSEvent.mouseLocation, panel: panel) && !panel.ignoresMouseEvents
         if prefs.collapse.mode == .doubleClick {
             if !inside {
@@ -2436,6 +2627,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        HUDPanel.menuSessions += 1
         HUDPanel.menuIsOpen = true
         clearPendingCollapse()
         HUDTips.dismiss()
@@ -2498,6 +2690,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openSettingsWindow() { SettingsWindow.show(store: store) }
 
     private func revealPanel() {
+        HUDPanel.userHidden = false
+        HUDPresence.shared.shown = true
         HideHint.dismiss()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
@@ -2508,6 +2702,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Command-W hides the panel and, the first time, says how to bring it back.
     private func hidePanel() {
         let showHint = !UserDefaults.standard.bool(forKey: HideHint.shownKey)
+        HUDPanel.userHidden = true
+        HUDPresence.shared.shown = false
         NSApp.setActivationPolicy(.regular)
         panel.orderOut(nil)
         // The menu is still tracking when Hide is chosen. Showing the hint on this
@@ -2563,7 +2759,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             let alert = NSAlert()
             alert.messageText = T.t("menu.claudeResets")
-            if let icon = ServiceIcon.logo("claude") { alert.icon = icon }
+            alert.icon = ServiceIcon.mark("claude")
             do {
                 let credits = try await ClaudeSource().resetCredits()
                 if credits.isEmpty {
@@ -2749,8 +2945,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.devAccount
         field.placeholderString = "login"
         alert.accessoryView = field
-        guard let login = Connect.confirmText(alert, fields: [field])?.first else { return }
-        store.dev.useAccount(login)
+        if let login = Connect.confirmOptional(alert, fields: [field])?.first, !login.isEmpty {
+            store.dev.useAccount(login)
+        }
     }
     @objc private func pickRepoRoots() {
         afterMenu { [weak self] in self?.presentRepoRoots() }
@@ -2806,9 +3003,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.resetFeedURL
         field.placeholderString = ResetFeed.feedURLPlaceholder
         alert.accessoryView = field
-        guard let url = Connect.confirmText(alert, fields: [field])?.first else { return }
-        prefs.resetFeedURL = url
-        store.resetNews.refreshIfDue(force: true)
+        if let url = Connect.confirmOptional(alert, fields: [field])?.first, !url.isEmpty {
+            prefs.resetFeedURL = url
+            store.resetNews.refreshIfDue(force: true)
+        }
     }
     @objc private func pickIconColor(_ sender: NSMenuItem) {
         guard let mode = sender.representedObject as? String else { return }

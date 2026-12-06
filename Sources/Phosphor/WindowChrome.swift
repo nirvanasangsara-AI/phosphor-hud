@@ -258,6 +258,27 @@ final class HUDPanel: NSPanel {
     static var yieldsKeyToDialog = false
     /// A menu is tracking. A click in that menu is not a header double-click.
     static var menuIsOpen = false
+    /// The user hid the panel. An accessibility query must not show it again.
+    static var userHidden = false
+    /// How many times a menu actually opened. The first right-click after launch must add one.
+    static var menuSessions = 0
+    /// The app handles the click. The panel uses this when the window itself does not.
+    static var onRightClick: ((NSEvent) -> Bool)?
+
+    override func orderFrontRegardless() {
+        if Self.userHidden { return }
+        super.orderFrontRegardless()
+    }
+
+    override func orderFront(_ sender: Any?) {
+        if Self.userHidden { return }
+        super.orderFront(sender)
+    }
+
+    override func makeKeyAndOrderFront(_ sender: Any?) {
+        if Self.userHidden { return }
+        super.makeKeyAndOrderFront(sender)
+    }
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
     /// Where the pointer was released. The audit sets this; a real drag uses the cursor.
@@ -432,13 +453,7 @@ final class HUDPanel: NSPanel {
                   p.x, frame.height - p.y, event.clickCount, ignoresMouseEvents ? 1 : 0, isKeyWindow ? 1 : 0)
         }
         if event.type == .rightMouseDown {
-            HUDTips.dismiss()
-            lastRightClick = event.locationInWindow
-            let onRow = MainActor.assumeIsolated { providerKey(at: event.locationInWindow) != nil }
-            if !onRow, let view = contentView, let menu = view.menu {
-                NSMenu.popUpContextMenu(menu, with: event, for: view)
-                return
-            }
+            if Self.onRightClick?(event) == true { return }
         }
         if event.type == .mouseMoved || event.type == .leftMouseDragged {
             updateResizeCursor(at: event.locationInWindow)

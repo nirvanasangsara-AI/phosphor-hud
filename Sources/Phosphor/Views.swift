@@ -9,33 +9,50 @@ struct RootView: View {
     @ObservedObject var prefs = Prefs.shared
     @ObservedObject var registry = ThemeRegistry.shared
     @ObservedObject private var dock = DockModel.shared
+    @ObservedObject private var presence = HUDPresence.shared
+    @State private var now = Date()
     var onResize: (CGSize) -> Void
+    private static let clock = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
 
     var body: some View {
         let theme = registry.theme(prefs.theme)
-        TimelineView(.periodic(from: .now, by: 20)) { ctx in
-            if dock.tucked {
-                RoundedRectangle(cornerRadius: 3, style: .continuous)
-                    .fill(theme.fg.opacity(0.72))
-                    .padding(3)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if !prefs.collapse.expanded {
-                collapsedStrip(theme, now: ctx.date)
-                    .fixedSize()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
-            } else if prefs.hudUserSized, prefs.hudWidth >= 240, prefs.hudHeight >= 140 {
-                ScrollView(.vertical, showsIndicators: false) {
-                    panel(theme, now: ctx.date)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Group {
+            if presence.shown {
+                live(theme, now: now)
             } else {
-                panel(theme, now: ctx.date)
-                    .fixedSize()
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+                Color.clear
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .coordinateSpace(name: "phosphor-hud")
+        .onReceive(Self.clock) { date in
+            guard presence.shown else { return }
+            now = date
+        }
+    }
+
+    /// Countdown text moves on the slow clock. The chart and the log lines stay cached until the data changes.
+    @ViewBuilder
+    private func live(_ theme: Theme, now: Date) -> some View {
+        if dock.tucked {
+            RoundedRectangle(cornerRadius: 3, style: .continuous)
+                .fill(theme.fg.opacity(0.72))
+                .padding(3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if !prefs.collapse.expanded {
+            collapsedStrip(theme, now: now)
+                .fixedSize()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+        } else if prefs.hudUserSized, prefs.hudWidth >= 240, prefs.hudHeight >= 140 {
+            ScrollView(.vertical, showsIndicators: false) {
+                panel(theme, now: now)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            panel(theme, now: now)
+                .fixedSize()
+                .onGeometryChange(for: CGSize.self) { $0.size } action: { onResize($0) }
+        }
     }
 
     /// One line: the title, the highest usage, and the soonest reset. The window keeps this height while folded.
@@ -83,6 +100,11 @@ struct RootView: View {
     }
 
     private func loggedLine(_ id: String) -> String? {
+        let stamp = "\(store.snapshots.count)|\(store.logs.snapshot.scannedAt?.timeIntervalSince1970 ?? 0)|\(store.logs.pricesReady)|\(prefs.language)"
+        return store.logs.cachedLine(id: id, stamp: stamp) { freshLoggedLine(id) }
+    }
+
+    private func freshLoggedLine(_ id: String) -> String? {
         let tipped = serviceTipIDs
         if tipped.contains(id), let snap = store.snapshots.first(where: { $0.id == id }) {
             let text = snap.windows.map { window in
@@ -1636,8 +1658,52 @@ final class HoverTipHost: NSView {
 // MARK: - Badge (monogram, or user-supplied icon)
 
 enum ServiceIcon {
-    static func image(_ id: String) -> NSImage {
-        logo(id) ?? NSApp.applicationIconImage
+    static func image(_ id: String) -> NSImage { mark(id) }
+
+    /// A file logo when one is installed, otherwise a drawn monogram. Never the blank app icon.
+    static func mark(_ id: String) -> NSImage {
+        if let logo = logo(id), logo.size.width > 1, logo.size.height > 1 { return logo }
+        return monogram(id)
+    }
+
+    static func hasInk(_ image: NSImage) -> Bool {
+        guard let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return false }
+        let width = rep.pixelsWide
+        let height = rep.pixelsHigh
+        guard width > 0, height > 0 else { return false }
+        let step = max(1, min(width, height) / 8)
+        for y in stride(from: 0, to: height, by: step) {
+            for x in stride(from: 0, to: width, by: step) {
+                if let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.2 { return true }
+            }
+        }
+        return false
+    }
+
+    private static func monogram(_ id: String) -> NSImage {
+        let info = ProviderInfo.lookup(id)
+        let side: CGFloat = 64
+        let image = NSImage(size: NSSize(width: side, height: side))
+        image.lockFocus()
+        fill(info.colorHex).setFill()
+        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: 14, yRadius: 14).fill()
+        let text = info.monogram as NSString
+        let font = NSFont.boldSystemFont(ofSize: text.length > 1 ? 22 : 28)
+        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+        let box = text.size(withAttributes: attrs)
+        text.draw(at: NSPoint(x: (side - box.width) / 2, y: (side - box.height) / 2), withAttributes: attrs)
+        image.unlockFocus()
+        return image
+    }
+
+    private static func fill(_ hex: String) -> NSColor {
+        var value: UInt64 = 0
+        let cleaned = hex.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        Scanner(string: cleaned).scanHexInt64(&value)
+        return NSColor(srgbRed: CGFloat((value >> 16) & 0xff) / 255,
+                       green: CGFloat((value >> 8) & 0xff) / 255,
+                       blue: CGFloat(value & 0xff) / 255,
+                       alpha: 1)
     }
 
     /// A real logo, or nil. The application icon is a blank square on an unsigned build.

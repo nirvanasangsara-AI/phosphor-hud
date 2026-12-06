@@ -108,7 +108,12 @@ enum DialogAudit {
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
         record("dialogs close clean", closeTheSeven())
         record("show hotkey", app.auditShowHotKey())
+        record("first right-click", app.auditFirstRightClick())
+        record("AX while hidden", app.auditAXWhileHidden())
+        record("idle CPU", app.auditIdleCPU())
         record("idle timers", app.auditIdleTimers())
+        record("shared sound", app.auditSharedSound())
+        record("dialog icons", app.auditDialogIcons())
         record("no leftover window", app.auditNoLeftoverWindow())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
@@ -589,12 +594,13 @@ enum DialogAudit {
         let (alert, fields) = make()
         let note = Note()
         _ = schedule(36) { note.text = keyProblem(expectingDefault: false) }
-        let values = Connect.confirmText(alert, fields: fields)
+        let values = Connect.confirmOptional(alert, fields: fields)
         AuditClock.ticket += 1
         drain()
-        if let values { write(values.joined(separator: "\n")) }
+        if let values, values.contains(where: { !$0.isEmpty }) { write(values.joined(separator: "\n")) }
         if let problem = note.text { return problem }
-        if read() != before || values != nil { return "empty return changed the saved value" }
+        if values == nil { return "empty return did not keep the current value" }
+        if read() != before { return "empty return changed the saved value" }
         if Connect.passedThroughReturns > beeps { return "empty return was passed to the system and beeps" }
         return hudKeyProblem()
     }
@@ -646,8 +652,9 @@ enum DialogAudit {
             if !modal.isKeyWindow || NSApp.keyWindow !== modal {
                 modal.makeKeyAndOrderFront(nil)
             }
-            if modal.frame.width < 80 || modal.frame.height < 40 {
-                modal.center()
+            if let problem = panelPlacement(modal) {
+                note.text = problem
+                return
             }
             let f = modal.frame
             place.text = "\(Int(f.minX)),\(Int(f.minY)) \(Int(f.width))x\(Int(f.height)) vis=\(modal.isVisible)"
@@ -712,6 +719,10 @@ enum DialogAudit {
             }
             if !modal.isKeyWindow {
                 modal.makeKeyAndOrderFront(nil)
+            }
+            if let problem = panelPlacement(modal) {
+                note.text = problem
+                return
             }
             if !modal.isKeyWindow { note.text = "save panel is not key" }
         }
@@ -802,6 +813,19 @@ enum DialogAudit {
     private static func appKitToCG(_ point: NSPoint) -> CGPoint {
         let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height ?? NSScreen.screens.first?.frame.height ?? 0
         return CGPoint(x: point.x, y: height - point.y)
+    }
+
+    /// Save and open panels sit in the middle of the screen, the same way the folder picker does.
+    private static func panelPlacement(_ panel: NSWindow) -> String? {
+        guard let screen = panel.screen?.visibleFrame ?? NSScreen.main?.visibleFrame else {
+            return "panel has no screen"
+        }
+        let dx = abs(panel.frame.midX - screen.midX)
+        let dy = abs(panel.frame.midY - screen.midY)
+        if dx > 140 || dy > 140 {
+            return "panel is not centered (dx \(Int(dx)) dy \(Int(dy)))"
+        }
+        return nil
     }
 
     private static func savePanel(name: String, png: Bool) -> NSSavePanel {

@@ -1,3 +1,9 @@
+Phosphor 0.4.43
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first right-click opens the menu. A Connect dialog shows that service's logo, or a drawn monogram when no logo file is installed. Usage totals are cached and the panel does not redraw them while it is hidden. Settings and the menu share the sound checkbox. Return on an empty GitHub account or feed field keeps the current value. Save and open panels open in the centre of the screen. Reading windows with the Accessibility API does not show a hidden HUD and does not close the hide note.
+
 Phosphor 0.4.42
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

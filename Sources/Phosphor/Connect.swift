@@ -165,7 +165,8 @@ enum Connect {
         holdHUDKey()
         defer { releaseHUDKey() }
         panel.level = .statusBar
-        if panel.frame.origin == .zero { panel.center() }
+        panel.isRestorable = false
+        panel.center()
         if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
         let response = panel.runModal()
         panel.orderOut(nil)
@@ -201,7 +202,7 @@ enum Connect {
                 && window.identifier?.rawValue.hasPrefix("Phosphor") == true
         }
         HUDPanel.yieldsKeyToDialog = stillOpen
-        guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+        guard !HUDPanel.userHidden, !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
         let deadline = Date().addingTimeInterval(0.4)
         while Date() < deadline {
             activateFront()
@@ -220,7 +221,7 @@ enum Connect {
                     && window.identifier?.rawValue.hasPrefix("Phosphor") == true
             }
             HUDPanel.yieldsKeyToDialog = stillOpen
-            guard !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
+            guard !HUDPanel.userHidden, !stillOpen, let hud = NSApp.windows.compactMap({ $0 as? HUDPanel }).first(where: \.isVisible) else { return }
             let deadline = Date().addingTimeInterval(0.4)
             while Date() < deadline {
                 activateFront()
@@ -235,6 +236,12 @@ enum Connect {
     }
 
     private static var textGates: [ObjectIdentifier: NonEmptyGate] = [:]
+
+    /// Return confirms even when every field is blank. The caller keeps the current value.
+    static func confirmOptional(_ alert: NSAlert, fields: [NSTextField]) -> [String]? {
+        guard run(alert) == .alertFirstButtonReturn else { return nil }
+        return fields.map { $0.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
+    }
 
     /// Save stays disabled until one field has text. An empty Return does not confirm.
     static func requireNonEmpty(_ alert: NSAlert, fields: [NSTextField]) {
@@ -431,7 +438,7 @@ enum Connect {
         let alert = NSAlert()
         alert.messageText = name
         alert.alertStyle = .informational
-        if let icon = ServiceIcon.logo(step.id) { alert.icon = icon }
+        alert.icon = ServiceIcon.mark(step.id)
         if let command = step.command {
             alert.informativeText = T.t("connect.willRun", command)
             alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -573,7 +580,7 @@ enum Connect {
         }()
         let ask = NSAlert()
         ask.messageText = spec.name
-        ask.icon = ServiceIcon.image(id)
+        ask.icon = ServiceIcon.mark(id)
         let admin = id == "openai-api" || id == "anthropic-api"
         ask.informativeText = T.t(admin ? "connect.adminKey" : "connect.keyConfirm", pageURL?.absoluteString ?? spec.name)
         ask.addButton(withTitle: T.t("menu.githubCancel"))
@@ -584,7 +591,7 @@ enum Connect {
         if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
         alert.messageText = spec.name
-        if let icon = ServiceIcon.logo(id) { alert.icon = icon }
+        alert.icon = ServiceIcon.mark(id)
         alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -617,7 +624,7 @@ enum Connect {
         guard let spec = ProviderCatalog.spec(id) else { return }
         let alert = NSAlert()
         alert.messageText = spec.name
-        if let icon = ServiceIcon.logo(id) { alert.icon = icon }
+        alert.icon = ServiceIcon.mark(id)
         alert.informativeText = T.t(id == "replit" ? "menu.replitPlanHelp" : "menu.planHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))

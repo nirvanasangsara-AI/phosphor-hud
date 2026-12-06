@@ -76,14 +76,7 @@ private struct SettingsForm: View {
             Toggle(T.t("menu.simpleView"), isOn: $prefs.simpleView)
             Toggle(T.t("menu.clickThrough"), isOn: $prefs.clickThrough)
             Toggle(T.t("menu.chart"), isOn: $prefs.showChart)
-            Toggle(T.t("menu.alertSound"), isOn: $soundOn)
-                .onAppear { soundOn = store.alertSettings.soundEnabled }
-                .onChange(of: soundOn) { _, on in
-                    var settings = store.alertSettings
-                    settings.soundEnabled = on
-                    store.alertSettings = settings
-                    SettingsWindow.retitle()
-                }
+            Toggle(T.t("menu.alertSound"), isOn: soundOn)
             Picker(T.t("menu.collapse"), selection: collapseMode) {
                 Text(T.t("menu.collapsePin")).tag(CollapseMode.pin.rawValue)
                 Text(T.t("menu.collapseDouble")).tag(CollapseMode.doubleClick.rawValue)
@@ -98,7 +91,13 @@ private struct SettingsForm: View {
         .onChange(of: prefs.language) { _, _ in SettingsWindow.retitle() }
     }
 
-    @State private var soundOn = false
+    private var soundOn: Binding<Bool> {
+        Binding(get: { store.alertSettings.soundEnabled }, set: { on in
+            var settings = store.alertSettings
+            settings.soundEnabled = on
+            store.alertSettings = settings
+        })
+    }
 
     private var collapseMode: Binding<String> {
         Binding(get: { prefs.collapse.mode.rawValue }, set: { raw in
