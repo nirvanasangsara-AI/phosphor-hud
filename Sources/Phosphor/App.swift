@@ -184,10 +184,16 @@ private final class MenuTrackProbe {
     var axItems = 0
     var axTitles: [String] = []
     var sawMenuTitle = false
+    var activeAtOpen = false
     var opens = 0
     var crossed = false
     var titles: [String] = []
     var windows = ""
+    var step = 0
+    var other: NSPoint?
+    var target: NSPoint?
+    var side: [NSPoint] = []
+    var before = 0
 }
 
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
@@ -1413,22 +1419,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if #available(macOS 14, *) { NSApp.deactivate() }
         pump(0.2)
         if let problem = sessionRightClick(named: "after launch", panel: panel) { return problem }
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
-        let gone = Date().addingTimeInterval(2)
-        while Date() < gone, !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
-        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(8)
-        while Date() < deadline {
-            if #available(macOS 14, *) { NSApp.deactivate() }
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
-                .activate(options: [.activateIgnoringOtherApps])
-            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            if front == "com.apple.TextEdit", !NSApp.isActive { break }
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
-        if NSApp.isActive {
+        if !bringTextEditFront() {
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             return "TextEdit did not leave Phosphor inactive (front=\(front))"
         }
@@ -1534,12 +1525,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let host = chrome.host
         let menu = chrome.menu ?? host.menu ?? statusItem?.menu
         let probe = MenuTrackProbe()
-        let timer = Timer(timeInterval: 0.15, repeats: false) { _ in
-            MainActor.assumeIsolated { self.driveSubmenuHover(probe, menu: menu) }
+        // One step per fire, and no nested tracking loop. A nested loop steals the
+        // mouse events, so the menu never highlights the row the pointer crossed.
+        let timer = Timer(timeInterval: 0.35, repeats: true) { _ in
+            MainActor.assumeIsolated { self.stepSubmenu(probe, menu: menu) }
         }
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
-        let cancel = Timer(timeInterval: 2.6, repeats: false) { _ in menu?.cancelTracking() }
+        let cancel = Timer(timeInterval: 2.4, repeats: false) { _ in menu?.cancelTracking() }
         RunLoop.current.add(cancel, forMode: .common)
         RunLoop.current.add(cancel, forMode: .eventTracking)
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
@@ -1553,9 +1546,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         timer.invalidate()
         cancel.invalidate()
         if let menu { disarmSubmenus(menu) }
+        print("menu ax menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) opens=\(probe.opens)")
+        fflush(stdout)
         if menuAXAuditNote == nil {
             if probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
-                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) titles=[\(probe.axTitles.joined(separator: ","))])"
+                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) titles=[\(probe.axTitles.joined(separator: ","))])"
             }
         }
         if submenuAuditNote == nil {
@@ -1571,58 +1566,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// TextEdit in front and Phosphor inactive, the same setup as a right-click after switching apps.
-    private func bringTextEditFront() {
+    @discardableResult
+    private func bringTextEditFront() -> Bool {
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
         let gone = Date().addingTimeInterval(2)
         while Date() < gone, !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
-            if #available(macOS 14, *) { NSApp.deactivate() }
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
-                .activate(options: [.activateIgnoringOtherApps])
+            let textEdit = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
+            if #available(macOS 14, *), let textEdit {
+                NSApp.yieldActivation(to: textEdit)
+            } else if #available(macOS 14, *) {
+                NSApp.deactivate()
+            }
+            textEdit?.activate(options: [.activateIgnoringOtherApps])
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            if front == "com.apple.TextEdit", !NSApp.isActive { return }
+            if front == "com.apple.TextEdit", !NSApp.isActive { return true }
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        return front == "com.apple.TextEdit" && !NSApp.isActive
     }
 
-    private func driveSubmenuHover(_ probe: MenuTrackProbe, menu: NSMenu?) {
-        probe.windows = NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" }.joined(separator: ",")
-        let snap = axMenuSnapshot()
-        probe.axMenus = snap.menus
-        probe.axItems = snap.items
-        probe.axTitles = snap.titles
-        probe.sawMenuTitle = snap.sawMenuTitle
+    /// Each call posts one pointer move and returns, so menu tracking can see it.
+    private func stepSubmenu(_ probe: MenuTrackProbe, menu: NSMenu?) {
         guard let menu else { return }
-        armSubmenus(menu)
-        let target = T.t("menu.activity")
-        let other = T.t("menu.display")
-        let window = menuWindows().first
-        let targetPoint = snap.points[target] ?? window.flatMap { itemPoint(menu, window: $0, title: target) }
-        let otherPoint = snap.points[other] ?? window.flatMap { itemPoint(menu, window: $0, title: other) }
-        let before = HUDPanel.submenuOpens
-        if let otherPoint {
-            movePointer(to: otherPoint)
-            pauseTracking(0.08)
-            noteHighlight(menu, probe)
-        }
-        if let targetPoint {
-            movePointer(to: targetPoint)
-            pauseTracking(0.32)
-            noteHighlight(menu, probe)
-            let side = submenuSide(from: targetPoint, menuWindow: window)
-            for point in side {
-                movePointer(to: point)
-                pauseTracking(0.22)
-                if HUDPanel.submenuOpens > before { break }
+        if probe.step == 0 {
+            armSubmenus(menu)
+            let snap = axMenuSnapshot()
+            probe.axMenus = snap.menus
+            probe.axItems = snap.items
+            probe.axTitles = snap.titles
+            probe.sawMenuTitle = snap.sawMenuTitle
+            probe.activeAtOpen = NSApp.isActive
+            probe.windows = NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" }.joined(separator: ",")
+            let window = menuWindows().first
+            let target = T.t("menu.activity")
+            let other = T.t("menu.display")
+            probe.other = window.flatMap { itemPoint(menu, window: $0, title: other) } ?? snap.points[other]
+            probe.target = window.flatMap { itemPoint(menu, window: $0, title: target) } ?? snap.points[target]
+            if let target = probe.target {
+                probe.side = submenuSide(from: target, menuWindow: window)
             }
+            probe.before = HUDPanel.submenuOpens
+            if let other = probe.other { postPointer(other, kind: .rightMouseDragged) }
+            probe.step = 1
+            return
         }
-        probe.opens = HUDPanel.submenuOpens - before
-        probe.crossed = otherPoint != nil && targetPoint != nil
-        if probe.opens < 1 { menu.cancelTracking() }
+        if probe.step == 1 {
+            if let target = probe.target { postPointer(target, kind: .rightMouseDragged) }
+            noteHighlight(menu, probe)
+            probe.crossed = probe.other != nil && probe.target != nil
+            probe.step = 2
+            return
+        }
+        if probe.step == 2 {
+            if let side = probe.side.first { postPointer(side, kind: .rightMouseDragged) }
+            noteHighlight(menu, probe)
+            probe.step = 3
+            return
+        }
+        probe.opens = HUDPanel.submenuOpens - probe.before
+        noteHighlight(menu, probe)
+        if probe.side.count > 2, probe.opens < 1 {
+            postPointer(probe.side[2], kind: .mouseMoved)
+        }
+        probe.step = 4
+        menu.cancelTracking()
     }
 
     private func noteHighlight(_ menu: NSMenu, _ probe: MenuTrackProbe) {
@@ -1683,7 +1696,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
-    private func movePointer(to screen: NSPoint) {
+    private func postPointer(_ screen: NSPoint, kind: CGEventType) {
         let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
             ?? screen.y
@@ -1691,16 +1704,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         CGWarpMouseCursorPosition(cg)
         let source = CGEventSource(stateID: .combinedSessionState)
         source?.localEventsSuppressionInterval = 0
-        guard let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
-                                  mouseCursorPosition: cg, mouseButton: .left) else { return }
-        moved.post(tap: .cgSessionEventTap)
-    }
-
-    private func pauseTracking(_ seconds: TimeInterval) {
-        let until = Date().addingTimeInterval(seconds)
-        while Date() < until {
-            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.02))
+        let button: CGMouseButton = kind == .mouseMoved ? .left : .right
+        if let moved = CGEvent(mouseEventSource: source, mouseType: kind, mouseCursorPosition: cg, mouseButton: button) {
+            moved.post(tap: .cgSessionEventTap)
         }
+        guard let window = menuWindows().first else { return }
+        let local = window.convertPoint(fromScreen: screen)
+        let type: NSEvent.EventType = kind == .mouseMoved ? .mouseMoved : .rightMouseDragged
+        guard let event = NSEvent.mouseEvent(with: type, location: local, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: window.windowNumber, context: nil,
+                                             eventNumber: 3, clickCount: 0, pressure: kind == .mouseMoved ? 0 : 1) else { return }
+        NSApp.postEvent(event, atStart: false)
     }
 
     private func axMenuSnapshot() -> (menus: Int, items: Int, titles: [String], sawMenuTitle: Bool, points: [String: NSPoint]) {
@@ -1801,7 +1816,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.saveFrame(usingName: "PhosphorHUD")
         resetWindowSize()
         panel.contentWidth = 0
-        _ = panel.setFrameUsingName("PhosphorHUD")
         let theme = ThemeRegistry.shared.theme(prefs.theme)
         let width = prefs.compact ? theme.compactWidth : theme.width
         resize(to: CGSize(width: width, height: height))
@@ -1812,13 +1826,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if abs(after.maxX - anchored) > 12 {
             return "reset detached from the right edge by \(Int(anchored - after.maxX))pt (width \(Int(after.width)))"
         }
-        panel.saveFrame(usingName: "PhosphorHUD")
-        panel.setFrame(NSRect(x: full.minX + 40, y: full.minY + 40, width: 400, height: 200), display: false)
-        guard panel.setFrameUsingName("PhosphorHUD") else { return "relaunch did not restore the reset frame" }
-        if abs(panel.frame.width - width) > 8 || abs(panel.frame.maxX - anchored) > 12 {
-            return "relaunch detached the reset window (width \(Int(panel.frame.width)) edge \(Int(anchored - panel.frame.maxX))pt)"
+        guard let saved = autosavedHUDFrame() else { return "relaunch has no saved frame" }
+        if abs(saved.width - width) > 8 || abs(saved.maxX - anchored) > 12 {
+            return "relaunch would restore width \(Int(saved.width)) detached by \(Int(anchored - saved.maxX))pt"
         }
         return nil
+    }
+
+    /// The frame AppKit writes for the next launch. A later setFrame would overwrite it.
+    private func autosavedHUDFrame() -> NSRect? {
+        guard let raw = UserDefaults.standard.string(forKey: "NSWindow Frame PhosphorHUD") else { return nil }
+        let nums = raw.split(separator: " ").compactMap { Double($0) }
+        guard nums.count >= 4 else { return nil }
+        return NSRect(x: nums[0], y: nums[1], width: nums[2], height: nums[3])
     }
 
     /// A posted wheel and the scroll event the window delivers when the pointer is over the HUD.
@@ -1845,26 +1865,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height ?? screen.y
         let cgPoint = CGPoint(x: screen.x, y: height - screen.y)
         CGWarpMouseCursorPosition(cgPoint)
-        let source = CGEventSource(stateID: .combinedSessionState)
-        source?.localEventsSuppressionInterval = 0
-        guard let wheel = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
-                                  wheel1: -240, wheel2: 0, wheel3: 0) else {
-            return "could not make a scroll wheel event"
+        var reported = 0.0
+        for delta in [Int32(-240), Int32(240)] {
+            guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
+                                      wheel1: delta, wheel2: 0, wheel3: 0) else {
+                return "could not make a scroll wheel event"
+            }
+            wheel.location = cgPoint
+            wheel.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+            wheel.setIntegerValueField(.scrollWheelEventPointDeltaAxis1, value: Int64(delta))
+            wheel.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(delta))
+            wheel.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: Double(delta))
+            wheel.post(tap: .cgSessionEventTap)
+            guard let event = NSEvent(cgEvent: wheel) else { return "scroll event had no AppKit form" }
+            reported = event.scrollingDeltaY
+            panel.sendEvent(event)
+            chrome.hitTest(local)?.scrollWheel(with: event)
         }
-        wheel.location = cgPoint
-        wheel.post(tap: .cgSessionEventTap)
-        let until = Date().addingTimeInterval(0.4)
+        let until = Date().addingTimeInterval(0.3)
         while Date() < until {
             let slice = Date().addingTimeInterval(0.05)
             guard let event = NSApp.nextEvent(matching: .scrollWheel, until: slice, inMode: .default, dequeue: true) else { continue }
             panel.sendEvent(event)
         }
-        if let event = NSEvent(cgEvent: wheel) {
-            chrome.hitTest(local)?.scrollWheel(with: event)
-        }
         let moved = abs(scroll.documentVisibleRect.origin.y - before)
         if moved < 1 {
-            return "scroll wheel did not move the HUD (delta \(Int(moved)))"
+            let hit = chrome.hitTest(local).map { String(describing: type(of: $0)) } ?? "nil"
+            return "scroll wheel did not move the HUD (delta \(Int(moved)) scrolling=\(Int(reported)) hit=\(hit))"
         }
         return nil
     }
