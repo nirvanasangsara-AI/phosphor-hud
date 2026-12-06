@@ -27,6 +27,9 @@ enum DialogAudit {
         }
 
         record("fresh right-click", app.auditFreshRightClick())
+        record("resting pointer click", app.auditRestingPointerClick())
+        record("typed fields", app.auditTypedFields())
+        record("header drag stress", app.auditHeaderDragStress())
         record("rapid right-click", app.auditRapidRightClick())
         record("settings right-click", app.auditSettingsRightClick())
         record("menu accessibility launch", app.auditLaunchMenuAX())

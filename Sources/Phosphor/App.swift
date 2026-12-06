@@ -2000,6 +2000,156 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return hidRightClick(named: "fresh launch accessibility", panel: panel, hold: 0.2, readAX: true)
     }
 
+    /// The pointer is already over the HUD when another app becomes front. mouseEntered does not fire.
+    func auditRestingPointerClick() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        moveCursorHID(to: point, panel: panel)
+        if !bringTextEditFront() {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            return "TextEdit was not front (front=\(front))"
+        }
+        if let problem = hidRightClick(named: "pointer resting, TextEdit front", panel: panel, hold: 0.2, move: false) {
+            return problem
+        }
+        bringFinderFront()
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        if front != "com.apple.finder" { return "Finder was not front (front=\(front))" }
+        return hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false)
+    }
+
+    /// Typing several characters into each dialog field has to leave the whole string.
+    func auditTypedFields() -> String? {
+        let word = "abcdef"
+        let cases: [(String, () -> (NSAlert, [NSTextField]))] = [
+            ("github account", {
+                let alert = NSAlert()
+                alert.messageText = "GitHub"
+                alert.addButton(withTitle: "Cancel")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+                alert.accessoryView = field
+                return (alert, [field])
+            }),
+            ("reset feed", {
+                let alert = NSAlert()
+                alert.messageText = "Feed"
+                alert.addButton(withTitle: "Cancel")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+                field.stringValue = "https://example.test/feed.json"
+                alert.accessoryView = field
+                return (alert, [field])
+            }),
+            ("thresholds", {
+                let alert = NSAlert()
+                alert.messageText = "Thresholds"
+                alert.addButton(withTitle: "Cancel")
+                let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 78))
+                let fields = (0..<3).map { i -> NSTextField in
+                    let field = NSTextField(frame: NSRect(x: 0, y: CGFloat(52 - i * 26), width: 280, height: 22))
+                    field.stringValue = "80"
+                    box.addSubview(field)
+                    return field
+                }
+                alert.accessoryView = box
+                return (alert, fields)
+            }),
+        ]
+        for (name, make) in cases {
+            let (alert, fields) = make()
+            var note: String?
+            DispatchQueue.main.async {
+                let window = alert.window
+                for field in fields {
+                    window.makeFirstResponder(field)
+                    self.typeLetters(word)
+                    if field.stringValue != word {
+                        note = "\(name) kept '\(field.stringValue)'"
+                        break
+                    }
+                }
+                if Connect.clickEscape(in: window) == false {
+                    NSApp.stopModal(withCode: .cancel)
+                }
+            }
+            _ = Connect.run(alert)
+            if let note { return note }
+            if alert.window.isVisible {
+                NSApp.stopModal(withCode: .cancel)
+                alert.window.orderOut(nil)
+                return "\(name) stayed open after Escape"
+            }
+        }
+        return nil
+    }
+
+    /// Header drags, including ones that do not move the window. A stack overflow fails the process.
+    func auditHeaderDragStress() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        print("DRAG STRESS start")
+        fflush(stdout)
+        let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 16)
+        for index in 0..<160 {
+            let end: NSPoint
+            let steps: Int
+            if index % 3 == 0 {
+                end = header
+                steps = 0
+            } else if index % 3 == 1 {
+                end = NSPoint(x: header.x + 6, y: header.y)
+                steps = 1
+            } else {
+                end = NSPoint(x: header.x + 36, y: header.y - 8)
+                steps = 3
+            }
+            hidDrag(from: header, to: end, steps: steps)
+        }
+        let body = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        for _ in 0..<40 {
+            hidDrag(from: body, to: body, steps: 0)
+        }
+        print("DRAG STRESS done")
+        fflush(stdout)
+        return nil
+    }
+
+    private func typeLetters(_ text: String) {
+        let codes: [Character: CGKeyCode] = ["a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3]
+        for character in text {
+            guard let code = codes[character] else { continue }
+            postKeyHID(code)
+            _ = deliverMouse(until: Date().addingTimeInterval(0.04), matching: [.keyDown, .keyUp])
+        }
+    }
+
+    private func postKeyHID(_ code: CGKeyCode) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        source?.localEventsSuppressionInterval = 0
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: false) else { return }
+        down.flags = []
+        up.flags = []
+        down.post(tap: .cghidEventTap)
+        up.post(tap: .cghidEventTap)
+    }
+
+    private func hidDrag(from start: NSPoint, to end: NSPoint, steps: Int) {
+        postHID(.leftMouseDown, at: start, button: .left)
+        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDown, .leftMouseDragged])
+        if steps > 0 {
+            for step in 1...steps {
+                let t = CGFloat(step) / CGFloat(steps)
+                let point = NSPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+                postHID(.leftMouseDragged, at: point, button: .left)
+            }
+            _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDragged, .leftMouseDown])
+        }
+        postHID(.leftMouseUp, at: end, button: .left)
+        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseUp, .leftMouseDragged])
+    }
+
     /// Every dialog and Settings must stay a menu-bar app, including after Return or Escape.
     func auditDockWhileOpen() -> String? {
         pump(0.4)
