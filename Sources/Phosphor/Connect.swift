@@ -664,7 +664,8 @@ enum HideHint {
     /// Center of OK, in AppKit screen coordinates, so a posted click can hit it.
     static var okPoint: NSPoint? {
         guard let panel, let button = panel.contentView?.subviews.compactMap({ $0 as? NSButton }).first else { return nil }
-        let screen = panel.convertToScreen(button.frame)
+        let inWindow = button.convert(button.bounds, to: nil)
+        let screen = panel.convertToScreen(inWindow)
         return NSPoint(x: screen.midX, y: screen.midY)
     }
 
@@ -680,8 +681,8 @@ enum HideHint {
         hint.isFloatingPanel = true
         hint.level = .statusBar
         hint.hidesOnDeactivate = false
-        hint.isOpaque = false
-        hint.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96)
+        hint.isOpaque = true
+        hint.backgroundColor = NSColor.windowBackgroundColor
         hint.hasShadow = true
         hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hint.isReleasedWhenClosed = false
@@ -726,6 +727,11 @@ private final class HintOwner: NSObject {
 
 private final class HintButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseUp(with event: NSEvent) {
+        super.mouseUp(with: event)
+        HideHint.dismiss()
+    }
 }
 
 /// Return and Escape close the note when the key is delivered to it. Command-Shift-M stays the only system hotkey.

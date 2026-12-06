@@ -264,7 +264,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // Before any other Escape handling. The note's window id starts with Phosphor, and
             // performClose does not remove a borderless panel.
             let plainReturn = code == 36 && flags.intersection([.command, .control, .option]).isEmpty
-            if HideHint.isShowing && (plainReturn || KeyChord.isEscape(flags, code)) {
+            if NSApp.modalWindow == nil, HideHint.isShowing, plainReturn || KeyChord.isEscape(flags, code) {
                 HideHint.dismiss()
                 return nil
             }
@@ -1572,14 +1572,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Points every 4pt across a length, including a sample just inside each end.
     private func headerSamples(_ length: CGFloat) -> [CGFloat] {
-        guard length > 1 else { return [0.5] }
-        var values: [CGFloat] = [0.5]
+        guard length > 1 else { return [1] }
+        // The outer half-point is the window edge. The window server gives that to the window behind.
+        var values: [CGFloat] = [1]
         var v: CGFloat = 4
         while v < length - 0.5 {
             values.append(v)
             v += 4
         }
-        values.append(length - 0.5)
+        values.append(max(1, length - 1))
         return values
     }
 
