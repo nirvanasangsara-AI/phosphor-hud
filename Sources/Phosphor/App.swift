@@ -1132,6 +1132,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.hoverPeek = false
         state.held = false
         prefs.collapse = state
+        for window in NSApp.windows where window !== panel && window.isVisible {
+            let kind = String(describing: type(of: window))
+            if kind.contains("StatusBar") { continue }
+            window.orderOut(nil)
+        }
         panel.place(NSRect(origin: origin, size: size), reason: "audit-header-double")
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()

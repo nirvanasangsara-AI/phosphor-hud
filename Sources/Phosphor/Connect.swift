@@ -133,6 +133,8 @@ enum Connect {
             }
         }
         for window in doomed {
+            window.level = .normal
+            window.ignoresMouseEvents = true
             window.orderOut(nil)
         }
     }
