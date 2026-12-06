@@ -695,6 +695,20 @@ enum HideHint {
     }
 }
 
+/// Carbon's Swift overlay does not import this. The C symbol is still in HIToolbox.
+private typealias HotKeyHandler = @convention(c) (
+    OpaquePointer?, OpaquePointer?, UnsafeMutableRawPointer?
+) -> OSStatus
+
+@_silgen_name("InstallApplicationEventHandler")
+private func InstallApplicationEventHandler(
+    _ handler: HotKeyHandler,
+    _ numTypes: UInt32,
+    _ list: UnsafePointer<EventTypeSpec>,
+    _ userData: UnsafeMutableRawPointer?,
+    _ outRef: UnsafeMutableRawPointer?
+) -> OSStatus
+
 /// Command-Shift-M registered with the system. A global NSEvent monitor misses it while TextEdit is front.
 final class ShowHotKey {
     static let shared = ShowHotKey()
@@ -706,13 +720,14 @@ final class ShowHotKey {
         guard !isInstalled else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let pointer = Unmanaged.passUnretained(self).toOpaque()
-        InstallApplicationEventHandler({ _, _, userData -> OSStatus in
+        let handler: HotKeyHandler = { _, _, userData in
             guard let userData else { return noErr }
             let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
             // The hot key arrives on the main thread, including while another app is front.
             key.onPress()
             return noErr
-        }, 1, &spec, pointer, nil)
+        }
+        _ = InstallApplicationEventHandler(handler, 1, &spec, pointer, nil)
         let id = EventHotKeyID(signature: OSType(0x50485350), id: 1)
         let status = RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(cmdKey | shiftKey), id,
                                          GetApplicationEventTarget(), 0, &hotKey)

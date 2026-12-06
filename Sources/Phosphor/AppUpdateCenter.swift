@@ -106,7 +106,10 @@ final class AppUpdateCenter: ObservableObject {
             var request = URLRequest(url: release.assetURL)
             request.setValue("Phosphor", forHTTPHeaderField: "User-Agent")
             let (downloaded, response) = try await URLSession.shared.download(for: request)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  AppUpdate.allowsDownload(http.url ?? release.assetURL) else { throw URLError(.badServerResponse) }
+            let bytes = try Data(contentsOf: downloaded)
+            guard AppUpdate.matches(bytes, digest: release.digest) else { throw URLError(.badServerResponse) }
             let zip = FileManager.default.temporaryDirectory.appendingPathComponent("Phosphor-update.zip")
             try? FileManager.default.removeItem(at: zip)
             try FileManager.default.moveItem(at: downloaded, to: zip)

@@ -27,9 +27,10 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
-      contents: write
+      contents: read
+      actions: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Full history so CFBundleVersion (git commit count) matches a local build.
           fetch-depth: 0
@@ -191,14 +192,14 @@ jobs:
           ./scripts/launch-packaged.sh dist/Phosphor.zip dist/Phosphor.dmg
 
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Phosphor-dmg
           path: dist/Phosphor.dmg
           if-no-files-found: error
 
       - name: Upload zip
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: Phosphor-zip
           path: dist/Phosphor.zip
@@ -243,9 +244,40 @@ jobs:
             echo "This tag is not on main. Not publishing a public release."
           fi
 
-      - name: GitHub Release
+      - name: Upload release notes
         if: github.ref_type == 'tag' && steps.release_gate.outputs.publish == 'true'
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: Phosphor-notes
+          path: dist/RELEASE_NOTES.md
+          if-no-files-found: error
+
+  publish:
+    needs: macos
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download the macOS build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: Phosphor-*
+          path: dist
+          merge-multiple: true
+      - name: Publish only when the tag is on main
+        id: release_gate
+        run: |
+          set -euo pipefail
+          if [ ! -f dist/RELEASE_NOTES.md ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "The macOS job did not mark this tag for publish."
+            exit 0
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: GitHub Release
+        if: steps.release_gate.outputs.publish == 'true'
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           name: Phosphor ${{ github.ref_name }}
           body_path: dist/RELEASE_NOTES.md
