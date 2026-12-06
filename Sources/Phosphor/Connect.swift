@@ -195,22 +195,21 @@ enum Connect {
 
     /// The app is active, and the HUD panel is not allowed to become key, before the dialog shows.
     static func holdHUDKey() {
-        let wasAccessory = NSApp.activationPolicy() != .regular
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
         HUDPanel.yieldsKeyToDialog = true
         if let key = NSApp.keyWindow as? HUDPanel { key.resignKey() }
         activateFront()
-        // Switching off accessory status applies on the next turn. Activate again then,
-        // or a prompt shown while Chrome is front keeps sending keys to Chrome.
-        if wasAccessory || !NSApp.isActive {
+        // Activation lands on the next turn. Ask again then, so a prompt shown while
+        // another app is front still takes the keys.
+        if !NSApp.isActive {
             DispatchQueue.main.async { activateFront() }
         }
         DockWatch.sample("dialog")
     }
 
-    /// Bring Phosphor in front of whichever app was active.
+    /// Bring Phosphor in front of whichever app was active. Never a Dock icon.
     static func activateFront() {
-        NSApp.setActivationPolicy(.regular)
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
         if #available(macOS 14, *) { NSApp.activate() }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)

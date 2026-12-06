@@ -483,6 +483,11 @@ final class HUDPanel: NSPanel {
 
     override func mouseEntered(with event: NSEvent) {
         noteStripHover()
+        // The window server drops a right-click on an inactive menu-bar app. Be active
+        // before the button goes down, and stay a menu-bar app.
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
+        NSApp.activate(ignoringOtherApps: true)
+        if canBecomeKey, !isKeyWindow { makeKey() }
         super.mouseEntered(with: event)
     }
 

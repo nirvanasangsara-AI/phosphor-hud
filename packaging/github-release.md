@@ -1,3 +1,9 @@
+Phosphor 0.4.47
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first right-click opens the menu during the press, including just after launch, after another app is front, and after Settings closes. Rapid right-clicks open it too. Submenu hover still works while another app is in front. Phosphor stays a menu-bar app, with no Dock icon while a window or dialog is open.
+
 Phosphor 0.4.46
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
