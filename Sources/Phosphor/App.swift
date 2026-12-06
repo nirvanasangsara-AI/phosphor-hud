@@ -2025,6 +2025,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             return "TextEdit was not front (front=\(front))"
         }
+        if #available(macOS 14, *) { NSApp.deactivate() }
+        pump(0.2)
+        if NSApp.isActive { return "Phosphor stayed active while the pointer was resting over the HUD" }
         HUDPanel.openedWhileInactive = false
         if let problem = hidRightClick(named: "pointer resting, TextEdit front", panel: panel, hold: 0.2, move: false) {
             return problem
@@ -2524,17 +2527,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         keepMenuBar()
         if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // The pointer may already be inside when another app becomes front, so mouseEntered
-        // never runs. Activating on this same turn then drops the menu. Open it during the
-        // press, and become active on the next tracking turn so a submenu still follows.
-        if NSApp.isActive {
-            NSApp.activate(ignoringOtherApps: true)
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                self?.keepMenuBar()
-                NSApp.activate(ignoringOtherApps: true)
-            }
-        }
+        // Record this before activation. A click that arrives while another app is front,
+        // with the pointer already inside, never got mouseEntered.
+        let wasActive = NSApp.isActive
+        NSApp.activate(ignoringOtherApps: true)
+        HUDPanel.openedWhileInactive = !wasActive
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         return true
@@ -3758,9 +3755,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             HUDPanel.submenuOpens += 1
         }
         HUDPanel.menuIsOpen = true
-        if menu === panel.contentView?.menu || menu === statusItem?.menu {
-            HUDPanel.openedWhileInactive = !NSApp.isActive
-        }
         clearPendingCollapse()
         HUDTips.dismiss()
         for window in NSApp.windows {
