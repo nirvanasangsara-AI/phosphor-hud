@@ -232,7 +232,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.applicationIconImage = ServiceIcon.mark("phosphor")
+        if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
+           let icon = NSImage(contentsOf: url) {
+            NSApp.applicationIconImage = icon
+        } else {
+            NSApp.applicationIconImage = ServiceIcon.mark("phosphor")
+        }
         panel = HUDPanel()
         panel.onUserResize = { [weak self] size in
             guard let self else { return }
@@ -553,7 +558,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.setFrameOrigin(NSPoint(x: screen.maxX - 320, y: screen.maxY - 240))
     }
 
-    /// Keep the top-left corner fixed while the content grows, shrinks, or folds.
+    /// Keep the top edge fixed while the content grows, shrinks, or folds.
+    /// A window already on the right screen edge keeps that edge when the width changes.
     /// A user-sized panel still folds: the expanded frame is restored from the top edge.
     private func resize(to size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
@@ -566,6 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return
             }
             var f = panel.frame
+            let was = f
             guard abs(f.width - size.width) > 0.5 || abs(f.height - size.height) > 0.5 else {
                 slideOpenDock(f)
                 return
@@ -573,6 +580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let top = f.maxY
             f.size = size
             f.origin.y = top - size.height
+            f = keepAnchoredEdge(f, was: was)
             panel.minSize = NSSize(width: HUDPanel.minWidth, height: HUDPanel.minHeight)
             panel.maxSize = NSSize(width: 10000, height: 10000)
             f = placedOpenDock(f)
@@ -583,6 +591,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         var f = panel.frame
+        let was = f
         let width = max(size.width, HUDPanel.minWidth)
         let height = max(size.height, 32)
         guard abs(f.width - width) > 0.5 || abs(f.height - height) > 0.5 else {
@@ -594,10 +603,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.maxSize = NSSize(width: 4000, height: height)
         f.size = NSSize(width: width, height: height)
         f.origin.y = top - height
+        f = keepAnchoredEdge(f, was: was)
         f = placedOpenDock(f)
         panel.place(f, reason: "resize")
         panel.invalidateShadow()
         if DockModel.shared.edge != nil { settleOpenDock() }
+    }
+
+    /// A window flush with the right display edge, or the visible edge beside the Dock, stays there.
+    /// A window in the middle of the screen keeps its left edge.
+    private func keepAnchoredEdge(_ frame: NSRect, was: NSRect) -> NSRect {
+        guard abs(frame.width - was.width) > 0.5 else { return frame }
+        guard let screen = panel.screen ?? NSScreen.main else { return frame }
+        let edges = [screen.frame.maxX, screen.visibleFrame.maxX]
+        guard edges.contains(where: { abs(was.maxX - $0) <= 18 }) else { return frame }
+        var next = frame
+        next.origin.x = was.maxX - next.width
+        return next
     }
 
     /// A content resize must not leave an open dock as a sliver past the screen edge.
@@ -1998,10 +2020,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         menuTracking = true
         defer { menuTracking = false }
+        // The menu has to belong to the active app, or a hover into a submenu is dropped
+        // while Finder or another app is front. popUp(positioning:) also starts tracking
+        // without the mouse-down that opened it, so the first path that crosses another
+        // row never opens the submenu. popUpContextMenu tracks from that mouse-down.
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        menu.popUp(positioning: nil, at: local, in: view)
+        let tracked = contextMenuEvent(event, local: local, panel: panel)
+        NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         return true
+    }
+
+    /// The event popUpContextMenu tracks. It has to be a mouse-down in this panel.
+    private func contextMenuEvent(_ event: NSEvent, local: NSPoint, panel: HUDPanel) -> NSEvent {
+        if event.window === panel, event.type == .rightMouseDown || event.type == .leftMouseDown {
+            return event
+        }
+        return NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: event.modifierFlags,
+                                  timestamp: event.timestamp, windowNumber: panel.windowNumber, context: nil,
+                                  eventNumber: event.eventNumber, clickCount: max(event.clickCount, 1),
+                                  pressure: 1) ?? event
     }
 
     private func postRightClick(at point: NSPoint) {
@@ -3290,6 +3330,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func showHUDMenu() {
         let menu = panel.contentView?.menu ?? statusItem.menu
         guard let menu, let panel else { return }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        if !panel.isKeyWindow { panel.makeKey() }
         menu.popUp(positioning: nil, at: NSPoint(x: panel.frame.midX, y: panel.frame.maxY), in: nil)
     }
     @objc private func toggleHUD() {
@@ -3365,6 +3408,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         prefs.hudWidth = 0
         prefs.hudHeight = 0
         prefs.objectWillChange.send()
+        guard let panel else { return }
+        // A stale content width would force the next frame back to the stretched size.
+        panel.contentWidth = 0
+        let theme = ThemeRegistry.shared.theme(prefs.theme)
+        let width = prefs.compact ? theme.compactWidth : theme.width
+        resize(to: CGSize(width: max(width, HUDPanel.minWidth), height: max(panel.frame.height, HUDPanel.minHeight)))
+        panel.saveFrame(usingName: "PhosphorHUD")
     }
     @objc private func pickInterval(_ s: NSMenuItem) {
         if let v = s.representedObject as? Double { prefs.refreshSeconds = v; store.reschedule() }

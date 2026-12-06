@@ -1,3 +1,9 @@
+Phosphor 0.4.45
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+Context-menu submenus open on hover while another app is in front, including when the pointer crosses another row on the way. The menu that just opened is in the accessibility tree. The app icon is a Phosphor mark that fills the macOS icon shape. Reset window size returns to the default width and keeps a window that was on the right edge there, including after relaunch. A scroll wheel or trackpad moves the HUD when the content is taller than the window.
+
 Phosphor 0.4.44
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

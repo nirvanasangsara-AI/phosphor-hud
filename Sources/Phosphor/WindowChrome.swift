@@ -138,6 +138,19 @@ final class HeaderShield: NSView {
         super.rightMouseDown(with: event)
     }
 
+    /// The header sits above the SwiftUI host, so a wheel over it would otherwise stop here.
+    override func scrollWheel(with event: NSEvent) {
+        guard let chrome = superview else {
+            super.scrollWheel(with: event)
+            return
+        }
+        for sub in chrome.subviews where sub !== self {
+            sub.scrollWheel(with: event)
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = event.locationInWindow
         let height = window?.frame.height ?? bounds.height
@@ -249,6 +262,33 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
     override func rightMouseDown(with event: NSEvent) {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
+    }
+
+    /// hitTest returns this view so the first click is not dropped. A wheel then has to be
+    /// forwarded to the SwiftUI scroll view underneath, or neither a trackpad nor a posted
+    /// scroll event can move overflowing content.
+    override func scrollWheel(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        let point = bounds.contains(local) ? local : NSPoint(x: bounds.midX, y: bounds.midY)
+        if let scroll = scrollView(in: self, at: point) {
+            scroll.scrollWheel(with: event)
+            return
+        }
+        if let hit = super.hitTest(point), hit !== self {
+            hit.scrollWheel(with: event)
+            return
+        }
+        super.scrollWheel(with: event)
+    }
+
+    private func scrollView(in view: NSView, at point: NSPoint) -> NSScrollView? {
+        for sub in view.subviews.reversed() {
+            let local = view.convert(point, to: sub)
+            guard sub.bounds.contains(local) else { continue }
+            if let scroll = sub as? NSScrollView { return scroll }
+            if let found = scrollView(in: sub, at: local) { return found }
+        }
+        return nil
     }
 
     override func keyDown(with event: NSEvent) {}
