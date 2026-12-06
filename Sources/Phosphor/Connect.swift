@@ -690,7 +690,7 @@ enum HideHint {
                              backing: .buffered, defer: false)
         hint.identifier = NSUserInterfaceItemIdentifier(windowID)
         hint.isFloatingPanel = true
-        hint.level = .popUpMenu
+        hint.level = .floating
         hint.hidesOnDeactivate = false
         hint.isOpaque = true
         hint.backgroundColor = NSColor.windowBackgroundColor
@@ -716,6 +716,7 @@ enum HideHint {
                                  width: width, height: height), display: true)
         }
         hint.orderFrontRegardless()
+        hint.makeKey()
         panel = hint
         defaults.set(true, forKey: shownKey)
         hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
