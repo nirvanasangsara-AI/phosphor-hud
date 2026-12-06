@@ -1401,6 +1401,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fflush(stdout)
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
         HideHint.dismiss()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
         return nil
     }
 
@@ -1557,7 +1559,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.display()
         pump(0.4)
         var failures: [String] = []
+        HUDTips.dismiss()
         HideHint.dismiss()
+        panel.level = .floating
+        panel.ignoresMouseEvents = false
         panel.place(parked, reason: "audit-header-under")
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
@@ -1579,8 +1584,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     missed += 1
                     if noted.count < 6 {
                         let hitName = hit.map { String(describing: type(of: $0)) } ?? "nil"
-                        noted.append(String(format: "(%.0f, dy %.0f) alpha=%.3f owner=%d hit=%@",
-                                             x, dy, alpha, owner, hitName))
+                        noted.append(String(format: "(%.0f, dy %.0f) alpha=%.3f owner=%d hud=%d hit=%@",
+                                             x, dy, alpha, owner, panel.windowNumber, hitName))
                     }
                 }
             }
