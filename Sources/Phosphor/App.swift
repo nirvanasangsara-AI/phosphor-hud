@@ -1572,8 +1572,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         HideHint.present()
         postKeyChord(key: KeyChord.escape, flags: [])
-        drainPostedClicks(until: Date().addingTimeInterval(0.6))
-        if HideHint.isShowing || HideHint.isListed { return "Escape left the hide hint up while \(front) was front" }
+        let keys = drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if HideHint.isShowing || HideHint.isListed {
+            return "Escape left the hide hint up while \(front) was front events=[\(keys)]"
+        }
         // Carbon does not deliver a session-posted Command-Shift-M, so this chord is not a CI check.
         // RegisterEventHotKey status=0 and installed=1, above, are the CI check.
         print("MANUAL show hotkey: Carbon does not deliver a session-posted Command-Shift-M. CI checks RegisterEventHotKey status=0 installed=1. On a MacBook, with TextEdit frontmost and Caps Lock on, press Command-Shift-M. The HUD must show and the hide note must close.")
@@ -1592,8 +1594,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return }
         down.flags = flags
         up.flags = flags
-        down.post(tap: .cgSessionEventTap)
-        up.post(tap: .cgSessionEventTap)
+        // A session tap delivers the key to whichever app is front. Escape must still
+        // reach this process while TextEdit is front, without treating activation as a Show.
+        let pid = ProcessInfo.processInfo.processIdentifier
+        down.postToPid(pid)
+        up.postToPid(pid)
     }
 
     private func postShowChord(extra: CGEventFlags = []) {
