@@ -269,11 +269,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 return nil
             }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {
-                if key.identifier?.rawValue.hasPrefix("Phosphor") == true {
+                if key.styleMask.contains(.closable) {
                     key.performClose(nil)
                     return nil
                 }
-                return event
             }
             if let alert = Connect.front { Connect.repairLiveButtons(alert) }
             if code == 36, flags.intersection([.command, .control, .option]).isEmpty, let modal = NSApp.modalWindow {
@@ -289,7 +288,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     return event
                 }
                 if KeyChord.isClose(flags, code) {
-                    if let key = NSApp.keyWindow, key !== self.panel, key.isVisible {
+                    if let key = NSApp.keyWindow, key !== self.panel, key.isVisible, key.styleMask.contains(.closable) {
                         key.performClose(nil)
                     } else {
                         self.hidePanel()
@@ -1303,6 +1302,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if NSApp.isActive {
             // A regular app can stay active on the CI runner after TextEdit is front.
             // Accessory is the menu-bar policy, and it resigns activation.
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+                .activate(options: [.activateAllWindows])
             NSApp.setActivationPolicy(.accessory)
             NSApp.deactivate()
             let again = Date().addingTimeInterval(1.5)
