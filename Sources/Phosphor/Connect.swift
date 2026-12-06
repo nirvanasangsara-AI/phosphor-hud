@@ -6,6 +6,8 @@ import PhosphorCore
 /// Terminal window the user can see, then pick the result up the moment it finishes.
 /// Phosphor never handles the password, the OAuth code or the token itself: the official CLI does
 /// the login and stores the credential exactly where it always does, and Phosphor reads it as usual.
+private final class ShowGate { var open = true }
+
 enum Connect {
     struct Plan {
         let title: String          // first line shown in the Terminal window
@@ -96,7 +98,9 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         window.orderFrontRegardless()
         if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        let stillUp = ShowGate()
         DispatchQueue.main.async {
+            guard stillUp.open else { return }
             activateFront()
             let shown = NSApp.modalWindow ?? window
             shown.level = .statusBar
@@ -107,6 +111,7 @@ enum Connect {
         }
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
+        stillUp.open = false
         retire(alert, seen: seen)
         textGates[ObjectIdentifier(alert)] = nil
         return response
