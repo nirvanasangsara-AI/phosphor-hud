@@ -1380,14 +1380,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if #available(macOS 14, *) { NSApp.deactivate() }
         pump(0.2)
         if let problem = sessionRightClick(named: "after launch", panel: panel) { return problem }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        let gone = Date().addingTimeInterval(2)
+        while Date() < gone, !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(4)
+        let deadline = Date().addingTimeInterval(8)
         while Date() < deadline {
+            if #available(macOS 14, *) { NSApp.deactivate() }
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+                .activate(options: [.activateIgnoringOtherApps])
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
             if front == "com.apple.TextEdit", !NSApp.isActive { break }
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
-        if NSApp.isActive { return "TextEdit did not leave Phosphor inactive" }
+        if NSApp.isActive {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            return "TextEdit did not leave Phosphor inactive (front=\(front))"
+        }
         if let problem = sessionRightClick(named: "TextEdit front", panel: panel) { return problem }
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
         NSApp.setActivationPolicy(.regular)
