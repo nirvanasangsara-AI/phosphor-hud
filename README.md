@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.39
 
-Test build only. Update downloads the GitHub zip only after its SHA-256 matches the digest on the release. The phone stores its pairing token in encrypted preferences. GitHub Actions are pinned, and the build jobs do not get write access to the repository.
+Test build only. Command-Shift-M is a system hotkey, so Caps Lock does not block it and no Input Monitoring prompt is required. The first Hide shows a note with OK. The note is not a dialog: OK, Return, Escape, a few seconds, or showing the HUD all close it, and the window is gone afterward. Update downloads the GitHub zip only after its SHA-256 matches the digest on the release. The phone stores its pairing token in encrypted preferences. GitHub Actions are pinned, and the build jobs do not get write access to the repository.
 
 ## 0.4.38
 

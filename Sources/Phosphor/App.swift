@@ -15,8 +15,12 @@ enum KeyChord {
     static let m: UInt16 = 46
     static let escape: UInt16 = 53
 
+    /// Caps Lock is the Korean 한/영 key, and function rides along on some keys.
+    /// Neither is part of a shortcut. Only the four modifier keys count.
+    static let modifiers: NSEvent.ModifierFlags = [.command, .shift, .option, .control]
+
     static func normalized(_ flags: NSEvent.ModifierFlags) -> NSEvent.ModifierFlags {
-        flags.intersection(.deviceIndependentFlagsMask)
+        flags.intersection(modifiers)
     }
 
     static func isSimpleView(_ flags: NSEvent.ModifierFlags, _ keyCode: UInt16) -> Bool {
@@ -310,14 +314,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return event
         }
-        NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard KeyChord.isMenu(event.modifierFlags, event.keyCode) else { return }
-            Task { @MainActor in self?.revealPanel() }
-        }
-        // A global NSEvent monitor does not receive keystrokes sent to another app unless
-        // Accessibility is on. RegisterEventHotKey is the system-wide chord.
+        // Command-Shift-M is RegisterEventHotKey. A global NSEvent monitor needs Input
+        // Monitoring, which an ad-hoc signed app does not have, so it is not installed.
         ShowHotKey.shared.onPress = { [weak self] in
             MainActor.assumeIsolated { self?.revealFromHotKey() }
+        }
+        ShowHotKey.shared.onDismiss = {
+            MainActor.assumeIsolated { HideHint.dismiss() }
         }
         ShowHotKey.shared.install()
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
@@ -1236,23 +1239,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return "hide hint did not name the hotkey (\(HideHint.message))"
         }
         revealPanel()
-        if HideHint.isShowing { return "Show left the hide hint up" }
+        if let stuck = hideHintStuck("Show") { return stuck }
         if !panel.isVisible { return "Show left the HUD hidden" }
         if !panel.isKeyWindow { return "Show did not make the HUD key" }
         HideHint.present()
         postKeyChord(key: KeyChord.escape, flags: [])
         drainPostedClicks(until: Date().addingTimeInterval(0.6))
-        if HideHint.isShowing { return "Escape left the hide hint up" }
+        if let stuck = hideHintStuck("Escape") { return stuck }
         HideHint.present()
         postKeyChord(key: 36, flags: [])
         drainPostedClicks(until: Date().addingTimeInterval(0.6))
-        if HideHint.isShowing { return "Return left the hide hint up" }
+        if let stuck = hideHintStuck("Return") { return stuck }
+        HideHint.present()
+        guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
+        postScreenClick(at: ok)
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if let stuck = hideHintStuck("OK") { return stuck }
+        HideHint.present()
+        applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
+        if let stuck = hideHintStuck("Dock") { return stuck }
+        HideHint.present()
+        _ = applicationShouldHandleReopen(NSApp, hasVisibleWindows: false)
+        if let stuck = hideHintStuck("reopen") { return stuck }
+        HideHint.present()
+        guard let menu = statusItem?.menu else { return "no status menu" }
+        menuWillOpen(menu)
+        if let stuck = hideHintStuck("menu") { return stuck }
         HideHint.present()
         let until = Date().addingTimeInterval(HideHint.seconds + 0.8)
         while Date() < until && HideHint.isShowing {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
         }
-        if HideHint.isShowing { return "hide hint did not dismiss itself" }
+        if let stuck = hideHintStuck("timeout") { return stuck }
+        return nil
+    }
+
+    /// Dismissed means invisible and gone from the window list. orderOut alone left a zombie alert.
+    private func hideHintStuck(_ route: String) -> String? {
+        if HideHint.isShowing || HideHint.isListed { return "\(route) left the hide hint up" }
         return nil
     }
 
@@ -1274,9 +1298,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
         if NSApp.isActive { return "Phosphor stayed active while TextEdit was front" }
-        postShowChord()
+        HideHint.present()
+        guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
+        postScreenClick(at: ok)
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if HideHint.isShowing || HideHint.isListed { return "OK left the hide hint up while \(front) was front" }
+        HideHint.present()
+        postKeyChord(key: KeyChord.escape, flags: [])
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if HideHint.isShowing || HideHint.isListed { return "Escape left the hide hint up while \(front) was front" }
+        HideHint.present()
+        postShowChord(extra: .maskAlphaShift)
         drainPostedClicks(until: Date().addingTimeInterval(1.2))
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
+        if HideHint.isShowing || HideHint.isListed { return "Command-Shift-M left the hide hint up" }
         if !panel.isVisible { return "Command-Shift-M left the HUD hidden while \(front) was front" }
         if !NSApp.isActive { return "Command-Shift-M did not activate Phosphor" }
         if !panel.isKeyWindow { return "Command-Shift-M did not make the HUD key" }
@@ -1290,19 +1325,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return }
         down.flags = flags
         up.flags = flags
-        down.post(tap: .cgSessionEventTap)
-        up.post(tap: .cgSessionEventTap)
+        let taps: [CGEventTapLocation] = [.cgSessionEventTap, .cghidEventTap]
+        for tap in taps {
+            down.post(tap: tap)
+            up.post(tap: tap)
+        }
     }
 
-    private func postShowChord() {
+    private func postShowChord(extra: CGEventFlags = []) {
+        postKeyChord(key: KeyChord.m, flags: [.maskCommand, .maskShift].union(extra))
+    }
+
+    /// One left click, posted to the session tap. Quartz is top-left; AppKit is bottom-left.
+    private func postScreenClick(at point: NSPoint) {
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: primary - point.y)
         let source = CGEventSource(stateID: .combinedSessionState)
         source?.localEventsSuppressionInterval = 0
-        guard let down = CGEvent(keyboardEventSource: source, virtualKey: KeyChord.m, keyDown: true),
-              let up = CGEvent(keyboardEventSource: source, virtualKey: KeyChord.m, keyDown: false) else { return }
-        down.flags = [.maskCommand, .maskShift]
-        up.flags = [.maskCommand, .maskShift]
-        down.post(tap: .cgSessionEventTap)
-        up.post(tap: .cgSessionEventTap)
+        guard let down = CGEvent(mouseEventSource: source, mouseType: .leftMouseDown,
+                                 mouseCursorPosition: cg, mouseButton: .left),
+              let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
+                               mouseCursorPosition: cg, mouseButton: .left) else { return }
+        let taps: [CGEventTapLocation] = [.cgSessionEventTap, .cghidEventTap]
+        for tap in taps {
+            down.post(tap: tap)
+            up.post(tap: tap)
+        }
     }
 
     /// A double-click that does not move the window must not make the next wall drop tuck.

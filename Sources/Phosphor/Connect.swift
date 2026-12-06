@@ -641,27 +641,42 @@ final class NonEmptyGate: NSObject, NSTextFieldDelegate {
 }
 
 /// The first Hide explains how to show the panel again. It is not a modal: a blocking alert
-/// cannot be dismissed by the hotkey or by clicking the Dock while another app is front.
+/// stayed on screen after Show, and Return did nothing while Finder was front.
 enum HideHint {
     static let shownKey = "hideHintShown"
+    static let windowID = "PhosphorHideHint"
     static let seconds: TimeInterval = 4
     private static var panel: NSPanel?
     private static var hideTimer: Timer?
+    private static let owner = HintOwner()
 
     static var isShowing: Bool { panel?.isVisible == true }
+
+    /// Still in the window list. orderOut alone left the old alert there after the modal ended.
+    static var isListed: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue == windowID }
+    }
 
     static var message: String {
         panel?.contentView?.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue).joined(separator: "\n") ?? ""
     }
 
+    /// Center of OK, in AppKit screen coordinates, so a posted click can hit it.
+    static var okPoint: NSPoint? {
+        guard let panel, let button = panel.contentView?.subviews.compactMap({ $0 as? NSButton }).first else { return nil }
+        let screen = panel.convertToScreen(button.frame)
+        return NSPoint(x: screen.midX, y: screen.midY)
+    }
+
     static func present(defaults: UserDefaults = .standard) {
         dismiss()
         let text = "\(T.t("menu.hideHintTitle"))\n\(T.t("menu.hideHint"))"
-        let width: CGFloat = 440
-        let height: CGFloat = 78
+        let width: CGFloat = 460
+        let height: CGFloat = 96
         let hint = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
                            styleMask: [.borderless, .nonactivatingPanel, .hudWindow],
                            backing: .buffered, defer: false)
+        hint.identifier = NSUserInterfaceItemIdentifier(windowID)
         hint.isFloatingPanel = true
         hint.level = .statusBar
         hint.hidesOnDeactivate = false
@@ -669,12 +684,17 @@ enum HideHint {
         hint.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96)
         hint.hasShadow = true
         hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hint.isReleasedWhenClosed = false
         let label = NSTextField(wrappingLabelWithString: text)
-        label.frame = NSRect(x: 16, y: 14, width: width - 32, height: height - 28)
+        label.frame = NSRect(x: 16, y: 16, width: width - 108, height: height - 32)
         label.isBezeled = false
         label.isEditable = false
         label.drawsBackground = false
+        let button = HintButton(title: T.t("menu.ok"), target: owner, action: #selector(HintOwner.ok(_:)))
+        button.frame = NSRect(x: width - 84, y: 32, width: 68, height: 28)
+        button.bezelStyle = .rounded
         hint.contentView?.addSubview(label)
+        hint.contentView?.addSubview(button)
         if let screen = NSScreen.main?.visibleFrame {
             hint.setFrame(NSRect(x: screen.midX - width / 2, y: screen.maxY - height - 28,
                                  width: width, height: height), display: true)
@@ -682,6 +702,7 @@ enum HideHint {
         hint.orderFrontRegardless()
         panel = hint
         defaults.set(true, forKey: shownKey)
+        ShowHotKey.shared.installDismissKeys()
         hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
             dismiss()
         }
@@ -690,9 +711,20 @@ enum HideHint {
     static func dismiss() {
         hideTimer?.invalidate()
         hideTimer = nil
-        panel?.orderOut(nil)
+        ShowHotKey.shared.removeDismissKeys()
+        guard let hint = panel else { return }
         panel = nil
+        hint.orderOut(nil)
+        hint.close()
     }
+}
+
+private final class HintOwner: NSObject {
+    @objc func ok(_ sender: Any?) { HideHint.dismiss() }
+}
+
+private final class HintButton: NSButton {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
 /// Carbon's Swift overlay does not import this. The C symbol is still in HIToolbox.
@@ -709,31 +741,95 @@ private func InstallApplicationEventHandler(
     _ outRef: UnsafeMutableRawPointer?
 ) -> OSStatus
 
-/// Command-Shift-M registered with the system. A global NSEvent monitor misses it while TextEdit is front.
+@_silgen_name("GetEventParameter")
+private func phosphorGetEventParameter(
+    _ event: OpaquePointer?,
+    _ name: UInt32,
+    _ type: UInt32,
+    _ actualType: UnsafeMutablePointer<UInt32>?,
+    _ size: UInt,
+    _ actualSize: UnsafeMutablePointer<UInt>?,
+    _ data: UnsafeMutableRawPointer?
+) -> OSStatus
+
+/// Command-Shift-M registered with the system. No NSEvent global monitor: that needs Input Monitoring.
 final class ShowHotKey {
     static let shared = ShowHotKey()
+    private static let signature = OSType(0x50485350)
+    private static let showID: UInt32 = 1
+    private static let escapeID: UInt32 = 2
+    private static let returnID: UInt32 = 3
+
     private(set) var isInstalled = false
+    private var handlerInstalled = false
     private var hotKey: EventHotKeyRef?
+    private var escapeKey: EventHotKeyRef?
+    private var returnKey: EventHotKeyRef?
     var onPress: () -> Void = {}
+    var onDismiss: () -> Void = {}
 
     func install() {
+        installHandler()
         guard !isInstalled else { return }
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        let pointer = Unmanaged.passUnretained(self).toOpaque()
-        let handler: HotKeyHandler = { _, _, userData in
-            guard let userData else { return noErr }
-            let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
-            // The hot key arrives on the main thread, including while another app is front.
-            key.onPress()
-            return noErr
-        }
-        _ = InstallApplicationEventHandler(handler, 1, &spec, pointer, nil)
-        let id = EventHotKeyID(signature: OSType(0x50485350), id: 1)
+        let id = EventHotKeyID(signature: Self.signature, id: Self.showID)
         let status = RegisterEventHotKey(UInt32(kVK_ANSI_M), UInt32(cmdKey | shiftKey), id,
                                          GetApplicationEventTarget(), 0, &hotKey)
         isInstalled = status == noErr && hotKey != nil
-        if !isInstalled {
-            NSLog("Phosphor hotkey RegisterEventHotKey status=%d", status)
+        NSLog("Phosphor hotkey RegisterEventHotKey status=%d installed=%d", status, isInstalled ? 1 : 0)
+    }
+
+    /// Return and Escape dismiss the hide note while another app is front. Removed when the note closes.
+    func installDismissKeys() {
+        installHandler()
+        if escapeKey == nil {
+            let id = EventHotKeyID(signature: Self.signature, id: Self.escapeID)
+            let status = RegisterEventHotKey(UInt32(kVK_Escape), 0, id, GetApplicationEventTarget(), 0, &escapeKey)
+            if status != noErr {
+                escapeKey = nil
+                NSLog("Phosphor hint Escape hotkey status=%d", status)
+            }
         }
+        if returnKey == nil {
+            let id = EventHotKeyID(signature: Self.signature, id: Self.returnID)
+            let status = RegisterEventHotKey(UInt32(kVK_Return), 0, id, GetApplicationEventTarget(), 0, &returnKey)
+            if status != noErr {
+                returnKey = nil
+                NSLog("Phosphor hint Return hotkey status=%d", status)
+            }
+        }
+    }
+
+    func removeDismissKeys() {
+        if let escapeKey {
+            UnregisterEventHotKey(escapeKey)
+            self.escapeKey = nil
+        }
+        if let returnKey {
+            UnregisterEventHotKey(returnKey)
+            self.returnKey = nil
+        }
+    }
+
+    private func installHandler() {
+        guard !handlerInstalled else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        let pointer = Unmanaged.passUnretained(self).toOpaque()
+        let handler: HotKeyHandler = { _, event, userData in
+            guard let userData else { return noErr }
+            let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
+            var hotKeyID = EventHotKeyID()
+            // kEventParamDirectObject '----', typeEventHotKeyID 'hkid'.
+            let status = phosphorGetEventParameter(event, 0x2D2D2D2D, 0x686B6964, nil,
+                                                   UInt(MemoryLayout<EventHotKeyID>.size), nil, &hotKeyID)
+            // The hot key arrives on the main thread, including while another app is front.
+            if status == noErr, hotKeyID.id == ShowHotKey.escapeID || hotKeyID.id == ShowHotKey.returnID {
+                key.onDismiss()
+            } else {
+                key.onPress()
+            }
+            return noErr
+        }
+        _ = InstallApplicationEventHandler(handler, 1, &spec, pointer, nil)
+        handlerInstalled = true
     }
 }

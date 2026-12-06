@@ -42,6 +42,20 @@ import Testing
         #expect(!KeyChord.isClose(.command, KeyChord.m))
     }
 
+    @Test func capsLockAndFunctionDoNotChangeAShortcut() {
+        let extra: NSEvent.ModifierFlags = [.capsLock, .function, .numericPad]
+        #expect(KeyChord.isMenu([.command, .shift, .capsLock], KeyChord.m))
+        #expect(KeyChord.isMenu([.command, .shift].union(extra), KeyChord.m))
+        #expect(KeyChord.isSimpleView([.command, .shift, .capsLock], KeyChord.j))
+        #expect(KeyChord.isSettings([.command, .function], KeyChord.comma))
+        #expect(KeyChord.isClose([.command, .capsLock], KeyChord.w))
+        #expect(KeyChord.isQuit([.command, .numericPad], KeyChord.q))
+        #expect(KeyChord.isEscape([.capsLock, .function], KeyChord.escape))
+        #expect(!KeyChord.isMenu([.command, .shift, .option], KeyChord.m))
+        #expect(!KeyChord.isClose([.command, .shift], KeyChord.w))
+        #expect(!KeyChord.isEscape([.command], KeyChord.escape))
+    }
+
     @Test func soonestQuotaIsTheLineAndLiveIsIgnored() {
         let soon = Date(timeIntervalSince1970: 1_700_000_000)
         let later = soon.addingTimeInterval(86_400)

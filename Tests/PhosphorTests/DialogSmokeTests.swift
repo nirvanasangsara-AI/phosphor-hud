@@ -89,9 +89,11 @@ import Testing
         #expect(HideHint.isShowing)
         #expect(NSApp.modalWindow == nil)
         #expect(HideHint.message.contains("Command-Shift-M"))
+        #expect(HideHint.okPoint != nil)
         #expect(defaults.bool(forKey: HideHint.shownKey))
         HideHint.dismiss()
         #expect(!HideHint.isShowing)
+        #expect(!HideHint.isListed)
     }
 
     @Test func escapeIsLeftToASavePanel() {

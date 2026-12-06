@@ -2,7 +2,7 @@ Phosphor 0.4.39
 
 Test build. Not the public latest. The public latest stays 0.4.37.
 
-An in-app update downloads Phosphor.zip only from GitHub, and only after the file's SHA-256 matches the digest published with that release. The Android pairing token is stored encrypted. Build workflows pin their actions and do not get permission to write the repository.
+Command-Shift-M is a system hotkey. Caps Lock does not block it, and the app does not ask for Input Monitoring. The first Hide shows a note with OK. OK, Return, Escape, a few seconds, or any Show closes that note, and the window does not stay behind. An in-app update downloads Phosphor.zip only from GitHub, and only after the file's SHA-256 matches the digest published with that release. The Android pairing token is stored encrypted. Build workflows pin their actions and do not get permission to write the repository.
 
 Phosphor 0.4.38
 
