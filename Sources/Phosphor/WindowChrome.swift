@@ -301,13 +301,19 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
     private func nudge(_ scroll: NSScrollView, by delta: CGFloat) {
         guard abs(delta) > 0.5 else { return }
         let clip = scroll.contentView
-        var origin = clip.bounds.origin
-        origin.y -= delta
+        let start = clip.bounds.origin.y
         let doc = scroll.documentView?.frame.height ?? clip.bounds.height
         let limit = max(0, doc - clip.bounds.height)
-        origin.y = min(max(origin.y, 0), limit)
-        clip.scroll(to: origin)
-        scroll.reflectScrolledClipView(clip)
+        func apply(_ proposed: CGFloat) {
+            var origin = clip.bounds.origin
+            origin.y = min(max(proposed, 0), limit)
+            clip.setBoundsOrigin(origin)
+            scroll.reflectScrolledClipView(clip)
+        }
+        apply(start - delta)
+        if abs(clip.bounds.origin.y - start) < 0.5 {
+            apply(start + abs(delta))
+        }
     }
 
     private func overflowingScroll(in view: NSView) -> NSScrollView? {
