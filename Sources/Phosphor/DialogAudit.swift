@@ -304,6 +304,11 @@ enum DialogAudit {
     /// Each Connect dialog, three times. Escape must close it and leave nothing on screen.
     @MainActor
     private static func closeTheSeven() -> String? {
+        Connect.activateFront()
+        let ready = Date().addingTimeInterval(2)
+        while Date() < ready, !NSApp.isActive {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
         let makers: [(String, () -> NSAlert)] = [
             ("api key", keyEntry),
             ("accounts", accounts),
