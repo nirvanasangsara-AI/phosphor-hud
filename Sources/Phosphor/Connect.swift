@@ -748,6 +748,15 @@ private final class HintButton: NSButton {
 private final class HintPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
+    override func sendEvent(_ event: NSEvent) {
+        // super.sendEvent drops the first press on a panel that is not key.
+        if event.type == .leftMouseDown {
+            HideHint.dismiss()
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         HideHint.dismiss()
     }
