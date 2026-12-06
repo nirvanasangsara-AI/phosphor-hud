@@ -1943,64 +1943,93 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    private var launchClicksRan = false
-    private var launchClickNote: String?
-    private var launchAXNote: String?
-
-    /// Ten right-clicks just after launch, then ten after TextEdit is front. Each one has to open the menu.
+    /// Ten HID right-clicks just after launch, with another app in front. The menu has to open during the press.
     func auditFreshRightClick() -> String? {
-        runLaunchClicks()
-        return launchClickNote
-    }
-
-    /// The menu that the fresh-launch clicks opened has to be in the accessibility tree.
-    func auditLaunchMenuAX() -> String? {
-        runLaunchClicks()
-        return launchAXNote
-    }
-
-    private func runLaunchClicks() {
-        if launchClicksRan { return }
-        launchClicksRan = true
-        guard let panel else {
-            launchClickNote = "no panel"
-            launchAXNote = "no panel"
-            return
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        if !bringTextEditFront() {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            return "TextEdit was not front before the first click (front=\(front))"
         }
+        for index in 1...10 {
+            frontOtherApp()
+            if let problem = hidRightClick(named: "fresh launch \(index)", panel: panel, hold: 0.2) {
+                return problem
+            }
+        }
+        return nil
+    }
+
+    /// Clicks that follow each other immediately. Each one has to open the menu during that press.
+    func auditRapidRightClick() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        var opened = 0
+        for index in 1...48 {
+            if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05) == nil { opened += 1 }
+        }
+        if opened < 48 { return "rapid right-clicks \(opened)/48" }
+        return nil
+    }
+
+    /// The first right-click after Settings opens and closes has to show the menu.
+    func auditSettingsRightClick() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        SettingsWindow.show(store: store)
+        pump(0.3)
+        DockWatch.sample("settings")
+        NSApp.keyWindow?.performClose(nil)
+        SettingsWindow.show(store: store)
+        pump(0.1)
+        for window in NSApp.windows where window.identifier?.rawValue == "PhosphorSettings" {
+            window.performClose(nil)
+            window.orderOut(nil)
+        }
+        pump(0.4)
+        DockWatch.sample("settings-closed")
+        frontOtherApp()
+        return hidRightClick(named: "after Settings", panel: panel, hold: 0.2)
+    }
+
+    /// The menu from the fresh-launch clicks has to be in the accessibility tree.
+    func auditLaunchMenuAX() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        frontOtherApp()
+        return hidRightClick(named: "fresh launch accessibility", panel: panel, hold: 0.2, readAX: true)
+    }
+
+    /// Every dialog and Settings must stay a menu-bar app, including after Return or Escape.
+    func auditDockWhileOpen() -> String? {
+        pump(0.4)
+        DockWatch.sample("after dialogs")
+        return DockWatch.problem
+    }
+
+    private func prepareHUDForClicks(_ panel: HUDPanel) {
         if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
         DockModel.shared.edge = nil
         DockModel.shared.open = false
-        NSApp.setActivationPolicy(.accessory)
-        for index in 1...10 {
-            if let problem = clickForMenu(named: "fresh launch \(index)", panel: panel, readAX: true) {
-                if problem.contains("accessibility") {
-                    launchAXNote = problem
-                } else {
-                    launchClickNote = problem
-                    if launchAXNote == nil { launchAXNote = problem }
-                }
-                return
-            }
-        }
-        if !bringTextEditFront() {
-            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-            launchClickNote = "TextEdit did not leave Phosphor inactive (front=\(front))"
-            return
-        }
-        for index in 1...10 {
-            if let problem = clickForMenu(named: "TextEdit front \(index)", panel: panel, readAX: false) {
-                launchClickNote = problem
-                return
-            }
-        }
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
     }
 
-    /// One session-tap right-click. When `readAX` is set, the open menu must be in the accessibility tree.
-    private func clickForMenu(named name: String, panel: HUDPanel, readAX: Bool) -> String? {
-        HUDPanel.menuSessions = 0
-        let snap = MenuTrackProbe()
+    /// TextEdit stays in front. The click itself must not be a direct view call.
+    private func frontOtherApp() {
+        if #available(macOS 14, *) { NSApp.deactivate() }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+            .activate(options: [.activateIgnoringOtherApps])
+        pump(0.12)
+    }
+
+    /// A hardware-style right-click: the cursor moves, the button stays down, then it comes up.
+    /// The menu has to open before this returns from the mouse-down, which is during the press.
+    private func hidRightClick(named name: String, panel: HUDPanel, hold: TimeInterval, readAX: Bool = false) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
-        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in
+        let before = HUDPanel.menuSessions
+        let snap = MenuTrackProbe()
+        let cancel = Timer(timeInterval: max(0.08, hold + 0.15), repeats: false) { _ in menu?.cancelTracking() }
+        let axTimer = Timer(timeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
                 guard readAX else { return }
                 let ax = self.axMenuSnapshot()
@@ -2010,26 +2039,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 snap.ran = true
             }
         }
-        let cancel = Timer(timeInterval: 0.8, repeats: false) { _ in menu?.cancelTracking() }
         for mode in [RunLoop.Mode.common, .eventTracking] {
-            RunLoop.current.add(timer, forMode: mode)
             RunLoop.current.add(cancel, forMode: mode)
+            RunLoop.current.add(axTimer, forMode: mode)
         }
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
         let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
-        postSessionRightClick(at: point)
-        _ = drainRightClicks(until: Date().addingTimeInterval(1.3))
-        if HUDPanel.menuSessions < 1 { pump(1.0) }
-        menu?.cancelTracking()
-        timer.invalidate()
+        moveCursorHID(to: point, panel: panel)
+        postHID(.rightMouseDown, at: point)
+        let delivered = deliverOne(.rightMouseDown, within: 0.5)
+        let during = HUDPanel.menuSessions > before
+        postHID(.rightMouseUp, at: point)
+        _ = deliverMouse(until: Date().addingTimeInterval(0.12), matching: [.rightMouseUp, .rightMouseDown, .mouseMoved])
         cancel.invalidate()
-        if HUDPanel.menuSessions < 1 {
-            return "\(name) did not open the menu active=\(NSApp.isActive ? 1 : 0)"
+        axTimer.invalidate()
+        menu?.cancelTracking()
+        if !delivered {
+            return "\(name) HID right-click was not delivered"
+        }
+        if !during {
+            return "\(name) did not open the menu during the press active=\(NSApp.isActive ? 1 : 0) front=\(NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none")"
         }
         if readAX && (!snap.ran || snap.axMenus < 1 || snap.axItems < 8 || !snap.sawMenuTitle) {
             return "\(name) menu missing from the accessibility tree (menus=\(snap.axMenus) items=\(snap.axItems) ran=\(snap.ran ? 1 : 0))"
         }
         return nil
+    }
+
+    private func moveCursorHID(to screen: NSPoint, panel: HUDPanel) {
+        let start = NSPoint(x: panel.frame.minX - 90, y: panel.frame.midY)
+        for step in 0...6 {
+            let t = CGFloat(step) / 6
+            let point = NSPoint(x: start.x + (screen.x - start.x) * t, y: start.y + (screen.y - start.y) * t)
+            postHID(.mouseMoved, at: point, button: .left)
+        }
+        _ = deliverMouse(until: Date().addingTimeInterval(0.15), matching: [.mouseMoved, .mouseEntered, .mouseExited])
+    }
+
+    private func postHID(_ type: CGEventType, at screen: NSPoint, button: CGMouseButton = .right) {
+        let source = CGEventSource(stateID: .hidSystemState)
+        source?.localEventsSuppressionInterval = 0
+        guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                  mouseCursorPosition: cgPoint(from: screen), mouseButton: button) else { return }
+        event.post(tap: .cghidEventTap)
+    }
+
+    private func cgPoint(from screen: NSPoint) -> CGPoint {
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? screen.y
+        return CGPoint(x: screen.x, y: primary - screen.y)
+    }
+
+    private func deliverOne(_ type: NSEvent.EventType, within: TimeInterval) -> Bool {
+        let limit = Date().addingTimeInterval(within)
+        while Date() < limit {
+            guard let event = NSApp.nextEvent(matching: [type, .rightMouseUp, .mouseMoved],
+                                              until: Date().addingTimeInterval(0.05),
+                                              inMode: .default, dequeue: true) else { continue }
+            NSApp.sendEvent(event)
+            if event.type == type { return true }
+        }
+        return false
+    }
+
+    private func deliverMouse(until limit: Date, matching mask: NSEvent.EventTypeMask) -> Int {
+        var count = 0
+        while Date() < limit {
+            guard let event = NSApp.nextEvent(matching: mask, until: Date().addingTimeInterval(0.03),
+                                              inMode: .default, dequeue: true) else { continue }
+            NSApp.sendEvent(event)
+            count += 1
+        }
+        return count
     }
 
     /// Right-click, Show, and Hide must leave Phosphor as a menu-bar app. A Dock icon means the policy left accessory.

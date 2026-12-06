@@ -8,6 +8,26 @@ import PhosphorCore
 /// the login and stores the credential exactly where it always does, and Phosphor reads it as usual.
 private final class ShowGate { var open = true }
 
+/// Activation policy while a window or dialog is on screen. A regular policy is a Dock icon.
+enum DockWatch {
+    static var notes: [String] = []
+    static func sample(_ when: String) {
+        let policy = NSApp.activationPolicy()
+        guard policy != .accessory else { return }
+        let name: String
+        switch policy {
+        case .regular: name = "regular"
+        case .prohibited: name = "prohibited"
+        @unknown default: name = "other"
+        }
+        if notes.count < 12 { notes.append("\(when) \(name)") }
+    }
+    static var problem: String? {
+        guard !notes.isEmpty else { return nil }
+        return "Dock icon while a window was open (\(notes.joined(separator: "; ")))"
+    }
+}
+
 enum Connect {
     struct Plan {
         let title: String          // first line shown in the Terminal window
@@ -185,6 +205,7 @@ enum Connect {
         if wasAccessory || !NSApp.isActive {
             DispatchQueue.main.async { activateFront() }
         }
+        DockWatch.sample("dialog")
     }
 
     /// Bring Phosphor in front of whichever app was active.
@@ -193,6 +214,7 @@ enum Connect {
         if #available(macOS 14, *) { NSApp.activate() }
         NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)
+        DockWatch.sample("activate")
     }
 
     /// After a dialog, the HUD may take key again unless a real Phosphor window is still open.

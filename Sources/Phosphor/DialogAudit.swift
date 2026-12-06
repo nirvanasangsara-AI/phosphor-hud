@@ -27,6 +27,8 @@ enum DialogAudit {
         }
 
         record("fresh right-click", app.auditFreshRightClick())
+        record("rapid right-click", app.auditRapidRightClick())
+        record("settings right-click", app.auditSettingsRightClick())
         record("menu accessibility launch", app.auditLaunchMenuAX())
         record("no dock icon", app.auditNoDockIcon())
         record("reset scrolls", app.auditResetScrolls())
@@ -123,6 +125,7 @@ enum DialogAudit {
         record("shared sound", app.auditSharedSound())
         record("dialog icons", app.auditDialogIcons())
         record("branding", app.auditBranding())
+        record("dock while open", app.auditDockWhileOpen())
         record("no leftover window", app.auditNoLeftoverWindow())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
