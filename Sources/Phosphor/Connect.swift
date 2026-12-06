@@ -652,9 +652,9 @@ enum HideHint {
 
     static var isShowing: Bool { panel?.isVisible == true }
 
-    /// Still in the window list. orderOut alone left the old alert there after the modal ended.
+    /// A visible window with this id. A closed panel can linger in `NSApp.windows` until it is released.
     static var isListed: Bool {
-        NSApp.windows.contains { $0.identifier?.rawValue == windowID }
+        NSApp.windows.contains { $0.identifier?.rawValue == windowID && $0.isVisible }
     }
 
     static var message: String {
@@ -714,6 +714,8 @@ enum HideHint {
         ShowHotKey.shared.removeDismissKeys()
         guard let hint = panel else { return }
         panel = nil
+        hint.identifier = nil
+        hint.isReleasedWhenClosed = true
         hint.orderOut(nil)
         hint.close()
     }

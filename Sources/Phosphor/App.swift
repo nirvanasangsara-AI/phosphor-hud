@@ -1292,11 +1292,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
         let deadline = Date().addingTimeInterval(4)
         while Date() < deadline {
-            if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" { break }
+            let frontNow = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            if frontNow == "com.apple.TextEdit", !NSApp.isActive { break }
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
+        if NSApp.isActive {
+            // Opening TextEdit can leave this process active for a moment. Resign, then check again.
+            NSRunningApplication.current.deactivate()
+            let again = Date().addingTimeInterval(1.5)
+            while Date() < again, NSApp.isActive {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+            }
+        }
         if NSApp.isActive { return "Phosphor stayed active while TextEdit was front" }
         HideHint.present()
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
