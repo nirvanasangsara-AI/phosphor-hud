@@ -94,6 +94,8 @@ enum Connect {
         window.level = .statusBar
         window.hidesOnDeactivate = false
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
+        window.orderFrontRegardless()
+        if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
         DispatchQueue.main.async {
             activateFront()
             let shown = NSApp.modalWindow ?? window

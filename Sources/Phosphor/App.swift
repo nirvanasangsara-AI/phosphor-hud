@@ -1493,8 +1493,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let origin = NSPoint(x: vis.maxX - size.width, y: vis.maxY - size.height - 12)
         let parked = NSRect(origin: origin, size: size)
 
-        let under = NSWindow(contentRect: NSRect(x: origin.x - 80, y: origin.y + size.height - 240,
-                                                  width: size.width + 160, height: 320),
+        // Stay below the HUD's top edge. A window that sticks out above it owns the first row of samples.
+        let under = NSWindow(contentRect: NSRect(x: origin.x - 80, y: origin.y + size.height - 284,
+                                                  width: size.width + 160, height: 280),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable],
                               backing: .buffered, defer: false)
         under.title = "Under"
