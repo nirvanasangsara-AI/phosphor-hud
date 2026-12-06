@@ -2011,13 +2011,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             return "TextEdit was not front (front=\(front))"
         }
+        HUDPanel.openedWhileInactive = false
         if let problem = hidRightClick(named: "pointer resting, TextEdit front", panel: panel, hold: 0.2, move: false) {
             return problem
+        }
+        if !HUDPanel.openedWhileInactive {
+            return "pointer resting, TextEdit front opened the menu only after activation"
         }
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" { return "Finder was not front (front=\(front))" }
-        return hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false)
+        HUDPanel.openedWhileInactive = false
+        if let problem = hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false) {
+            return problem
+        }
+        if !HUDPanel.openedWhileInactive {
+            return "pointer resting, Finder front opened the menu only after activation"
+        }
+        return nil
     }
 
     /// Typing several characters into each dialog field has to leave the whole string.
@@ -3725,6 +3736,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             HUDPanel.submenuOpens += 1
         }
         HUDPanel.menuIsOpen = true
+        if menu === panel.contentView?.menu || menu === statusItem?.menu {
+            HUDPanel.openedWhileInactive = !NSApp.isActive
+        }
         clearPendingCollapse()
         HUDTips.dismiss()
         for window in NSApp.windows {
