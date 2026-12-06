@@ -644,7 +644,7 @@ final class NonEmptyGate: NSObject, NSTextFieldDelegate {
 /// stayed on screen after Show, and Return did nothing while Finder was front.
 enum HideHint {
     static let shownKey = "hideHintShown"
-    static let windowID = "PhosphorHideHint"
+    static let windowID = "HideHint"
     static let seconds: TimeInterval = 4
     private static var panel: NSPanel?
     private static var hideTimer: Timer?
@@ -663,10 +663,8 @@ enum HideHint {
 
     /// Center of OK, in AppKit screen coordinates, so a posted click can hit it.
     static var okPoint: NSPoint? {
-        guard let panel, let button = panel.contentView?.subviews.compactMap({ $0 as? NSButton }).first else { return nil }
-        let inWindow = button.convert(button.bounds, to: nil)
-        let screen = panel.convertToScreen(inWindow)
-        return NSPoint(x: screen.midX, y: screen.midY)
+        guard let panel else { return nil }
+        return NSPoint(x: panel.frame.midX, y: panel.frame.midY)
     }
 
     static func present(defaults: UserDefaults = .standard) {
@@ -686,11 +684,13 @@ enum HideHint {
         hint.hasShadow = true
         hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hint.isReleasedWhenClosed = false
-        let label = NSTextField(wrappingLabelWithString: text)
-        label.frame = NSRect(x: 16, y: 16, width: width - 108, height: height - 32)
+        let label = HintLabel(frame: NSRect(x: 16, y: 16, width: width - 108, height: height - 32))
+        label.stringValue = text
         label.isBezeled = false
         label.isEditable = false
+        label.isSelectable = false
         label.drawsBackground = false
+        label.cell?.wraps = true
         let button = HintButton(title: T.t("menu.ok"), target: owner, action: #selector(HintOwner.ok(_:)))
         button.frame = NSRect(x: width - 84, y: 32, width: 68, height: 28)
         button.bezelStyle = .rounded
@@ -701,7 +701,6 @@ enum HideHint {
                                  width: width, height: height), display: true)
         }
         hint.orderFrontRegardless()
-        hint.makeKey()
         panel = hint
         defaults.set(true, forKey: shownKey)
         hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
@@ -725,6 +724,10 @@ private final class HintOwner: NSObject {
     @objc func ok(_ sender: Any?) { HideHint.dismiss() }
 }
 
+private final class HintLabel: NSTextField {
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
 private final class HintButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
@@ -737,6 +740,10 @@ private final class HintButton: NSButton {
 /// Return and Escape close the note when the key is delivered to it. Command-Shift-M stays the only system hotkey.
 private final class HintPanel: NSPanel {
     override var canBecomeKey: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        HideHint.dismiss()
+    }
 
     override func keyDown(with event: NSEvent) {
         let mods = event.modifierFlags.intersection([.command, .shift, .option, .control])
