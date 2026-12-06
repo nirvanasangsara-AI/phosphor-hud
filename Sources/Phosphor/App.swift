@@ -2124,6 +2124,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for _ in 0..<40 {
             hidDrag(from: body, to: body, steps: 0)
         }
+        if let screen = panel.screen ?? NSScreen.main {
+            let vis = screen.visibleFrame
+            panel.place(NSRect(x: vis.midX - 165, y: vis.midY - 140, width: 330, height: 280), reason: "after-drag-stress")
+        }
         print("DRAG STRESS done")
         fflush(stdout)
         return nil
