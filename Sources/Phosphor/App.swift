@@ -261,6 +261,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 _ = save
                 return event
             }
+            // Before any other Escape handling. The note's window id starts with Phosphor, and
+            // performClose does not remove a borderless panel.
+            let plainReturn = code == 36 && flags.intersection([.command, .control, .option]).isEmpty
+            if HideHint.isShowing && (plainReturn || KeyChord.isEscape(flags, code)) {
+                HideHint.dismiss()
+                return nil
+            }
             if KeyChord.isEscape(flags, code), let key = NSApp.keyWindow, key !== self.panel, NSApp.modalWindow == nil {
                 if key.identifier?.rawValue.hasPrefix("Phosphor") == true {
                     key.performClose(nil)
@@ -289,11 +296,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     }
                     return nil
                 }
-            }
-            let plainReturn = code == 36 && flags.intersection([.command, .control, .option]).isEmpty
-            if HideHint.isShowing && (plainReturn || KeyChord.isEscape(flags, code)) {
-                HideHint.dismiss()
-                return nil
             }
             guard NSApp.modalWindow == nil else { return event }
             if KeyChord.isMenu(flags, code) {
@@ -1299,7 +1301,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
         if NSApp.isActive {
-            // Opening TextEdit can leave this process active for a moment. Resign, then check again.
+            // A regular app can stay active on the CI runner after TextEdit is front.
+            // Accessory is the menu-bar policy, and it resigns activation.
+            NSApp.setActivationPolicy(.accessory)
             NSApp.deactivate()
             let again = Date().addingTimeInterval(1.5)
             while Date() < again, NSApp.isActive {
