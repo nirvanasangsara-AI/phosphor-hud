@@ -185,6 +185,7 @@ private final class MenuTrackProbe {
     var axTitles: [String] = []
     var sawMenuTitle = false
     var activeAtOpen = false
+    var sawActive = false
     var opens = 0
     var crossed = false
     var titles: [String] = []
@@ -1514,6 +1515,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let cancel = Timer(timeInterval: 2.4, repeats: false) { _ in menu?.cancelTracking() }
         RunLoop.current.add(cancel, forMode: .common)
         RunLoop.current.add(cancel, forMode: .eventTracking)
+        if #available(macOS 14, *) { NSApp.deactivate() }
+        pump(0.15)
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
         if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1522,14 +1525,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             host.rightMouseDown(with: event)
         }
         menu?.cancelTracking()
+        probe.sawActive = probe.sawActive || NSApp.isActive
         timer.invalidate()
         cancel.invalidate()
         if let menu { disarmSubmenus(menu) }
         print("menu ax menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) opens=\(probe.opens) step=\(probe.step) crossed=\(probe.crossed ? 1 : 0)")
         fflush(stdout)
         if menuAXAuditNote == nil {
-            if !probe.ran || probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
-                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) ran=\(probe.ran ? 1 : 0) titles=[\(probe.axTitles.joined(separator: ","))])"
+            if !probe.ran || !probe.sawActive || probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
+                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.sawActive ? 1 : 0) ran=\(probe.ran ? 1 : 0) titles=[\(probe.axTitles.joined(separator: ","))])"
             }
         }
         if submenuAuditNote == nil {
@@ -1576,6 +1580,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let menu else { return }
         if probe.step == 0 {
             probe.ran = true
+            probe.sawActive = NSApp.isActive
             armSubmenus(menu)
             let snap = axMenuSnapshot()
             probe.axMenus = snap.menus
@@ -1611,6 +1616,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return
         }
         probe.opens = HUDPanel.submenuOpens - probe.before
+        probe.sawActive = probe.sawActive || NSApp.isActive
         noteHighlight(menu, probe)
         if probe.side.count > 2, probe.opens < 1 {
             postPointer(probe.side[2], kind: .mouseMoved)
@@ -1840,14 +1846,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if (scroll.documentView?.frame.height ?? 0) <= scroll.contentSize.height + 40 {
             return "HUD content did not overflow, so the wheel was not tested"
         }
-        let before = scroll.documentVisibleRect.origin.y
         let local = chrome.convert(NSPoint(x: scroll.bounds.midX, y: 48), from: scroll)
         let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height ?? screen.y
         let cgPoint = CGPoint(x: screen.x, y: height - screen.y)
         CGWarpMouseCursorPosition(cgPoint)
         var reported = 0.0
+        var moved = 0.0
         for delta in [Int32(-240), Int32(240)] {
+            let origin = scroll.documentVisibleRect.origin.y
             guard let wheel = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1,
                                       wheel1: delta, wheel2: 0, wheel3: 0) else {
                 return "could not make a scroll wheel event"
@@ -1862,6 +1869,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             reported = event.scrollingDeltaY
             panel.sendEvent(event)
             chrome.hitTest(local)?.scrollWheel(with: event)
+            moved = max(moved, abs(scroll.documentVisibleRect.origin.y - origin))
         }
         let until = Date().addingTimeInterval(0.3)
         while Date() < until {
@@ -1869,7 +1877,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard let event = NSApp.nextEvent(matching: .scrollWheel, until: slice, inMode: .default, dequeue: true) else { continue }
             panel.sendEvent(event)
         }
-        let moved = abs(scroll.documentVisibleRect.origin.y - before)
         if moved < 1 {
             let hit = chrome.hitTest(local).map { String(describing: type(of: $0)) } ?? "nil"
             return "scroll wheel did not move the HUD (delta \(Int(moved)) scrolling=\(Int(reported)) hit=\(hit))"
