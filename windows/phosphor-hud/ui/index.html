@@ -16,13 +16,19 @@
         <span id="reset" class="peak"></span>
       </div>
       <div class="actions">
-        <button id="pin" type="button" title="항상 펼칩니다. 다시 누르면 이전 접기 방식으로 돌아갑니다.">고정</button>
-        <select id="collapse-mode" title="접기 방식" aria-label="접기 방식">
-          <option value="pin">고정</option>
-          <option value="doubleClick">더블클릭</option>
-          <option value="auto">자동 접기</option>
+        <button id="pin" type="button" title="Keep the panel open. Click again to restore the previous collapse mode.">Pin</button>
+        <select id="collapse-mode" title="Collapse" aria-label="Collapse">
+          <option value="pin">Pin</option>
+          <option value="doubleClick">Double-click</option>
+          <option value="auto">Automatic</option>
+        </select>
+        <select id="language" aria-label="Language">
+          <option value="english">English</option>
+          <option value="korean">한국어</option>
         </select>
         <button id="refresh" class="extra" type="button" title="Refresh">Refresh</button>
+        <button id="keys" class="extra" type="button" title="API keys">Keys</button>
+        <button id="unavailable" class="extra" type="button" title="Show services that have no key">Show unavailable</button>
         <button id="hide" class="extra" type="button" title="Hide">Hide</button>
       </div>
     </header>

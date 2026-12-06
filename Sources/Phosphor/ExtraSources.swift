@@ -12,6 +12,10 @@ enum ExtraSources {
         case "openai-api": return OpenAICostSource(spec: spec)
         case "anthropic-api": return AnthropicCostSource(spec: spec)
         case "gemini-api": return GeminiAPISource(spec: spec)
+        case "devin": return DevinSource(spec: spec)
+        case "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield":
+            return KeyedBalanceSource(spec: spec)
+        case "perplexity", "suno", "replit": return SubscriptionNoteSource(spec: spec)
         case "vertex": return VertexSource(spec: spec)
         default:
             if spec.sources.contains(.localLogs) { return LogUsageSource(spec: spec, evidence: evidence, logs: logs) }
@@ -47,7 +51,10 @@ struct LogUsageSource: UsageSource {
     func fetch() async -> [ProviderSnapshot] {
         let info = ExtraSources.info(spec)
         guard let month = logs.month[spec.id], month.tokens > 0 else {
-            let why = logs.scannedAt == nil ? "Scanning local logs…" : "Installed · no token usage in its logs (30 days)"
+            let why: String
+            if logs.scannedAt == nil { why = "Scanning local logs…" }
+            else if evidence == nil { why = "not installed" }
+            else { why = "Installed · no token usage in its logs (30 days)" }
             return [ProviderSnapshot(info: info, state: evidence == nil ? .unavailable(why) : .idle(why, plan: nil), updatedAt: Date())]
         }
         let week = logs.week[spec.id]
@@ -228,6 +235,268 @@ struct AnthropicCostSource: UsageSource {
             } while page != nil && pages < 5
             return ([.meter("MONTH", used: cents / 100, unit: "usd")], "API · this month")
         }
+    }
+}
+
+/// Devin (Cognition). A pasted API key lists sessions. ACU totals are included only when the
+/// session payload has `acus_consumed`. Plan limit, remaining, and the billing reset are not
+/// in the session list, so those stay unavailable unless a limits payload actually returns a number.
+struct DevinSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        guard let key = await APIKeys.key(spec) else {
+            return [KeyedBalanceWindows.needsKey(ExtraSources.info(spec))]
+        }
+        return await single(ExtraSources.info(spec)) {
+            let reading = try await DevinClient.load(token: key)
+            return (DevinWindows.make(reading), "Devin")
+        }
+    }
+}
+
+enum DevinWindows {
+    static func make(_ reading: DevinUsage.Reading) -> [UsageWindow] {
+        var windows: [UsageWindow] = []
+        windows.append(acu("TODAY", reading.acuToday))
+        windows.append(acu("14D", reading.acu14Days))
+        windows.append(.meter("SESS", used: Double(reading.sessionsToday), unit: "sessions"))
+        windows.append(.meter("14S", used: Double(reading.sessions14Days), unit: "sessions"))
+        if let limit = reading.planLimit {
+            windows.append(.meter("PLAN", used: limit, unit: "acu"))
+        } else {
+            windows.append(notice("PLAN", "l10n:devin.limitUnavailable"))
+        }
+        if let left = reading.planRemaining {
+            windows.append(.meter("LEFT", used: left, unit: "acu"))
+        } else {
+            windows.append(notice("LEFT", "l10n:devin.remainingUnavailable"))
+        }
+        windows.append(notice("RESET", "l10n:devin.resetUnavailable"))
+        return windows
+    }
+
+    private static func acu(_ label: String, _ value: Double?) -> UsageWindow {
+        guard let value else { return notice(label, "l10n:devin.acuUnavailable") }
+        var window = UsageWindow.meter(label, used: value, unit: "acu")
+        window.detail = T.t("devin.acuDetail")
+        return window
+    }
+
+    private static func notice(_ label: String, _ key: String) -> UsageWindow {
+        var window = UsageWindow.meter(label, used: 0, unit: "acu")
+        window.notice = key
+        return window
+    }
+}
+
+struct KeyedBalanceSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        guard let key = await APIKeys.key(spec) else {
+            return [KeyedBalanceWindows.needsKey(ExtraSources.info(spec))]
+        }
+        return await single(ExtraSources.info(spec)) {
+            let reading = try await KeyedBalanceClient.load(id: spec.id, token: key)
+            return (KeyedBalanceWindows.make(reading), reading.plan)
+        }
+    }
+}
+
+enum KeyedBalanceWindows {
+    static func needsKey(_ info: ProviderInfo) -> ProviderSnapshot {
+        ProviderSnapshot(info: info, state: .unavailable("API key needed"), updatedAt: Date())
+    }
+
+    static func make(_ reading: ServiceReading) -> [UsageWindow] {
+        reading.windows.map { item in
+            switch item.kind {
+            case "balance":
+                var window = UsageWindow.balance(item.label, left: item.left ?? 0, total: item.total, unit: item.unit, resetsAt: item.resetsAt)
+                window.detail = item.note
+                return window
+            case "meter":
+                var window = UsageWindow.meter(item.label, used: item.used ?? 0, unit: item.unit, resetsAt: item.resetsAt)
+                if item.unit == "date" { window.notice = item.note }
+                else { window.detail = item.note }
+                return window
+            default:
+                var window = UsageWindow.meter(item.label, used: 0, unit: "note")
+                window.notice = "l10n:\(noticeKey(item.note))"
+                return window
+            }
+        }
+    }
+
+    private static func noticeKey(_ note: String) -> String {
+        switch note {
+        case "reset unavailable": return "sub.resetUnavailable"
+        case "credit balance unavailable", "credits unavailable": return "sub.creditUnavailable"
+        case "balance unavailable": return "sub.balanceUnavailable"
+        case "character limit unavailable", "plan limit unavailable": return "sub.limitUnavailable"
+        case "live numbers unavailable": return "sub.liveUnavailable"
+        case "replit allowance core": return "sub.replitAllowanceCore"
+        case "replit allowance pro": return "sub.replitAllowancePro"
+        case "replit allowance": return "sub.replitAllowance"
+        case "renewal date not set": return "sub.renewalUnset"
+        case "quota unavailable": return "sub.quotaUnavailable"
+        default: return "sub.usageUnavailable"
+        }
+    }
+}
+
+enum KeyedBalanceClient {
+    static func load(id: String, token: String) async throws -> ServiceReading {
+        switch id {
+        case "elevenlabs":
+            return ServiceBalances.elevenLabs(try await get("https://api.elevenlabs.io/v1/user/subscription", token: token, header: "xi-api-key", scheme: .raw))
+        case "manus":
+            return ServiceBalances.manus(try await get("https://api.manus.ai/v2/usage.availableCredits", token: token, header: "x-manus-api-key", scheme: .raw))
+        case "deepseek":
+            return ServiceBalances.deepSeek(try await get("https://api.deepseek.com/user/balance", token: token, header: "Authorization", scheme: .bearer))
+        case "heygen":
+            return ServiceBalances.heyGen(try await get("https://api.heygen.com/v3/users/me", token: token, header: "X-Api-Key", scheme: .raw))
+        case "liveavatar":
+            return ServiceBalances.liveAvatar(try await get("https://api.liveavatar.com/v1/users/credits", token: token, header: "X-API-KEY", scheme: .raw))
+        case "higgsfield":
+            let end = ISO8601DateFormatter().string(from: Date())
+            let start = ISO8601DateFormatter().string(from: Date().addingTimeInterval(-14 * 86_400))
+            let url = "https://api.higgsfield.ai/models/usage?timeframe=day&start=\(start)&end=\(end)"
+            return ServiceBalances.higgsfield(try await get(url, token: token, header: "Authorization", scheme: .higgsfield))
+        default:
+            throw ProviderError.parse("unknown balance service")
+        }
+    }
+
+    private enum Scheme { case raw, bearer, higgsfield }
+
+    private static func get(_ raw: String, token: String, header: String, scheme: Scheme) async throws -> [String: Any] {
+        guard let url = URL(string: raw) else { throw ProviderError.parse("bad url") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        let value: String
+        switch scheme {
+        case .raw: value = token
+        case .bearer: value = "Bearer \(token)"
+        case .higgsfield: value = token.hasPrefix("Key ") ? token : "Key \(token)"
+        }
+        request.setValue(value, forHTTPHeaderField: header)
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if code == 401 || code == 403 { throw ProviderError.expired("the key was rejected") }
+        if !(200..<300).contains(code) { throw ProviderError.http(code) }
+        guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw ProviderError.parse("not an object")
+        }
+        return object
+    }
+}
+
+struct SubscriptionNoteSource: UsageSource {
+    let spec: ProviderSpec
+    func fetch() async -> [ProviderSnapshot] {
+        let note = Prefs.shared.subscription(for: spec.id)
+        return [ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal)]
+    }
+}
+
+enum SubscriptionRows {
+    static let ids: Set<String> = ServiceConnect.subscriptionIDs
+
+    /// The saved plan and renewal replace any older row for that id, including one that still says the date is unset.
+    static func apply(_ snaps: [ProviderSnapshot], note: (String) -> (plan: String, renewal: String)) -> [ProviderSnapshot] {
+        var seen = Set<String>()
+        return snaps.compactMap { snap in
+            guard seen.insert(snap.id).inserted else { return nil }
+            let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+            guard Self.ids.contains(base), let spec = ProviderCatalog.spec(base) else { return snap }
+            let saved = note(base)
+            guard !saved.plan.isEmpty || !saved.renewal.isEmpty else { return snap }
+            return ExtraSources.subscriptionSnapshot(spec, plan: saved.plan, renewal: saved.renewal)
+        }
+    }
+}
+
+extension ExtraSources {
+    static func subscriptionSnapshot(_ spec: ProviderSpec, plan: String, renewal: String) -> ProviderSnapshot {
+        var reading = ServiceBalances.subscription(plan: plan, renewal: renewal)
+        if let note = ServiceBalances.allowanceNote(id: spec.id, plan: plan) {
+            reading.windows.append(ServiceWindow(label: "ALLOW", kind: "unavailable", unit: "", note: note))
+        }
+        return ProviderSnapshot(info: info(spec),
+                                 state: .ok(windows: KeyedBalanceWindows.make(reading), plan: reading.plan),
+                                 updatedAt: Date())
+    }
+}
+
+enum DevinClient {
+    static func load(token: String, now: Date = Date()) async throws -> DevinUsage.Reading {
+        let (selfCode, selfObj) = try await get(URL(string: "https://api.devin.ai/v3/self")!, token: token)
+        if selfCode == 200, let org = DevinUsage.sessionsOrgID(selfObj) {
+            if let sessions = try await v3Sessions(org: org, token: token) {
+                var limit: Double?
+                let limits = URL(string: "https://api.devin.ai/v3/enterprise/consumption/acu-limits/devin")!
+                let (limitCode, limitObj) = try await get(limits, token: token)
+                if limitCode == 200 { limit = DevinUsage.planLimit(from: limitObj) }
+                return DevinUsage.reading(sessions: sessions, now: now, reportsACU: true, planLimit: limit)
+            }
+        }
+        if let sessions = try await v1Sessions(token: token) {
+            return DevinUsage.reading(sessions: sessions, now: now, reportsACU: false)
+        }
+        throw ProviderError.expired("Devin rejected the key")
+    }
+
+    private static func v3Sessions(org: String, token: String) async throws -> [[String: Any]]? {
+        var all: [[String: Any]] = []
+        var after: String?
+        for _ in 0..<5 {
+            var parts = URLComponents()
+            parts.scheme = "https"
+            parts.host = "api.devin.ai"
+            parts.path = "/v3/organizations/\(org)/sessions"
+            var query = [URLQueryItem(name: "first", value: "100")]
+            if let after { query.append(URLQueryItem(name: "after", value: after)) }
+            parts.queryItems = query
+            guard let url = parts.url else { return nil }
+            let (code, obj) = try await get(url, token: token)
+            if code == 401 || code == 403 { return nil }
+            if code != 200 { throw ProviderError.http(code) }
+            all += DevinUsage.sessionItems(obj)
+            guard DevinUsage.hasNextPage(obj), let cursor = DevinUsage.endCursor(obj), !cursor.isEmpty else { break }
+            after = cursor
+        }
+        return all
+    }
+
+    private static func v1Sessions(token: String) async throws -> [[String: Any]]? {
+        var all: [[String: Any]] = []
+        var offset = 0
+        for _ in 0..<5 {
+            var parts = URLComponents(string: "https://api.devin.ai/v1/sessions")!
+            parts.queryItems = [URLQueryItem(name: "limit", value: "100"),
+                                URLQueryItem(name: "offset", value: String(offset))]
+            guard let url = parts.url else { return nil }
+            let (code, obj) = try await get(url, token: token)
+            if code == 401 || code == 403 { return nil }
+            if code != 200 { throw ProviderError.http(code) }
+            let page = DevinUsage.sessionItems(obj)
+            all += page
+            if page.count < 100 { break }
+            offset += page.count
+        }
+        return all
+    }
+
+    private static func get(_ url: URL, token: String) async throws -> (Int, [String: Any]) {
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        let object = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        return (code, object)
     }
 }
 

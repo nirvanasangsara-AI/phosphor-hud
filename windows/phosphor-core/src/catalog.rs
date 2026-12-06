@@ -37,6 +37,16 @@ pub static CATALOG: &[Meta] = &[
     Meta { id: "google-ai-credits", name: "Google AI credits", monogram: "Gc", color: "#FBBC04", show_always: false, fixed_unavailable: None },
     Meta { id: "gemini-api", name: "Gemini API", monogram: "Gk", color: "#1A73E8", show_always: false, fixed_unavailable: None },
     Meta { id: "vertex", name: "Vertex AI", monogram: "Vx", color: "#4285F4", show_always: false, fixed_unavailable: None },
+    Meta { id: "devin", name: "Devin", monogram: "Dv", color: "#22D3EE", show_always: false, fixed_unavailable: None },
+    Meta { id: "elevenlabs", name: "ElevenLabs", monogram: "11", color: "#A78BFA", show_always: false, fixed_unavailable: None },
+    Meta { id: "manus", name: "Manus", monogram: "Ma", color: "#FF6B2C", show_always: false, fixed_unavailable: None },
+    Meta { id: "deepseek", name: "DeepSeek", monogram: "Ds", color: "#4D6BFE", show_always: false, fixed_unavailable: None },
+    Meta { id: "heygen", name: "HeyGen", monogram: "Hg", color: "#00C2FF", show_always: false, fixed_unavailable: None },
+    Meta { id: "liveavatar", name: "LiveAvatar", monogram: "La", color: "#F472B6", show_always: false, fixed_unavailable: None },
+    Meta { id: "higgsfield", name: "Higgsfield", monogram: "Hf", color: "#84CC16", show_always: false, fixed_unavailable: None },
+    Meta { id: "perplexity", name: "Perplexity Pro", monogram: "Px", color: "#20B8CD", show_always: false, fixed_unavailable: None },
+    Meta { id: "suno", name: "Suno", monogram: "Su", color: "#FB7185", show_always: false, fixed_unavailable: None },
+    Meta { id: "replit", name: "Replit", monogram: "Rp", color: "#F26207", show_always: false, fixed_unavailable: None },
     Meta { id: "openrouter", name: "OpenRouter", monogram: "OR", color: "#94A3B8", show_always: false, fixed_unavailable: None },
     Meta { id: "openai-api", name: "OpenAI API", monogram: "OA", color: "#74AA9C", show_always: false, fixed_unavailable: None },
     Meta { id: "anthropic-api", name: "Anthropic API", monogram: "An", color: "#CC785C", show_always: false, fixed_unavailable: None },
@@ -71,10 +81,39 @@ pub fn counts_toward_monthly(id: &str) -> bool {
 
 pub fn api_key_env(id: &str) -> Option<&'static str> {
     match id {
+        "devin" => Some("DEVIN_API_KEY"),
+        "elevenlabs" => Some("ELEVENLABS_API_KEY"),
+        "manus" => Some("MANUS_API_KEY"),
+        "deepseek" => Some("DEEPSEEK_API_KEY"),
+        "heygen" => Some("HEYGEN_API_KEY"),
+        "liveavatar" => Some("LIVEAVATAR_API_KEY"),
+        "higgsfield" => Some("HIGGSFIELD_API_KEY"),
         "openrouter" => Some("OPENROUTER_API_KEY"),
         "openai-api" => Some("OPENAI_ADMIN_KEY"),
         "anthropic-api" => Some("ANTHROPIC_ADMIN_KEY"),
         "gemini-api" => Some("GEMINI_API_KEY"),
         _ => None,
     }
+}
+
+pub fn subscription_ids() -> &'static [&'static str] {
+    &["perplexity", "suno", "replit"]
+}
+
+pub fn is_subscription(id: &str) -> bool {
+    subscription_ids().contains(&id)
+}
+
+pub fn keyed_ids() -> &'static [&'static str] {
+    &[
+        "devin",
+        "elevenlabs",
+        "manus",
+        "deepseek",
+        "heygen",
+        "liveavatar",
+        "higgsfield",
+        "perplexity",
+        "suno",
+    ]
 }

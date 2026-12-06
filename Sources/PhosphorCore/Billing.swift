@@ -22,19 +22,22 @@ public enum Staleness {
         return out
     }
 
-    public static func text(_ r: Reason) -> String {
+    public static func text(_ r: Reason, language: AppLanguage = .english) -> String {
         switch r {
         case .billDatePassed(let d):
-            let f = DateFormatter(); f.dateFormat = "MMM d"; f.locale = Locale(identifier: "en_US_POSIX")
-            return "next bill (\(f.string(from: d))) has passed"
-        case .old(let days): return "read \(days) days ago"
-        case .unknownAge: return "no check date"
+            let ko = language.resolve() == .korean
+            let f = DateFormatter()
+            f.locale = Locale(identifier: ko ? "ko_KR" : "en_US_POSIX")
+            f.dateFormat = ko ? "M월 d일" : "MMM d"
+            return L10n.text("stale.billPassed", language: language, f.string(from: d))
+        case .old(let days): return L10n.text("stale.old", language: language, "\(days)")
+        case .unknownAge: return L10n.text("stale.unknown", language: language)
         }
     }
 
     /// "Needs refresh: next bill (Nov 30) has passed · read 41 days ago", or nil when fresh.
-    public static func summary(_ rs: [Reason]) -> String? {
-        rs.isEmpty ? nil : "Needs refresh: " + rs.map(text).joined(separator: " · ")
+    public static func summary(_ rs: [Reason], language: AppLanguage = .english) -> String? {
+        rs.isEmpty ? nil : L10n.text("stale.needs", language: language, rs.map { text($0, language: language) }.joined(separator: " · "))
     }
 }
 
@@ -76,7 +79,7 @@ public struct EventsExport: Codable, Sendable, Equatable {
     }
 
     /// Upcoming bills and credit expiries only (past dates are dropped), soonest first.
-    public static func build(_ inputs: [Input], now: Date = Date(), tz: TimeZone = .current) -> EventsExport {
+    public static func build(_ inputs: [Input], now: Date = Date(), tz: TimeZone = .current, language: AppLanguage = .english) -> EventsExport {
         let f = ISO8601DateFormatter(); f.timeZone = tz
         f.formatOptions = [.withInternetDateTime]
         var events: [(Date, Event)] = []
@@ -86,14 +89,14 @@ public struct EventsExport: Codable, Sendable, Equatable {
             if let d = i.nextBill, d >= now.addingTimeInterval(-86_400) {
                 events.append((d, Event(id: "phosphor.bill.\(i.provider).\(DayKey.of(d, in: tz))", kind: "bill",
                                         provider: i.provider, providerName: i.providerName,
-                                        title: "\(i.providerName) renews" + (i.price.map { " · \($0)" } ?? ""),
+                                        title: L10n.text("cal.renews", language: language, i.providerName) + (i.price.map { " · \($0)" } ?? ""),
                                         date: f.string(from: d), allDay: true, amount: i.price, source: i.source,
                                         checkedAt: checked, stale: stale)))
             }
             for c in i.credits where c.expires >= now {
                 events.append((c.expires, Event(id: "phosphor.credit.\(i.provider).\(c.title).\(DayKey.of(c.expires, in: tz))",
                                                 kind: "credit-expiry", provider: i.provider, providerName: i.providerName,
-                                                title: "\(i.providerName): \(c.title)\(c.amount.map { " \($0)" } ?? "") expires",
+                                                title: L10n.text("cal.expires", language: language, i.providerName, c.title, c.amount.map { " \($0)" } ?? ""),
                                                 date: f.string(from: c.expires), allDay: false, amount: c.amount,
                                                 source: i.source, checkedAt: checked, stale: stale)))
             }
