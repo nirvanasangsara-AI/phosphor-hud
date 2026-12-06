@@ -287,6 +287,8 @@ final class HUDPanel: NSPanel {
     static var userHidden = false
     /// How many times a menu actually opened. The first right-click after launch must add one.
     static var menuSessions = 0
+    /// The status menu is opening because the user asked, not because Accessibility read it.
+    static var userOpeningMenu = false
     /// The app handles the click. The panel uses this when the window itself does not.
     static var onRightClick: ((NSEvent) -> Bool)?
 
