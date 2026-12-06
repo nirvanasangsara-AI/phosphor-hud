@@ -386,9 +386,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             syncContentWidth()
             panel.place(panel.frame, reason: "launch")
             clampRestoredFrame()
-            if prefs.collapse.mode == .auto, let edge = autoDockEdge() {
-                tuckIntoEdge(edge)
-            }
         }
         applyPrefs()
         panel.orderFrontRegardless()
@@ -635,8 +632,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let after = Collapse.reduce(before, event)
         // Only an explicit collapse may tuck. A pointer exit or a stale armed timer must not.
         let explicit = switch event {
-        case .doubleClick, .delayElapsed, .choose, .togglePin: true
-        case .pointerEntered, .pointerExited, .clickStrip: false
+        case .doubleClick, .delayElapsed: !HUDPanel.menuIsOpen
+        case .choose, .togglePin, .pointerEntered, .pointerExited, .clickStrip: false
         }
         if explicit, (before.mode == .auto || before.mode == .doubleClick), before.expanded, !after.expanded, let edge = autoDockEdge() {
             rememberExpandedFrame()
@@ -1318,6 +1315,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if !HideHint.isShowing { return "hide hint did not reopen" }
             HideHint.dismiss()
             if HideHint.isShowing || HideHint.isListed { return "hide hint stayed up after close" }
+        }
+        return nil
+    }
+
+    /// Idle means no dock timer and no hover timer. Those run only while docked or while the pointer moves.
+    func auditIdleTimers() -> String? {
+        if DockModel.shared.edge == nil, dockPoll != nil {
+            return "dock poll is running while the panel is not docked"
+        }
+        if hoverPoll != nil {
+            return "a hover timer is running while the pointer is still"
         }
         return nil
     }
@@ -2428,6 +2436,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func menuWillOpen(_ menu: NSMenu) {
         HUDPanel.menuIsOpen = true
+        clearPendingCollapse()
+        HUDTips.dismiss()
         for window in NSApp.windows {
             let kind = String(describing: type(of: window))
             if kind.contains("ToolTip") || kind.contains("Tooltip") { window.orderOut(nil) }

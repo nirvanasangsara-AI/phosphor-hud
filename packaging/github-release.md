@@ -1,3 +1,9 @@
+Phosphor 0.4.42
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+Choosing a fold mode from the menu does not tuck the HUD into the screen edge. Launching does not tuck a restored window either. Opening a menu dismisses the row tooltip, so it does not cover the first rows.
+
 Phosphor 0.4.41
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

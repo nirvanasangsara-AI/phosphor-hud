@@ -432,6 +432,7 @@ final class HUDPanel: NSPanel {
                   p.x, frame.height - p.y, event.clickCount, ignoresMouseEvents ? 1 : 0, isKeyWindow ? 1 : 0)
         }
         if event.type == .rightMouseDown {
+            HUDTips.dismiss()
             lastRightClick = event.locationInWindow
             let onRow = MainActor.assumeIsolated { providerKey(at: event.locationInWindow) != nil }
             if !onRow, let view = contentView, let menu = view.menu {

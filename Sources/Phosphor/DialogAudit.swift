@@ -107,6 +107,8 @@ enum DialogAudit {
         }
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
         record("show hotkey", app.auditShowHotKey())
+        record("dialogs close clean", closeTheSeven())
+        record("idle timers", app.auditIdleTimers())
         record("no leftover window", app.auditNoLeftoverWindow())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
@@ -297,6 +299,40 @@ enum DialogAudit {
         up.flags = CGEventFlags(rawValue: 0)
         if let event = NSEvent(cgEvent: down) { NSApp.sendEvent(event) }
         if let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
+    }
+
+    /// Each Connect dialog, three times. Escape must close it and leave nothing on screen.
+    @MainActor
+    private static func closeTheSeven() -> String? {
+        let makers: [(String, () -> NSAlert)] = [
+            ("api key", keyEntry),
+            ("accounts", accounts),
+            ("custom service", customProviders),
+            ("github account", gitHubAccount),
+            ("feed url", resetFeed),
+            ("thresholds", thresholds),
+            ("themes folder", themes)
+        ]
+        for _ in 0..<3 {
+            for (name, make) in makers {
+                if let problem = exercise(make(), key: 53, title: "Cancel") {
+                    return "\(name): \(problem)"
+                }
+                let stray = NSApp.windows.filter { window in
+                    guard window.isVisible else { return false }
+                    if window is HUDPanel { return false }
+                    let id = window.identifier?.rawValue ?? ""
+                    if id == "PhosphorSettings" || id == "PhosphorPhone" || id == HideHint.windowID { return false }
+                    let kind = String(describing: type(of: window))
+                    if kind.contains("StatusBar") { return false }
+                    return true
+                }
+                if !stray.isEmpty {
+                    return "\(name) left \(stray.map(\.title).joined(separator: ", "))"
+                }
+            }
+        }
+        return nil
     }
 
     private static func thresholds() -> NSAlert {

@@ -1580,7 +1580,7 @@ final class HoverTipHost: NSView {
     }
 
     private func show() {
-        guard !text.isEmpty, let window else { return }
+        guard !text.isEmpty, let window, !HUDPanel.menuIsOpen else { return }
         let panel = tip ?? makeTip()
         let field = label!
         field.stringValue = text
