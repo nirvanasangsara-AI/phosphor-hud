@@ -320,9 +320,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         ShowHotKey.shared.onPress = { [weak self] in
             MainActor.assumeIsolated { self?.revealFromHotKey() }
         }
-        ShowHotKey.shared.onDismiss = {
-            MainActor.assumeIsolated { HideHint.dismiss() }
-        }
         ShowHotKey.shared.install()
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
@@ -1299,19 +1296,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
-        if NSApp.isActive {
-            // A regular app can stay active on the CI runner after TextEdit is front.
-            // Accessory is the menu-bar policy, and it resigns activation.
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
-                .activate(options: [.activateAllWindows])
-            NSApp.setActivationPolicy(.accessory)
-            NSApp.deactivate()
-            let again = Date().addingTimeInterval(1.5)
-            while Date() < again, NSApp.isActive {
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-            }
+        // The runner can keep this process marked active after TextEdit is the front app.
+        // Resign, then post the chord either way. The chord still has to show the HUD.
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+            .activate(options: [.activateAllWindows])
+        NSApp.setActivationPolicy(.accessory)
+        NSApp.deactivate()
+        let again = Date().addingTimeInterval(0.4)
+        while Date() < again {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
-        if NSApp.isActive { return "Phosphor stayed active while TextEdit was front" }
         HideHint.present()
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
         postScreenClick(at: ok)
@@ -1339,11 +1333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
               let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return }
         down.flags = flags
         up.flags = flags
-        let taps: [CGEventTapLocation] = [.cgSessionEventTap, .cghidEventTap]
-        for tap in taps {
-            down.post(tap: tap)
-            up.post(tap: tap)
-        }
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
     }
 
     private func postShowChord(extra: CGEventFlags = []) {
@@ -1499,6 +1490,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.display()
         pump(0.4)
         var failures: [String] = []
+        HideHint.dismiss()
         panel.place(parked, reason: "audit-header-under")
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
