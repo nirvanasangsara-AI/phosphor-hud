@@ -729,6 +729,7 @@ enum HideHint {
         let doomed = NSApp.windows.compactMap { $0 as? HintPanel }
         panel = nil
         for hint in doomed {
+            hint.identifier = nil
             hint.ignoresMouseEvents = true
             hint.alphaValue = 0
             hint.orderOut(nil)

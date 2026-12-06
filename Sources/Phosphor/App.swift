@@ -1216,13 +1216,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     /// Dispatch clicks the window server already queued. This is the main run loop's step, not a direct header call.
-    private func drainPostedClicks(until limit: Date) {
+    @discardableResult
+    private func drainPostedClicks(until limit: Date) -> String {
+        var seen: [String] = []
         while Date() < limit {
             let slice = Date().addingTimeInterval(0.05)
             guard let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .keyDown, .keyUp],
                                               until: slice, inMode: .default, dequeue: true) else { continue }
+            if event.type == .leftMouseDown || event.type == .leftMouseUp {
+                seen.append("\(event.type.rawValue)@\(event.window?.windowNumber ?? -1)")
+            }
             NSApp.sendEvent(event)
         }
+        return seen.joined(separator: ",")
     }
 
     /// Menu Hide then Show, through the same actions as the menu items.
@@ -1263,10 +1269,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         HideHint.present()
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
         postScreenClick(at: ok)
-        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        let seen = drainPostedClicks(until: Date().addingTimeInterval(0.8))
         if let stuck = hideHintStuck("OK") {
             let owner = NSWindow.windowNumber(at: ok, belowWindowWithWindowNumber: 0)
-            return "\(stuck) owner=\(owner) hint=\(HideHint.windowNumber)"
+            return "\(stuck) owner=\(owner) hint=\(HideHint.windowNumber) events=[\(seen)]"
         }
         HideHint.present()
         applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
@@ -1359,7 +1365,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// One left click, posted to the session tap. Quartz is top-left; AppKit is bottom-left.
     private func postScreenClick(at point: NSPoint) {
-        warpMouse(point)
         let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
             ?? point.y
@@ -1370,6 +1375,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                  mouseCursorPosition: cg, mouseButton: .left),
               let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
                                mouseCursorPosition: cg, mouseButton: .left) else { return }
+        down.setIntegerValueField(.mouseEventClickState, value: 1)
+        up.setIntegerValueField(.mouseEventClickState, value: 1)
         down.post(tap: .cgSessionEventTap)
         up.post(tap: .cgSessionEventTap)
     }
