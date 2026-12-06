@@ -663,6 +663,7 @@ enum HideHint {
 
     /// Center of OK, in AppKit screen coordinates, so a posted click can hit it.
     static var screenFrame: NSRect? { panel?.frame }
+    static var windowNumber: Int { panel?.windowNumber ?? 0 }
 
     static var okPoint: NSPoint? {
         guard let panel else { return nil }
@@ -675,7 +676,7 @@ enum HideHint {
         let width: CGFloat = 460
         let height: CGFloat = 96
         let hint = HintPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
-                             styleMask: [.borderless, .nonactivatingPanel, .hudWindow],
+                             styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         hint.identifier = NSUserInterfaceItemIdentifier(windowID)
         hint.isFloatingPanel = true

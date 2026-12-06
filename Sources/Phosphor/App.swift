@@ -1264,7 +1264,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
         postScreenClick(at: ok)
         drainPostedClicks(until: Date().addingTimeInterval(0.6))
-        if let stuck = hideHintStuck("OK") { return stuck }
+        if let stuck = hideHintStuck("OK") {
+            let owner = NSWindow.windowNumber(at: ok, belowWindowWithWindowNumber: 0)
+            return "\(stuck) owner=\(owner) hint=\(HideHint.windowNumber)"
+        }
         HideHint.present()
         applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
         if let stuck = hideHintStuck("Dock") { return stuck }
