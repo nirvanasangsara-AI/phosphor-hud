@@ -2136,18 +2136,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func hidDrag(from start: NSPoint, to end: NSPoint, steps: Int) {
+        // The whole gesture is queued before it is delivered. The drag loop waits until mouse-up.
         postHID(.leftMouseDown, at: start, button: .left)
-        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDown, .leftMouseDragged])
         if steps > 0 {
             for step in 1...steps {
                 let t = CGFloat(step) / CGFloat(steps)
                 let point = NSPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
                 postHID(.leftMouseDragged, at: point, button: .left)
             }
-            _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDragged, .leftMouseDown])
         }
         postHID(.leftMouseUp, at: end, button: .left)
-        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseUp, .leftMouseDragged])
+        _ = deliverMouse(until: Date().addingTimeInterval(0.08),
+                         matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp])
     }
 
     /// Every dialog and Settings must stay a menu-bar app, including after Return or Escape.
