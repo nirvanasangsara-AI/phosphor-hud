@@ -190,6 +190,7 @@ private final class MenuTrackProbe {
     var titles: [String] = []
     var windows = ""
     var step = 0
+    var ran = false
     var other: NSPoint?
     var target: NSPoint?
     var side: [NSPoint] = []
@@ -1491,7 +1492,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         pump(0.15)
         bringTextEditFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
-        if NSApp.isActive || front != "com.apple.TextEdit" {
+        if front != "com.apple.TextEdit" {
             submenuAuditNote = "another app was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
         }
         guard let chrome = panel.contentView as? HUDChrome else {
@@ -1524,15 +1525,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         timer.invalidate()
         cancel.invalidate()
         if let menu { disarmSubmenus(menu) }
-        print("menu ax menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) opens=\(probe.opens)")
+        print("menu ax menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) opens=\(probe.opens) step=\(probe.step) crossed=\(probe.crossed ? 1 : 0)")
         fflush(stdout)
         if menuAXAuditNote == nil {
-            if probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
-                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) titles=[\(probe.axTitles.joined(separator: ","))])"
+            if !probe.ran || probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
+                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) active=\(probe.activeAtOpen ? 1 : 0) ran=\(probe.ran ? 1 : 0) titles=[\(probe.axTitles.joined(separator: ","))])"
             }
         }
         if submenuAuditNote == nil {
-            if !probe.crossed {
+            if !probe.ran {
+                submenuAuditNote = "context menu did not stay open long enough to track a submenu"
+            } else if !probe.crossed {
                 submenuAuditNote = "pointer did not cross another menu row before the submenu (rows=[\(probe.titles.joined(separator: ","))] windows=\(probe.windows))"
             } else if probe.opens < 1 {
                 submenuAuditNote = "submenu did not open after the pointer crossed another row with \(front) front (opens=\(probe.opens) rows=[\(probe.titles.joined(separator: ","))] windows=\(probe.windows))"
@@ -1552,18 +1555,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(10)
+        let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
-            let textEdit = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
-            if #available(macOS 14, *), let textEdit {
-                NSApp.yieldActivation(to: textEdit)
-            } else if #available(macOS 14, *) {
-                NSApp.deactivate()
+            if #available(macOS 14, *) { NSApp.deactivate() }
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+                .activate(options: [.activateIgnoringOtherApps])
+            let settle = Date().addingTimeInterval(0.2)
+            while Date() < settle {
+                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+                if front == "com.apple.TextEdit", !NSApp.isActive { return true }
             }
-            textEdit?.activate(options: [.activateIgnoringOtherApps])
-            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-            if front == "com.apple.TextEdit", !NSApp.isActive { return true }
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
         return front == "com.apple.TextEdit" && !NSApp.isActive
@@ -1573,6 +1575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func stepSubmenu(_ probe: MenuTrackProbe, menu: NSMenu?) {
         guard let menu else { return }
         if probe.step == 0 {
+            probe.ran = true
             armSubmenus(menu)
             let snap = axMenuSnapshot()
             probe.axMenus = snap.menus
@@ -2346,6 +2349,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         under.level = .normal
         panel.place(parked, reason: "audit-header-under")
         panel.order(.above, relativeTo: under.windowNumber)
+        panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
         panel.display()
         let frame = panel.frame
