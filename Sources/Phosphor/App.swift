@@ -2094,7 +2094,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func deliverOne(_ type: NSEvent.EventType, within: TimeInterval) -> Bool {
         let limit = Date().addingTimeInterval(within)
         while Date() < limit {
-            guard let event = NSApp.nextEvent(matching: [type, .rightMouseUp, .mouseMoved],
+            let mask: NSEvent.EventTypeMask = [.rightMouseDown, .rightMouseUp, .mouseMoved]
+            guard let event = NSApp.nextEvent(matching: mask,
                                               until: Date().addingTimeInterval(0.05),
                                               inMode: .default, dequeue: true) else { continue }
             NSApp.sendEvent(event)
