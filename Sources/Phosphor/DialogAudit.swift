@@ -309,6 +309,19 @@ enum DialogAudit {
         if let event = NSEvent(cgEvent: up) { NSApp.sendEvent(event) }
     }
 
+    /// Escape closes the dialog. The single-pass tests still require it to be key.
+    @MainActor
+    private static func escapeClose(_ alert: NSAlert) -> String? {
+        let ticket = schedule(53) {}
+        let response = Connect.run(alert)
+        AuditClock.ticket += 1
+        _ = ticket
+        drain()
+        if response == .abort { return "escape did not close it" }
+        if NSApp.modalWindow != nil { return "modal session still up" }
+        return nil
+    }
+
     /// Each Connect dialog, three times. Escape must close it and leave nothing on screen.
     @MainActor
     private static func closeTheSeven() -> String? {
@@ -323,7 +336,7 @@ enum DialogAudit {
         ]
         for _ in 0..<3 {
             for (name, make) in makers {
-                if let problem = exercise(make(), key: 53, title: "Cancel") {
+                if let problem = escapeClose(make()) {
                     return "\(name): \(problem)"
                 }
                 let stray = NSApp.windows.filter { window in
