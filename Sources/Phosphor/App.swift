@@ -1375,6 +1375,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.place(NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2,
                            width: size.width, height: size.height), reason: "audit-right-click")
         pump(0.3)
+        if let problem = firstMouseProblem(panel) { return problem }
         if #available(macOS 14, *) { NSApp.deactivate() }
         pump(0.2)
         if let problem = sessionRightClick(named: "after launch", panel: panel) { return problem }
@@ -1390,6 +1391,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
+        return nil
+    }
+
+    /// The view under the pointer must take the first click while Phosphor is inactive.
+    /// A SwiftUI subview returns false, and the window server then drops the right-click.
+    private func firstMouseProblem(_ panel: HUDPanel) -> String? {
+        panel.layoutIfNeeded()
+        panel.displayIfNeeded()
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height / 2))
+        let hit = panel.contentView?.hitTest(local)
+        let name = hit.map { String(describing: type(of: $0)) } ?? "nil"
+        let probe = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
+                                       timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: panel.windowNumber, context: nil,
+                                       eventNumber: 1, clickCount: 1, pressure: 1)
+        if hit?.acceptsFirstMouse(for: probe) != true {
+            return "first right-click: \(name) does not accept the first mouse"
+        }
         return nil
     }
 
@@ -1524,11 +1543,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func iconDraws(_ image: NSImage, name: String) -> String? {
-        var rect = NSRect(origin: .zero, size: image.size)
-        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
-              cg.width > 8, cg.height > 8 else {
-            return "\(name) icon has no drawable image, so the dialog shows an empty placeholder"
+        let rep = image.representations.compactMap { $0 as? NSBitmapImageRep }
+            .first { $0.pixelsWide == 64 && $0.pixelsHigh == 64 }
+        guard let rep else {
+            return "\(name) dialog icon is not a 64-point bitmap, so the alert shows an empty placeholder"
         }
+        let step = 8
+        var ink = 0
+        var y = 0
+        while y < rep.pixelsHigh {
+            var x = 0
+            while x < rep.pixelsWide {
+                if let color = rep.colorAt(x: x, y: y), color.alphaComponent > 0.2 { ink += 1 }
+                x += step
+            }
+            y += step
+        }
+        if ink == 0 { return "\(name) dialog icon bitmap is blank" }
         return nil
     }
 
