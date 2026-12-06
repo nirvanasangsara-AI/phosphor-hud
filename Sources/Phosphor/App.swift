@@ -1343,7 +1343,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    /// The first right-click after launch opens the menu. A later click is not required.
+    /// A real session-tap right-click, the kind a trackpad sends. Not postToPid and not a hand-built NSEvent.
     func auditFirstRightClick() -> String? {
         guard let panel else { return "no panel" }
         guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
@@ -1356,30 +1356,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.place(NSRect(x: vis.midX - size.width / 2, y: vis.midY - size.height / 2,
                            width: size.width, height: size.height), reason: "audit-right-click")
         pump(0.3)
+        if #available(macOS 14, *) { NSApp.deactivate() }
+        pump(0.2)
+        if let problem = sessionRightClick(named: "after launch", panel: panel) { return problem }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
+        let deadline = Date().addingTimeInterval(4)
+        while Date() < deadline {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            if front == "com.apple.TextEdit", !NSApp.isActive { break }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        if NSApp.isActive { return "TextEdit did not leave Phosphor inactive" }
+        if let problem = sessionRightClick(named: "TextEdit front", panel: panel) { return problem }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+        return nil
+    }
+
+    /// The app is not activated first. The window server must deliver this click.
+    private func sessionRightClick(named name: String, panel: HUDPanel) -> String? {
         HUDPanel.menuSessions = 0
-        let local = NSPoint(x: min(80, panel.frame.width / 2), y: max(4, panel.frame.height - 6))
+        let local = NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)
         let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let menu = panel.contentView?.menu ?? statusItem?.menu
         let timer = Timer(timeInterval: 0.35, repeats: false) { _ in menu?.cancelTracking() }
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
-        postRightClick(at: point)
-        var seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
-        if HUDPanel.menuSessions < 1 {
-            let again = Timer(timeInterval: 0.35, repeats: false) { _ in menu?.cancelTracking() }
-            RunLoop.current.add(again, forMode: .common)
-            RunLoop.current.add(again, forMode: .eventTracking)
-            if let down = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
-                                             timestamp: ProcessInfo.processInfo.systemUptime,
-                                             windowNumber: panel.windowNumber, context: nil,
-                                             eventNumber: 1, clickCount: 1, pressure: 1) {
-                NSApp.sendEvent(down)
-                seen = seen.isEmpty ? "local" : seen + ",local"
-            }
-        }
+        postSessionRightClick(at: point)
+        let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
         menu?.cancelTracking()
         if HUDPanel.menuSessions < 1 {
-            return "first right-click did not open the menu events=[\(seen)]"
+            return "first right-click (\(name)) did not open the menu events=[\(seen)] active=\(NSApp.isActive ? 1 : 0)"
         }
         return nil
     }
@@ -1392,46 +1400,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         hidePanel()
         HideHint.present()
         applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
-        _ = panel.accessibilityFrame()
-        _ = panel.accessibilityChildren()
-        _ = panel.accessibilityParent()
-        for window in NSApp.windows {
-            _ = window.accessibilityFrame()
-            _ = window.accessibilityChildren()
-        }
-        if panel.isVisible { return "AX query showed the hidden HUD" }
-        if !HideHint.isShowing { return "AX query closed the hide hint" }
+        let walked = walkAccessibilityTree()
+        pump(1.0)
+        if panel.isVisible { return "AX tree walk showed the hidden HUD (\(walked))" }
+        if !HideHint.isShowing { return "AX tree walk closed the hide hint (\(walked))" }
         revealPanel()
         if !panel.isVisible { return "Show left the HUD hidden after the AX query" }
         if HideHint.isShowing { return "Show left the hide hint up after the AX query" }
         return nil
     }
 
-    /// While the HUD is hidden, usage stats stay cached and the process stays near idle.
+    /// Idle with the HUD on screen. A hidden panel is not this measurement.
     func auditIdleCPU() -> String? {
         guard let panel else { return "no panel" }
         UserDefaults.standard.set(true, forKey: HideHint.shownKey)
         HideHint.dismiss()
-        if panel.isVisible { hidePanel() }
-        pump(0.3)
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        HUDPresence.shared.shown = true
+        pump(0.4)
+        if let host = panel.contentView {
+            let busy = visualEffects(in: host).filter { $0.state == .active || $0.blendingMode == .behindWindow }
+            if !busy.isEmpty {
+                return "HUD backdrop keeps redrawing while idle (\(busy.count) effect views)"
+            }
+        }
         let builds = UsageLogs.chartBuilds
         let start = processCPUSeconds()
         let wall = Date()
         pump(1.5)
         let used = processCPUSeconds() - start
         let elapsed = Date().timeIntervalSince(wall)
-        revealPanel()
-        if UsageLogs.chartBuilds > builds {
-            return "usage stats were rebuilt while the HUD was hidden"
+        if UsageLogs.chartBuilds > builds + 1 {
+            return "usage stats were rebuilt while the HUD was idle"
         }
         if start < 0 || used < 0 { return "could not sample process CPU" }
         let ratio = elapsed > 0 ? used / elapsed : 1
-        print(String(format: "idle CPU %.2f%%", ratio * 100))
+        print(String(format: "visible idle CPU %.2f%%", ratio * 100))
         fflush(stdout)
-        if ratio > 0.03 {
-            return String(format: "idle CPU %.1f%% while the HUD was hidden", ratio * 100)
+        if ratio > 0.01 {
+            return String(format: "visible idle CPU %.1f%%", ratio * 100)
         }
         return nil
+    }
+
+    private func visualEffects(in view: NSView) -> [NSVisualEffectView] {
+        var found: [NSVisualEffectView] = []
+        if let effect = view as? NSVisualEffectView { found.append(effect) }
+        for sub in view.subviews { found.append(contentsOf: visualEffects(in: sub)) }
+        return found
     }
 
     /// The menu and Settings read one sound setting.
@@ -1449,14 +1465,49 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    /// Every provider dialog icon is a logo or a drawn monogram, never the blank app icon.
+    /// Every Connect dialog icon is a drawable logo or monogram, and the bundle has an app icon.
     func auditDialogIcons() -> String? {
-        let ids = ["claude", "codex", "gemini", "cursor", "copilot", "grok", "deepseek"]
+        let ids = ["claude", "codex", "gemini", "cursor", "copilot", "grok", "deepseek", "no-such-provider"]
         for id in ids {
-            let image = ServiceIcon.mark(id)
-            if image.size.width < 8 || image.size.height < 8 { return "\(id) icon is empty" }
-            if image === NSApp.applicationIconImage { return "\(id) uses the blank app icon" }
-            if !ServiceIcon.hasInk(image) { return "\(id) icon draws nothing" }
+            let alert = NSAlert()
+            alert.messageText = id
+            alert.icon = ServiceIcon.mark(id)
+            let image = alert.icon
+            if image === NSApp.applicationIconImage || image === NSImage(named: NSImage.applicationIconName) {
+                return "\(id) dialog uses the blank app icon"
+            }
+            if let problem = iconDraws(image, name: id) { return problem }
+        }
+        guard let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns") else {
+            return "the app bundle has no AppIcon.icns"
+        }
+        let iconFile = Bundle.main.object(forInfoDictionaryKey: "CFBundleIconFile") as? String ?? ""
+        if iconFile != "AppIcon" && iconFile != "AppIcon.icns" {
+            return "CFBundleIconFile is \(iconFile.isEmpty ? "missing" : iconFile)"
+        }
+        if (try? Data(contentsOf: iconURL).count) ?? 0 < 1000 {
+            return "AppIcon.icns is empty"
+        }
+        return nil
+    }
+
+    func auditBranding() -> String? {
+        let want = "Φ · Phosphor · \(Phosphor.version)"
+        if Phosphor.identity != want { return "menu title is \(Phosphor.identity), want \(want)" }
+        let commit = Bundle.main.object(forInfoDictionaryKey: "PhosphorCommit") as? String ?? ""
+        if commit.count < 7 || commit.contains(where: { !$0.isHexDigit }) {
+            return "PhosphorCommit is missing from the app"
+        }
+        print("build commit \(commit)")
+        fflush(stdout)
+        return nil
+    }
+
+    private func iconDraws(_ image: NSImage, name: String) -> String? {
+        var rect = NSRect(origin: .zero, size: image.size)
+        guard let cg = image.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              cg.width > 8, cg.height > 8 else {
+            return "\(name) icon has no drawable image, so the dialog shows an empty placeholder"
         }
         return nil
     }
@@ -1493,12 +1544,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let cg = CGPoint(x: point.x, y: primary - point.y)
         let source = CGEventSource(stateID: .combinedSessionState)
         source?.localEventsSuppressionInterval = 0
-        let pid = ProcessInfo.processInfo.processIdentifier
         for type in [CGEventType.rightMouseDown, CGEventType.rightMouseUp] {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: cg, mouseButton: .right) else { continue }
-            event.postToPid(pid)
+            event.post(tap: .cgSessionEventTap)
         }
+    }
+
+    /// Session tap only. postToPid skips the window server, so it cannot see a swallowed first click.
+    private func postSessionRightClick(at point: NSPoint) {
+        warpMouse(point)
+        let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? point.y
+        let cg = CGPoint(x: point.x, y: primary - point.y)
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        for type in [CGEventType.rightMouseDown, CGEventType.rightMouseUp] {
+            guard let event = CGEvent(mouseEventSource: source, mouseType: type,
+                                      mouseCursorPosition: cg, mouseButton: .right) else { continue }
+            event.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    /// VoiceOver-style walk: AXChildren, AXRole, and AXTitle on every element.
+    private func walkAccessibilityTree() -> String {
+        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        var stack: [AXUIElement] = [app]
+        var seen = 0
+        let attrs = [kAXRoleAttribute, kAXTitleAttribute, kAXChildrenAttribute] as [String]
+        while !stack.isEmpty && seen < 500 {
+            let element = stack.removeLast()
+            seen += 1
+            for attr in attrs {
+                var value: CFTypeRef?
+                AXUIElementCopyAttributeValue(element, attr as CFString, &value)
+                if attr == kAXChildrenAttribute as String, let children = value as? [AXUIElement] {
+                    stack.append(contentsOf: children)
+                }
+            }
+        }
+        return "elements=\(seen)"
     }
 
     private func drainRightClicks(until limit: Date) -> String {
