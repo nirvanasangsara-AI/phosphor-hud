@@ -22,10 +22,15 @@ final class ProviderRegistry: ObservableObject {
 
     var enabledExtras: [ProviderSpec] {
         extras.filter { spec in
-            ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),
-                                   installed: installed[spec.id] != nil,
-                                   display: Prefs.shared.display(for: spec.id),
-                                   enabled: isEnabled(spec.id))
+            let display = Prefs.shared.display(for: spec.id)
+            if display == .hidden { return false }
+            if installed[spec.id] != nil { return true }
+            let asksForKey = spec.sources.contains(.apiKey) || SubscriptionRows.ids.contains(spec.id)
+            if Prefs.shared.showUnavailable && asksForKey { return true }
+            return ServiceUse.shouldProbe(localServer: spec.sources.contains(.localServer),
+                                          installed: installed[spec.id] != nil,
+                                          display: display,
+                                          enabled: isEnabled(spec.id))
         }
     }
 
@@ -62,6 +67,10 @@ final class ProviderRegistry: ObservableObject {
         // billing screen has been read into billing-screens.json.
         let screens = ScreenReadings.all()
         for spec in ProviderCatalog.all where all[spec.id] == nil && screens[spec.id] != nil { all[spec.id] = "billing-screens.json" }
+        for id in SubscriptionRows.ids {
+            let note = Prefs.shared.subscription(for: id)
+            if all[id] == nil, !note.plan.isEmpty || !note.renewal.isEmpty { all[id] = "subscription note" }
+        }
         detected = all
         detectedAt = Date()
         loadProfiles()
@@ -93,6 +102,24 @@ enum APIKeys {
     }
 
     static func howTo(_ spec: ProviderSpec) -> String {
-        "Set \(spec.apiKeyEnv.map { "$\($0) or " } ?? "")Keychain item “\(spec.keychainService)”"
+        if let env = spec.apiKeyEnv {
+            return "Set $\(env) or Keychain item “\(spec.keychainService)”"
+        }
+        return "Set Keychain item “\(spec.keychainService)”"
+    }
+
+    /// Replaces Phosphor's own Keychain item. The secret is not written to a log.
+    static func store(_ spec: ProviderSpec, secret: String) async throws {
+        let service = spec.keychainService
+        _ = try? await Shell.run("/usr/bin/security",
+                                 ["delete-generic-password", "-s", service, "-a", "phosphor"], timeout: 5)
+        _ = try await Shell.run("/usr/bin/security",
+                                ["add-generic-password", "-s", service, "-a", "phosphor", "-w", secret, "-U"],
+                                timeout: 5)
+    }
+
+    static func delete(_ spec: ProviderSpec) async {
+        _ = try? await Shell.run("/usr/bin/security",
+                                 ["delete-generic-password", "-s", spec.keychainService, "-a", "phosphor"], timeout: 5)
     }
 }

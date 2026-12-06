@@ -26,7 +26,8 @@ public struct SnapRect: Equatable, Sendable {
 public struct SnapConfig: Equatable, Sendable {
     public var threshold: Double
     public var gap: Double
-    public init(threshold: Double = 14, gap: Double = 4) {
+    /// 10pt is inside the 8–12pt snap distance. The panel eases that far on mouse-up and no farther.
+    public init(threshold: Double = 10, gap: Double = 4) {
         self.threshold = threshold
         self.gap = gap
     }
@@ -71,6 +72,33 @@ public enum WindowSnap {
     }
 }
 
+/// A drag moves freely. The edge snap runs once, when the pointer is released.
+public enum PanelDrag {
+    public static func moving(_ proposed: SnapRect, screen: SnapRect) -> SnapRect {
+        PanelFrame.inside(proposed, screen: screen, edge: nil)
+    }
+
+    /// `pointer` is where the mouse was released. A tall panel's top can sit within the snap
+    /// distance of the menu bar while the pointer is in the middle. Only the edge the pointer
+    /// is actually near snaps, so a 35% release does not jump upward.
+    public static func released(_ proposed: SnapRect, screen: SnapRect,
+                                companions: [SnapRect] = [],
+                                config: SnapConfig = SnapConfig(),
+                                pointer: (x: Double, y: Double)? = nil) -> SnapRect {
+        let snapped = WindowSnap.snap(proposed, visibleScreen: screen, companions: companions, config: config)
+        guard let pointer else { return PanelFrame.inside(snapped, screen: screen, edge: nil) }
+        // Snap only the axis the pointer itself is within the snap distance of. A tall panel
+        // whose top is near the menu bar does not jump if the pointer is still on the title bar.
+        let band = config.threshold
+        let nearX = pointer.x - screen.minX <= band || screen.maxX - pointer.x <= band
+        let nearY = pointer.y - screen.minY <= band || screen.maxY - pointer.y <= band
+        var kept = proposed
+        if nearX { kept.x = snapped.x }
+        if nearY { kept.y = snapped.y }
+        return PanelFrame.inside(kept, screen: screen, edge: nil)
+    }
+}
+
 /// A HUD that has been snapped to a screen edge tucks into a thin strip on that edge
 /// and slides back out when the pointer comes near, even if the pointer is not yet inside the panel.
 public enum DockEdge: String, Equatable, Sendable {
@@ -83,6 +111,22 @@ public enum EdgeDock {
     public static let wallBand: Double = 2
     /// How long the pointer must stay on that edge before the panel opens.
     public static let wallDwell: Double = 0.15
+    /// How long the pointer must stay off the open panel before it tucks. Stops a leave/reopen race.
+    public static let leaveDwell: Double = 0.25
+    /// After tucking, ignore the wall briefly so the strip does not pop back under the pointer.
+    /// Short enough that the next deliberate hover is not swallowed.
+    public static let reopenHold: Double = 0.12
+    /// Extra points around the 14-point strip. A cursor on the corner is often just outside the window.
+    public static let hoverSlop: Double = 12
+    /// Corner square that counts when the strip sits against that corner.
+    public static let cornerReach: Double = 28
+
+    /// An open panel stays open while the pointer is on the panel or its card.
+    /// The screen-edge wall opens a tucked strip. It does not hold an open panel,
+    /// or a pointer that slides off the bottom-left corner never lets the panel tuck.
+    public static func staysOpen(onPanel: Bool, onDetail: Bool) -> Bool {
+        onPanel || onDetail
+    }
 
     /// A pointer movement this long is a drag. A click, or a smaller twitch, is not.
     public static let dragMinimum: Double = 6
@@ -129,6 +173,66 @@ public enum EdgeDock {
                       right: abs(frame.maxX - screen.maxX),
                       bottom: abs(frame.minY - screen.minY),
                       top: abs(frame.maxY - screen.maxY))
+    }
+
+    /// The edge to tuck against. A corner is within range of two sides; the closer side wins.
+    /// The top and bottom of the usable screen count too, so the menu bar and Dock do not
+    /// keep a window that the user pushed there from collapsing.
+    public static func attach(frame: SnapRect, display: SnapRect, visible: SnapRect, tolerance: Double) -> (edge: DockEdge, screen: SnapRect)? {
+        func distance(_ edge: DockEdge, on screen: SnapRect) -> Double {
+            let d = edgeDistances(frame, on: screen)
+            switch edge {
+            case .left: return d.left
+            case .right: return d.right
+            case .bottom: return d.bottom
+            case .top: return d.top
+            }
+        }
+        let onDisplay = edge(of: frame, on: display, tolerance: tolerance)
+        let onVisible = edge(of: frame, on: visible, tolerance: tolerance)
+        let hit: (edge: DockEdge, screen: SnapRect)?
+        switch (onDisplay, onVisible) {
+        case let (d?, v?):
+            hit = distance(d, on: display) <= distance(v, on: visible) ? (d, display) : (v, visible)
+        case let (d?, nil): hit = (d, display)
+        case let (nil, v?): hit = (v, visible)
+        case (nil, nil): hit = nil
+        }
+        guard let hit else { return nil }
+        // The menu bar covers the display's top. A top strip sits on the visible top, just under it.
+        if hit.edge == .top { return (.top, visible) }
+        return hit
+    }
+
+    /// A drag that actually moves the panel leaves the edge it was on, so it can drop on another one.
+    /// A click keeps the edge.
+    public static func edgeWhileDragging(saved: DockEdge?, moved: Bool) -> DockEdge? {
+        moved ? nil : saved
+    }
+
+    /// Where a drag may sit. Flush with the display on the left, right, and bottom.
+    /// The top stops at the menu bar (`visible.maxY`), so a Dock inset on the left cannot push a flush drop inward.
+    public static func dragScreen(display: SnapRect, visible: SnapRect) -> SnapRect {
+        let height = max(1, visible.maxY - display.minY)
+        return SnapRect(x: display.minX, y: display.minY, width: display.width, height: height)
+    }
+
+    /// After a drag, hide only when the window is flush and the pointer is on that same edge.
+    /// A tall panel near the menu bar, or a pointer still in the middle, does not arm a hide.
+    public static func armsHide(frame: SnapRect, pointerX: Double, pointerY: Double,
+                                screen: SnapRect, band: Double = SnapConfig().threshold) -> DockEdge? {
+        guard let edge = edge(of: frame, on: screen, tolerance: band) else { return nil }
+        let point = SnapRect(x: pointerX, y: pointerY, width: 0, height: 0)
+        let distance = edgeDistances(point, on: screen)
+        let pointerDistance: Double
+        switch edge {
+        case .left: pointerDistance = distance.left
+        case .right: pointerDistance = distance.right
+        case .bottom: pointerDistance = distance.bottom
+        case .top: pointerDistance = distance.top
+        }
+        guard pointerDistance <= band else { return nil }
+        return edge
     }
 
     /// The screen edge `frame` is sitting on, if it is within `tolerance` of that edge.
@@ -246,16 +350,94 @@ public enum EdgeDock {
         return frame.width
     }
 
+    /// The strip, a few points around it, the screen corner it sits in, or the 2-point edge.
+    public static func hoverTarget(x: Double, y: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
+        if nearStrip(x: x, y: y, strip: strip) { return true }
+        if inCorner(x: x, y: y, edge: edge, screen: screen, strip: strip) { return true }
+        return onWall(x: x, y: y, edge: edge, screen: screen, span: home)
+    }
+
     /// Hovering the tucked strip, or the 2-point screen edge, is enough to open it.
     public static func wantsOpen(pointerX: Double, pointerY: Double, strip: SnapRect, edge: DockEdge, screen: SnapRect, home: SnapRect) -> Bool {
-        if contains(x: pointerX, y: pointerY, rect: strip) { return true }
-        return onWall(x: pointerX, y: pointerY, edge: edge, screen: screen, span: home)
+        hoverTarget(x: pointerX, y: pointerY, strip: strip, edge: edge, screen: screen, home: home)
+    }
+
+    /// A cursor warp onto the screen edge does not send mouseEntered. The edge pixel still counts,
+    /// even when the strip sits a few points in from the bezel.
+    /// The usable edge (visibleFrame) counts too. A Dock can sit more than 28pt in from the display edge,
+    /// and a jump to that usable edge must still open a tucked strip.
+    public static func onVisibleEdge(x: Double, y: Double, edge: DockEdge, visible: SnapRect, strip: SnapRect, band: Double = 16) -> Bool {
+        onScreenEdge(x: x, y: y, edge: edge, screen: visible, strip: strip, band: band)
+    }
+
+    public static func onScreenEdge(x: Double, y: Double, edge: DockEdge, screen: SnapRect, strip: SnapRect, band: Double = 28) -> Bool {
+        let along: Bool
+        switch edge {
+        case .left, .right:
+            along = y >= strip.minY - band && y <= strip.maxY + band
+            let on = edge == .left
+                ? x >= screen.minX - 2 && x <= screen.minX + band
+                : x <= screen.maxX + 2 && x >= screen.maxX - band
+            return on && along
+        case .bottom, .top:
+            along = x >= strip.minX - band && x <= strip.maxX + band
+            let on = edge == .bottom
+                ? y >= screen.minY - 2 && y <= screen.minY + band
+                : y <= screen.maxY + 2 && y >= screen.maxY - band
+            return on && along
+        }
+    }
+
+    public static func nearStrip(x: Double, y: Double, strip: SnapRect, slop: Double = hoverSlop) -> Bool {
+        let grown = SnapRect(x: strip.x - slop, y: strip.y - slop, width: strip.width + slop * 2, height: strip.height + slop * 2)
+        return contains(x: x, y: y, rect: grown)
+    }
+
+    /// The screen corner next to a strip that is already against that corner.
+    public static func inCorner(x: Double, y: Double, edge: DockEdge, screen: SnapRect, strip: SnapRect, reach: Double = cornerReach) -> Bool {
+        func near(_ a: Double, _ b: Double) -> Bool { abs(a - b) <= reach }
+        switch edge {
+        case .left, .right:
+            let xOk = edge == .left
+                ? x >= screen.minX && x <= screen.minX + reach
+                : x <= screen.maxX && x >= screen.maxX - reach
+            guard xOk else { return false }
+            if near(strip.minY, screen.minY), y >= screen.minY, y <= screen.minY + reach { return true }
+            if near(strip.maxY, screen.maxY), y <= screen.maxY, y >= screen.maxY - reach { return true }
+            return false
+        case .bottom, .top:
+            let yOk = edge == .bottom
+                ? y >= screen.minY && y <= screen.minY + reach
+                : y <= screen.maxY && y >= screen.maxY - reach
+            guard yOk else { return false }
+            if near(strip.minX, screen.minX), x >= screen.minX, x <= screen.minX + reach { return true }
+            if near(strip.maxX, screen.maxX), x <= screen.maxX, x >= screen.maxX - reach { return true }
+            return false
+        }
     }
 
     /// True once the pointer has stayed on the wall for `dwell` seconds.
     public static func dwellReady(since: Date?, now: Date, dwell: Double = wallDwell) -> Bool {
         guard let since else { return false }
         return now.timeIntervalSince(since) >= dwell
+    }
+}
+
+/// After the pointer leaves an open edge panel, the strip must not pop back open
+/// while the pointer is still on that edge. It arms again once the pointer is off.
+public struct EdgeReopen: Equatable, Sendable {
+    public var armed: Bool
+
+    public init(armed: Bool) { self.armed = armed }
+
+    public static let ready = EdgeReopen(armed: true)
+
+    public func leaving() -> EdgeReopen { EdgeReopen(armed: false) }
+
+    /// `wantsOpen` is the tucked strip or the screen-edge wall.
+    public func tick(wantsOpen: Bool) -> (state: EdgeReopen, mayOpen: Bool) {
+        if !wantsOpen { return (EdgeReopen(armed: true), false) }
+        return (self, armed)
     }
 }
 
