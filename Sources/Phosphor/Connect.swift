@@ -727,20 +727,6 @@ private final class HintButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
 
-/// Carbon's Swift overlay does not import this. The C symbol is still in HIToolbox.
-private typealias HotKeyHandler = @convention(c) (
-    OpaquePointer?, OpaquePointer?, UnsafeMutableRawPointer?
-) -> OSStatus
-
-@_silgen_name("InstallApplicationEventHandler")
-private func InstallApplicationEventHandler(
-    _ handler: HotKeyHandler,
-    _ numTypes: UInt32,
-    _ list: UnsafePointer<EventTypeSpec>,
-    _ userData: UnsafeMutableRawPointer?,
-    _ outRef: UnsafeMutableRawPointer?
-) -> OSStatus
-
 @_silgen_name("GetEventParameter")
 private func phosphorGetEventParameter(
     _ event: OpaquePointer?,
@@ -814,7 +800,8 @@ final class ShowHotKey {
         guard !handlerInstalled else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         let pointer = Unmanaged.passUnretained(self).toOpaque()
-        let handler: HotKeyHandler = { _, event, userData in
+        // InstallApplicationEventHandler is a header inline, so it has no linkable symbol.
+        _ = InstallEventHandler(GetApplicationEventTarget(), { _, event, userData in
             guard let userData else { return noErr }
             let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
             var hotKeyID = EventHotKeyID()
@@ -828,8 +815,7 @@ final class ShowHotKey {
                 key.onPress()
             }
             return noErr
-        }
-        _ = InstallApplicationEventHandler(handler, 1, &spec, pointer, nil)
+        }, 1, &spec, pointer, nil)
         handlerInstalled = true
     }
 }
