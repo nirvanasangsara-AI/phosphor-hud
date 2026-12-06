@@ -270,15 +270,55 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
     override func scrollWheel(with event: NSEvent) {
         let local = convert(event.locationInWindow, from: nil)
         let point = bounds.contains(local) ? local : NSPoint(x: bounds.midX, y: bounds.midY)
-        if let scroll = scrollView(in: self, at: point) {
-            scroll.scrollWheel(with: event)
+        guard let scroll = scrollView(in: self, at: point) ?? overflowingScroll(in: self) else {
+            if let hit = super.hitTest(point), hit !== self {
+                hit.scrollWheel(with: event)
+            } else {
+                super.scrollWheel(with: event)
+            }
             return
         }
-        if let hit = super.hitTest(point), hit !== self {
-            hit.scrollWheel(with: event)
-            return
+        let before = scroll.contentView.bounds.origin.y
+        scroll.scrollWheel(with: event)
+        if abs(scroll.contentView.bounds.origin.y - before) < 0.5 {
+            nudge(scroll, by: Self.wheelDelta(event))
         }
-        super.scrollWheel(with: event)
+    }
+
+    /// A posted wheel sometimes carries its distance only on the CGEvent. Apply that
+    /// distance when the scroll view does not move on its own.
+    private static func wheelDelta(_ event: NSEvent) -> CGFloat {
+        if abs(event.scrollingDeltaY) > 0.5 { return event.scrollingDeltaY }
+        if abs(event.deltaY) > 0.5 { return event.deltaY * 16 }
+        guard let cg = event.cgEvent else { return 0 }
+        let pixels = cg.getIntegerValueField(.scrollWheelEventPointDeltaAxis1)
+        if pixels != 0 { return CGFloat(pixels) }
+        let lines = cg.getIntegerValueField(.scrollWheelEventDeltaAxis1)
+        if lines != 0 { return CGFloat(lines) * 16 }
+        return 0
+    }
+
+    private func nudge(_ scroll: NSScrollView, by delta: CGFloat) {
+        guard abs(delta) > 0.5 else { return }
+        let clip = scroll.contentView
+        var origin = clip.bounds.origin
+        origin.y -= delta
+        let doc = scroll.documentView?.frame.height ?? clip.bounds.height
+        let limit = max(0, doc - clip.bounds.height)
+        origin.y = min(max(origin.y, 0), limit)
+        clip.scroll(to: origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
+    private func overflowingScroll(in view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView,
+           (scroll.documentView?.frame.height ?? 0) > scroll.contentSize.height + 20 {
+            return scroll
+        }
+        for sub in view.subviews.reversed() {
+            if let found = overflowingScroll(in: sub) { return found }
+        }
+        return nil
     }
 
     private func scrollView(in view: NSView, at point: NSPoint) -> NSScrollView? {
