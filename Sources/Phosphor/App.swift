@@ -1,5 +1,4 @@
 import AppKit
-import Darwin
 import SwiftUI
 import Combine
 import ServiceManagement
@@ -1359,13 +1358,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         pump(0.3)
         HUDPanel.menuSessions = 0
         let local = NSPoint(x: min(80, panel.frame.width / 2), y: max(4, panel.frame.height - 6))
-        let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
-        let timer = Timer(timeInterval: 0.35, repeats: false) { _ in NSMenu.cancelTracking() }
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        let timer = Timer(timeInterval: 0.35, repeats: false) { _ in menu?.cancelTracking() }
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
-        postRightClick(at: screen)
+        postRightClick(at: point)
         let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
-        NSMenu.cancelTracking()
+        menu?.cancelTracking()
         if HUDPanel.menuSessions < 1 {
             return "first right-click did not open the menu events=[\(seen)]"
         }
@@ -1501,16 +1501,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func processCPUSeconds() -> Double {
-        var info = task_thread_times_info_data_t()
-        var count = mach_msg_type_number_t(TASK_THREAD_TIMES_INFO_COUNT)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_THREAD_TIMES_INFO), $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return -1 }
-        let user = Double(info.user_time.seconds) + Double(info.user_time.microseconds) / 1_000_000
-        let system = Double(info.system_time.seconds) + Double(info.system_time.microseconds) / 1_000_000
+        var usage = rusage()
+        guard getrusage(RUSAGE_SELF, &usage) == 0 else { return -1 }
+        let user = Double(usage.ru_utime.tv_sec) + Double(usage.ru_utime.tv_usec) / 1_000_000
+        let system = Double(usage.ru_stime.tv_sec) + Double(usage.ru_stime.tv_usec) / 1_000_000
         return user + system
     }
 
