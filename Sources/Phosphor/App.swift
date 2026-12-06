@@ -1557,21 +1557,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(8)
+        let deadline = Date().addingTimeInterval(10)
         while Date() < deadline {
-            let textEdit = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
             panel?.resignKey()
-            if #available(macOS 14, *) {
-                // hide makes Phosphor inactive. unhideWithoutActivation puts the HUD back
-                // without taking activation, which is the state after switching apps.
-                NSApp.hide(nil)
-                textEdit?.activate(options: [.activateIgnoringOtherApps])
-                NSApp.unhideWithoutActivation()
-                panel?.orderFrontRegardless()
-            } else {
-                textEdit?.activate(options: [.activateIgnoringOtherApps])
-            }
-            let settle = Date().addingTimeInterval(0.25)
+            if #available(macOS 14, *) { NSApp.deactivate() }
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
+            task.arguments = ["-e", "tell application \"TextEdit\" to activate"]
+            try? task.run()
+            task.waitUntilExit()
+            panel?.orderFrontRegardless()
+            let settle = Date().addingTimeInterval(0.3)
             while Date() < settle {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
@@ -1579,7 +1575,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        return front == "com.apple.TextEdit" && !NSApp.isActive
+        return front == "com.apple.TextEdit" && !NSApp.isActive && panel?.isVisible == true
     }
 
     /// Each call posts one pointer move and returns, so menu tracking can see it.
