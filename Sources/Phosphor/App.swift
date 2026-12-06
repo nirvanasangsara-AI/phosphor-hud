@@ -1472,12 +1472,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let alert = NSAlert()
             alert.messageText = id
             alert.icon = ServiceIcon.mark(id)
-            let image = alert.icon
-            if image === NSApp.applicationIconImage || image === NSImage(named: NSImage.applicationIconName) {
+            guard let image = alert.icon else { return "\(id) dialog has no icon" }
+            if image === NSApp.applicationIconImage { return "\(id) dialog uses the blank app icon" }
+            if let named = NSImage(named: NSImage.applicationIconName), image === named {
                 return "\(id) dialog uses the blank app icon"
             }
             if let problem = iconDraws(image, name: id) { return problem }
         }
+        return nil
+    }
+
+    /// The packaged app must contain a real icon file. 0.4.43 does not.
+    func auditAppIcon() -> String? {
         guard let iconURL = Bundle.main.url(forResource: "AppIcon", withExtension: "icns") else {
             return "the app bundle has no AppIcon.icns"
         }
