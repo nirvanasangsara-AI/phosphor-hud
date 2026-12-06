@@ -2349,6 +2349,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         keepMenuBar()
         if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
+        // Active before tracking starts, so a hover still opens a submenu while Finder is front.
+        // The popup itself stays inside this mouse-down, which is what the first press needs.
+        NSApp.activate(ignoringOtherApps: true)
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         return true
@@ -3574,12 +3577,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         HUDPanel.menuIsOpen = true
         clearPendingCollapse()
         HUDTips.dismiss()
-        // The menu is already opening. Become the front app without a Dock icon so a hover
-        // into a submenu is delivered while Finder or TextEdit was front.
-        if menu === panel.contentView?.menu || menu === statusItem?.menu {
-            keepMenuBar()
-            NSApp.activate(ignoringOtherApps: true)
-        }
         for window in NSApp.windows {
             let kind = String(describing: type(of: window))
             if kind.contains("ToolTip") || kind.contains("Tooltip") { window.orderOut(nil) }
