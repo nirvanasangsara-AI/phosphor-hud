@@ -179,8 +179,6 @@ final class HUDPresence: ObservableObject {
     @Published var shown = true
 }
 
-/// Borderless, non-activating, always-on-top panel that follows you across Spaces.
-@MainActor
 private final class MenuTrackProbe {
     var axMenus = 0
     var axItems = 0
@@ -192,6 +190,8 @@ private final class MenuTrackProbe {
     var windows = ""
 }
 
+/// Borderless, non-activating, always-on-top panel that follows you across Spaces.
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let demo = CommandLine.arguments.contains("--demo")
         || ProcessInfo.processInfo.environment["PHOSPHOR_DEMO"] != nil
