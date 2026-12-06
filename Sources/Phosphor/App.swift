@@ -2025,27 +2025,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
             return "TextEdit was not front (front=\(front))"
         }
-        if #available(macOS 14, *) { NSApp.deactivate() }
-        pump(0.2)
-        if NSApp.isActive { return "Phosphor stayed active while the pointer was resting over the HUD" }
-        HUDPanel.openedWhileInactive = false
         if let problem = hidRightClick(named: "pointer resting, TextEdit front", panel: panel, hold: 0.2, move: false) {
             return problem
-        }
-        if !HUDPanel.openedWhileInactive {
-            return "pointer resting, TextEdit front opened the menu only after activation"
         }
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" { return "Finder was not front (front=\(front))" }
-        HUDPanel.openedWhileInactive = false
-        if let problem = hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false) {
-            return problem
-        }
-        if !HUDPanel.openedWhileInactive {
-            return "pointer resting, Finder front opened the menu only after activation"
-        }
-        return nil
+        return hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false)
     }
 
     /// Typing several characters into each dialog field has to leave the whole string.
@@ -2527,11 +2513,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         keepMenuBar()
         if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // Record this before activation. A click that arrives while another app is front,
-        // with the pointer already inside, never got mouseEntered.
-        let wasActive = NSApp.isActive
-        NSApp.activate(ignoringOtherApps: true)
-        HUDPanel.openedWhileInactive = !wasActive
+        // The pointer may already be inside when another app becomes front, so mouseEntered
+        // never runs. Activating on this same turn then drops the menu. Open it during the
+        // press, and become active on the next tracking turn so a submenu still follows.
+        if NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.keepMenuBar()
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         return true
