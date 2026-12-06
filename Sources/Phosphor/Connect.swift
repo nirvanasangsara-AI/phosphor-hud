@@ -684,6 +684,7 @@ enum HideHint {
         hint.hasShadow = true
         hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         hint.isReleasedWhenClosed = false
+        let chrome = HintChrome(frame: NSRect(x: 0, y: 0, width: width, height: height))
         let label = HintLabel(frame: NSRect(x: 16, y: 16, width: width - 108, height: height - 32))
         label.stringValue = text
         label.isBezeled = false
@@ -694,8 +695,9 @@ enum HideHint {
         let button = HintButton(title: T.t("menu.ok"), target: owner, action: #selector(HintOwner.ok(_:)))
         button.frame = NSRect(x: width - 84, y: 32, width: 68, height: 28)
         button.bezelStyle = .rounded
-        hint.contentView?.addSubview(label)
-        hint.contentView?.addSubview(button)
+        chrome.addSubview(label)
+        chrome.addSubview(button)
+        hint.contentView = chrome
         if let screen = NSScreen.main?.visibleFrame {
             hint.setFrame(NSRect(x: screen.midX - width / 2, y: screen.maxY - height - 28,
                                  width: width, height: height), display: true)
@@ -722,6 +724,11 @@ enum HideHint {
 
 private final class HintOwner: NSObject {
     @objc func ok(_ sender: Any?) { HideHint.dismiss() }
+}
+
+private final class HintChrome: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func mouseDown(with event: NSEvent) { HideHint.dismiss() }
 }
 
 private final class HintLabel: NSTextField {
