@@ -1627,11 +1627,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             while Date() < settle {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                if front == "com.apple.TextEdit", !NSApp.isActive, panel?.isVisible == true { return true }
+                if front == "com.apple.TextEdit", panel?.isVisible == true { return true }
             }
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        return front == "com.apple.TextEdit" && !NSApp.isActive && panel?.isVisible == true
+        return front == "com.apple.TextEdit" && panel?.isVisible == true
     }
 
     /// Each call posts one pointer move and returns, so menu tracking can see it.
