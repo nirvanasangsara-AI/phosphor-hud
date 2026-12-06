@@ -1333,7 +1333,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func postShowChord(extra: CGEventFlags = []) {
-        postKeyChord(key: KeyChord.m, flags: [.maskCommand, .maskShift].union(extra))
+        let flags: CGEventFlags = [.maskCommand, .maskShift]
+        postKeyChord(key: KeyChord.m, flags: flags.union(extra))
     }
 
     /// One left click, posted to the session tap. Quartz is top-left; AppKit is bottom-left.
