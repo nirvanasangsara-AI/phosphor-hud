@@ -1267,13 +1267,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         drainPostedClicks(until: Date().addingTimeInterval(0.6))
         if let stuck = hideHintStuck("Return") { return stuck }
         HideHint.present()
+        pump(0.3)
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
+        let prepared = HideHint.prepareClick()
         NSApp.activate(ignoringOtherApps: true)
         postScreenClick(at: ok)
         let seen = drainPostedClicks(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.5))
         if let stuck = hideHintStuck("OK") {
             let owner = NSWindow.windowNumber(at: ok, belowWindowWithWindowNumber: 0)
-            return "\(stuck) owner=\(owner) hint=\(HideHint.windowNumber) events=[\(seen)]"
+            return "\(stuck) \(prepared) owner=\(owner) hint=\(HideHint.windowNumber) events=[\(seen)]"
         }
         HideHint.present()
         applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification))
@@ -1329,10 +1331,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         HideHint.present()
+        pump(0.3)
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
+        let prepared = HideHint.prepareClick()
         postScreenClick(at: ok)
-        drainPostedClicks(until: Date().addingTimeInterval(0.6))
-        if HideHint.isShowing || HideHint.isListed { return "OK left the hide hint up while \(front) was front" }
+        let seen = drainPostedClicks(until: Date().addingTimeInterval(NSEvent.doubleClickInterval + 0.5))
+        if HideHint.isShowing || HideHint.isListed {
+            return "OK left the hide hint up while \(front) was front \(prepared) events=[\(seen)]"
+        }
         HideHint.present()
         postKeyChord(key: KeyChord.escape, flags: [])
         drainPostedClicks(until: Date().addingTimeInterval(0.6))

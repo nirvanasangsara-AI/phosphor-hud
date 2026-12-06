@@ -665,6 +665,25 @@ enum HideHint {
     static var screenFrame: NSRect? { panel?.frame }
     static var windowNumber: Int { panel?.windowNumber ?? 0 }
 
+    /// Same steps the header click takes before it posts: mouse events on, window in front.
+    static func prepareClick() -> String {
+        guard let panel else { return "hint prepare: no window" }
+        panel.ignoresMouseEvents = false
+        panel.orderFrontRegardless()
+        let frame = panel.frame
+        let point = NSPoint(x: frame.midX, y: frame.midY)
+        let owner = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        let local = panel.convertPoint(fromScreen: point)
+        let hit = panel.contentView?.hitTest(local)
+        let line = String(format: "opaque=%d ignores=%d level=%d key=%d style=%lu owner=%d hint=%d hit=%@",
+                          panel.isOpaque ? 1 : 0, panel.ignoresMouseEvents ? 1 : 0,
+                          panel.level.rawValue, panel.isKeyWindow ? 1 : 0,
+                          panel.styleMask.rawValue, owner, panel.windowNumber,
+                          hit.map { String(describing: type(of: $0)) } ?? "nil")
+        NSLog("Phosphor hint prepare %@", line)
+        return line
+    }
+
     /// A point the window server actually assigns to this note. The frame center can belong to the HUD.
     static var okPoint: NSPoint? {
         guard let panel else { return nil }
@@ -692,10 +711,12 @@ enum HideHint {
         hint.isFloatingPanel = true
         hint.level = .floating
         hint.hidesOnDeactivate = false
-        hint.isOpaque = true
-        hint.backgroundColor = NSColor.windowBackgroundColor
+        hint.isOpaque = false
+        hint.backgroundColor = .clear
         hint.hasShadow = true
-        hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        hint.acceptsMouseMovedEvents = true
+        hint.ignoresMouseEvents = false
         hint.isReleasedWhenClosed = false
         let chrome = HintChrome(frame: NSRect(x: 0, y: 0, width: width, height: height))
         let label = HintLabel(frame: NSRect(x: 16, y: 16, width: width - 108, height: height - 32))
@@ -745,8 +766,28 @@ private final class HintOwner: NSObject {
 }
 
 private final class HintChrome: NSView {
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(HeaderShield.paintedAlpha).cgColor
+    }
+
+    required init?(coder: NSCoder) { nil }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
-    override func mouseDown(with event: NSEvent) { HideHint.dismiss() }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        for view in subviews.reversed() {
+            let local = view.convert(point, from: self)
+            if let hit = view.hitTest(local) { return hit }
+        }
+        return bounds.contains(point) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        NSLog("Phosphor hint mouseDown chrome window=%d", window?.windowNumber ?? -1)
+        HideHint.dismiss()
+    }
 }
 
 private final class HintLabel: NSTextField {
@@ -756,8 +797,8 @@ private final class HintLabel: NSTextField {
 private final class HintButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func mouseUp(with event: NSEvent) {
-        super.mouseUp(with: event)
+    override func mouseDown(with event: NSEvent) {
+        NSLog("Phosphor hint mouseDown button window=%d", window?.windowNumber ?? -1)
         HideHint.dismiss()
     }
 }
@@ -767,15 +808,20 @@ private final class HintPanel: NSPanel {
     override var canBecomeKey: Bool { true }
 
     override func sendEvent(_ event: NSEvent) {
-        // super.sendEvent drops the first press on a panel that is not key.
         if event.type == .leftMouseDown {
-            HideHint.dismiss()
+            let hit = contentView?.hitTest(event.locationInWindow)
+            NSLog("Phosphor hint sendEvent mouseDown window=%d loc=(%.0f,%.0f) hit=%@",
+                  windowNumber, event.locationInWindow.x, event.locationInWindow.y,
+                  hit.map { String(describing: type(of: $0)) } ?? "nil")
+            // The HUD does this too: super.sendEvent drops the first press on an inactive panel.
+            hit?.mouseDown(with: event)
             return
         }
         super.sendEvent(event)
     }
 
     override func mouseDown(with event: NSEvent) {
+        NSLog("Phosphor hint mouseDown panel window=%d", windowNumber)
         HideHint.dismiss()
     }
 
