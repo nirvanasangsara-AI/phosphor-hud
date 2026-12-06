@@ -1133,8 +1133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         state.held = false
         prefs.collapse = state
         for window in NSApp.windows where window !== panel && window.isVisible {
-            let kind = String(describing: type(of: window))
-            if kind.contains("StatusBar") { continue }
+            window.level = .normal
             window.orderOut(nil)
         }
         panel.place(NSRect(origin: origin, size: size), reason: "audit-header-double")
@@ -1195,6 +1194,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ?? point.y
         let cg = CGPoint(x: point.x, y: primary - point.y)
         let owner = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        let ownerKind = NSApp.windows.first { $0.windowNumber == owner }.map { String(describing: type(of: $0)) } ?? "outside"
         let unflipped = NSWindow.windowNumber(at: NSPoint(x: point.x, y: primary - point.y), belowWindowWithWindowNumber: 0)
         let shield = (panel.contentView as? HUDChrome)?.headerShield
         let hostAccepts = (panel.contentView as? HUDChrome)?.host.acceptsFirstMouse(for: nil) ?? false
@@ -1210,8 +1210,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         } else {
             suspect = "none"
         }
-        return String(format: "suspect=%@ appKit=(%.0f,%.0f) cg=(%.0f,%.0f) primary=%.0f owner=%d hud=%d ignores=%d level=%d key=%d active=%d stable=%d shieldFirst=%d hostFirst=%d chromeFirst=%d",
-                      suspect, point.x, point.y, cg.x, cg.y, primary, owner, panel.windowNumber,
+        return String(format: "suspect=%@ appKit=(%.0f,%.0f) cg=(%.0f,%.0f) primary=%.0f owner=%d %@ hud=%d ignores=%d level=%d key=%d active=%d stable=%d shieldFirst=%d hostFirst=%d chromeFirst=%d",
+                      suspect, point.x, point.y, cg.x, cg.y, primary, owner, ownerKind, panel.windowNumber,
                       panel.ignoresMouseEvents ? 1 : 0, panel.level.rawValue, panel.isKeyWindow ? 1 : 0,
                       NSApp.isActive ? 1 : 0, stable ? 1 : 0,
                       shield?.acceptsFirstMouse(for: nil) == true ? 1 : 0,
