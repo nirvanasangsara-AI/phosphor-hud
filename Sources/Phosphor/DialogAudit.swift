@@ -254,6 +254,14 @@ enum DialogAudit {
                     if hasButton(window?.contentView) || hasButton(window?.contentView?.superview) { break }
                     RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 }
+                let keyDeadline = Date().addingTimeInterval(1.0)
+                while Date() < keyDeadline {
+                    guard let modal = NSApp.modalWindow else { break }
+                    modal.level = .statusBar
+                    modal.makeKeyAndOrderFront(nil)
+                    if modal.isKeyWindow, NSApp.keyWindow === modal { break }
+                    RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+                }
                 check()
                 postKey(code)
             }
