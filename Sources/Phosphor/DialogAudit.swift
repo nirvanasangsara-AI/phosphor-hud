@@ -114,6 +114,7 @@ enum DialogAudit {
         record("idle timers", app.auditIdleTimers())
         record("shared sound", app.auditSharedSound())
         record("dialog icons", app.auditDialogIcons())
+        record("branding", app.auditBranding())
         record("no leftover window", app.auditNoLeftoverWindow())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
