@@ -324,6 +324,26 @@ final class HUDPanel: NSPanel {
         if Self.userHidden || !isVisible { return [] }
         return super.accessibilityChildrenInNavigationOrder()
     }
+
+    /// The AX server orders a hidden window on screen while reading its attributes.
+    /// Answer from the frame we already have and do not call through.
+    override func accessibilityAttributeValue(_ attribute: NSAccessibility.Attribute) -> Any? {
+        if Self.userHidden {
+            switch attribute {
+            case .children, .visibleChildren:
+                return []
+            case .role:
+                return NSAccessibility.Role.window
+            case .hidden:
+                return true
+            default:
+                return nil
+            }
+        }
+        return super.accessibilityAttributeValue(attribute)
+    }
+
+    override func accessibilityFrame() -> NSRect { frame }
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
     /// Where the pointer was released. The audit sets this; a real drag uses the cursor.

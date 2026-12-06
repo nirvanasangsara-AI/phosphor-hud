@@ -1157,7 +1157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let before = panel.frame
         guard before.height > 120 else { return "panel was not tall enough (\(Int(before.height)))" }
         let stable = headerFrameSettled(panel)
-        let point = panel.convertPoint(toScreen: NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 22))
+        let fallback = panel.convertPoint(toScreen: NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 22))
+        let point = headerOwnedPoint(panel) ?? fallback
         let diagnosis = headerClickDiagnosis(panel, at: point, stable: stable)
         NSLog("Phosphor header double-click %@", diagnosis)
         print("header double-click \(diagnosis)")
@@ -1198,6 +1199,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         return stable && panel.frame == mark
+    }
+
+    /// A point in the header band that the window server assigns to the HUD.
+    /// The top sample can belong to the window behind even when the shield is painted.
+    private func headerOwnedPoint(_ panel: HUDPanel) -> NSPoint? {
+        let depth = min(WallDrag.headerDepth, panel.frame.height)
+        let xs = [panel.frame.width / 2, 48, max(48, panel.frame.width - 48)]
+        var dy = CGFloat(8)
+        while dy < depth {
+            for x in xs {
+                let screen = panel.convertPoint(toScreen: NSPoint(x: x, y: panel.frame.height - dy))
+                if NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == panel.windowNumber {
+                    return screen
+                }
+            }
+            dy += 4
+        }
+        return nil
     }
 
     /// Which of the delivery suspects applies, before the click is posted.
