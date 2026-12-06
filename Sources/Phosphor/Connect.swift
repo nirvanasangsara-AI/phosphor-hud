@@ -83,7 +83,7 @@ enum Connect {
     /// Wire the default button and the first responder. Do not show the window here:
     /// ordering it front before `run` lets the HUD panel become key again.
     static func focus(_ alert: NSAlert) {
-        assignDefaultButton(alert)
+        assignDefaultButton(alert, focusField: true)
     }
 
     /// Activate, hand key to the alert, then `runModal`. The HUD cannot become key during this.
@@ -108,7 +108,7 @@ enum Connect {
         front = alert
         defer { front = nil; releaseHUDKey() }
         let window = alert.window
-        assignDefaultButton(alert)
+        assignDefaultButton(alert, focusField: true)
         repairLiveButtons(alert)
         // Above the floating HUD. The modal session shows the window; ordering it front
         // again on the first turn, after activation has settled, is what makes the first
@@ -169,7 +169,9 @@ enum Connect {
 
     /// Copy Return and Escape onto the buttons AppKit actually shows.
     static func repairLiveButtons(_ alert: NSAlert) {
-        assignDefaultButton(alert)
+        // Do not move first responder. Doing that on every key selects the whole field,
+        // so typing "abcdef" leaves only "f".
+        assignDefaultButton(alert, focusField: false)
         let live = buttons(in: alert.window.contentView)
         for button in live {
             guard let match = alert.buttons.first(where: { $0.title == button.title && !button.title.isEmpty }) else { continue }
@@ -288,7 +290,7 @@ enum Connect {
         return values
     }
 
-    private static func assignDefaultButton(_ alert: NSAlert) {
+    private static func assignDefaultButton(_ alert: NSAlert, focusField: Bool = false) {
         let window = alert.window
         // The first button is Return. A following Cancel button is Escape.
         // AppKit swaps these when a button is merely titled Cancel, which sent
@@ -311,7 +313,9 @@ enum Connect {
         let field = firstTextField(in: window.contentView)
         let initial: NSView? = field ?? button
         window.initialFirstResponder = initial
-        if let initial { window.makeFirstResponder(initial) }
+        guard focusField, let initial else { return }
+        let editing = window.firstResponder is NSText || window.firstResponder === initial
+        if !editing { window.makeFirstResponder(initial) }
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons

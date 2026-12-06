@@ -252,11 +252,24 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
         return bounds.contains(point) ? self : nil
     }
 
+    /// Set while this view is already inside mouseDown. A SwiftUI child forwards the
+    /// event up the responder chain, which lands here again and overflows the stack.
+    private var deliveringMouseDown = false
+
     override func mouseDown(with event: NSEvent) {
-        let local = convert(event.locationInWindow, from: nil)
-        if let hit = super.hitTest(local), hit !== self {
-            hit.mouseDown(with: event)
+        if deliveringMouseDown { return }
+        deliveringMouseDown = true
+        defer { deliveringMouseDown = false }
+        // A header press moves the window once. Hit-testing SwiftUI from that press
+        // walks back into this method.
+        if let panel = window as? HUDPanel,
+           WallDrag.inHeader(event.locationInWindow, size: panel.frame.size) {
+            panel.performDrag(with: event)
+            return
         }
+        let local = convert(event.locationInWindow, from: nil)
+        guard let hit = super.hitTest(local), hit !== self else { return }
+        hit.mouseDown(with: event)
     }
 
     override func rightMouseDown(with event: NSEvent) {

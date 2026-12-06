@@ -236,6 +236,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // Accessibility clients activate the app while reading windows. That is not a Show.
     }
 
+    func applicationDidResignActive(_ notification: Notification) {
+        // The pointer can already be over the HUD. mouseEntered will not fire, and the
+        // next right-click still has to open the menu from rightMouseDown.
+        guard let panel, panel.isVisible, !HUDPanel.userHidden else { return }
+        if panel.frame.contains(NSEvent.mouseLocation) {
+            panel.acceptsMouseMovedEvents = true
+        }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         revealPanel()
         return false
@@ -317,6 +326,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if let modal = NSApp.modalWindow {
                     if KeyChord.isEscape(flags, code), Connect.clickEscape(in: modal) { return nil }
                     if KeyChord.isClose(flags, code), Connect.clickEscape(in: modal) { return nil }
+                    // A field editor can miss Cancel. Escape still closes our alert.
+                    if Connect.front != nil {
+                        NSApp.stopModal(withCode: .cancel)
+                        return nil
+                    }
                     return event
                 }
                 if KeyChord.isClose(flags, code) {
@@ -2136,18 +2150,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func hidDrag(from start: NSPoint, to end: NSPoint, steps: Int) {
+        // The whole gesture is queued before it is delivered. The drag loop waits until mouse-up.
         postHID(.leftMouseDown, at: start, button: .left)
-        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDown, .leftMouseDragged])
         if steps > 0 {
             for step in 1...steps {
                 let t = CGFloat(step) / CGFloat(steps)
                 let point = NSPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
                 postHID(.leftMouseDragged, at: point, button: .left)
             }
-            _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseDragged, .leftMouseDown])
         }
         postHID(.leftMouseUp, at: end, button: .left)
-        _ = deliverMouse(until: Date().addingTimeInterval(0.03), matching: [.leftMouseUp, .leftMouseDragged])
+        _ = deliverMouse(until: Date().addingTimeInterval(0.08),
+                         matching: [.leftMouseDown, .leftMouseDragged, .leftMouseUp])
     }
 
     /// Every dialog and Settings must stay a menu-bar app, including after Return or Escape.
@@ -2499,9 +2513,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         keepMenuBar()
         if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // Active before tracking starts, so a hover still opens a submenu while Finder is front.
-        // The popup itself stays inside this mouse-down, which is what the first press needs.
-        NSApp.activate(ignoringOtherApps: true)
+        // The pointer may already be inside when another app becomes front, so mouseEntered
+        // never runs. Activating on this same turn then drops the menu. Open it during the
+        // press, and become active on the next tracking turn so a submenu still follows.
+        if NSApp.isActive {
+            NSApp.activate(ignoringOtherApps: true)
+        } else {
+            DispatchQueue.main.async { [weak self] in
+                self?.keepMenuBar()
+                NSApp.activate(ignoringOtherApps: true)
+            }
+        }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         return true

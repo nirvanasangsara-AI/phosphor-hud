@@ -1,3 +1,9 @@
+Phosphor 0.4.48
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+A header drag no longer overflows the stack. The first right-click opens the menu even when the pointer was already over the HUD as another app came forward. Typing into a dialog field keeps the whole string, and Escape closes the dialog.
+
 Phosphor 0.4.47
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
