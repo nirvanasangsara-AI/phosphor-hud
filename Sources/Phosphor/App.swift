@@ -321,6 +321,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             MainActor.assumeIsolated { self?.revealFromHotKey() }
         }
         ShowHotKey.shared.install()
+        NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { event in
+            guard HideHint.isShowing, let frame = HideHint.screenFrame else { return event }
+            let screen: NSPoint
+            if let window = event.window {
+                screen = window.convertToScreen(NSRect(origin: event.locationInWindow, size: .zero)).origin
+            } else {
+                screen = NSEvent.mouseLocation
+            }
+            guard frame.insetBy(dx: -4, dy: -4).contains(screen) else { return event }
+            HideHint.dismiss()
+            return nil
+        }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
             let hit = window.contentView?.hitTest(event.locationInWindow)
@@ -1344,6 +1356,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// One left click, posted to the session tap. Quartz is top-left; AppKit is bottom-left.
     private func postScreenClick(at point: NSPoint) {
+        warpMouse(point)
         let primary = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
             ?? NSScreen.main?.frame.height
             ?? point.y
@@ -1354,11 +1367,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                                  mouseCursorPosition: cg, mouseButton: .left),
               let up = CGEvent(mouseEventSource: source, mouseType: .leftMouseUp,
                                mouseCursorPosition: cg, mouseButton: .left) else { return }
-        let taps: [CGEventTapLocation] = [.cgSessionEventTap, .cghidEventTap]
-        for tap in taps {
-            down.post(tap: tap)
-            up.post(tap: tap)
-        }
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
     }
 
     /// A double-click that does not move the window must not make the next wall drop tuck.

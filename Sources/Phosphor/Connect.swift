@@ -662,6 +662,8 @@ enum HideHint {
     }
 
     /// Center of OK, in AppKit screen coordinates, so a posted click can hit it.
+    static var screenFrame: NSRect? { panel?.frame }
+
     static var okPoint: NSPoint? {
         guard let panel else { return nil }
         return NSPoint(x: panel.frame.midX, y: panel.frame.midY)
