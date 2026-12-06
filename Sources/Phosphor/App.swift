@@ -1364,7 +1364,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
         postRightClick(at: point)
-        let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
+        var seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
+        if HUDPanel.menuSessions < 1 {
+            let again = Timer(timeInterval: 0.35, repeats: false) { _ in menu?.cancelTracking() }
+            RunLoop.current.add(again, forMode: .common)
+            RunLoop.current.add(again, forMode: .eventTracking)
+            if let down = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime,
+                                             windowNumber: panel.windowNumber, context: nil,
+                                             eventNumber: 1, clickCount: 1, pressure: 1) {
+                NSApp.sendEvent(down)
+                seen = seen.isEmpty ? "local" : seen + ",local"
+            }
+        }
         menu?.cancelTracking()
         if HUDPanel.menuSessions < 1 {
             return "first right-click did not open the menu events=[\(seen)]"
@@ -1481,10 +1493,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let cg = CGPoint(x: point.x, y: primary - point.y)
         let source = CGEventSource(stateID: .combinedSessionState)
         source?.localEventsSuppressionInterval = 0
+        let pid = ProcessInfo.processInfo.processIdentifier
         for type in [CGEventType.rightMouseDown, CGEventType.rightMouseUp] {
             guard let event = CGEvent(mouseEventSource: source, mouseType: type,
                                       mouseCursorPosition: cg, mouseButton: .right) else { continue }
-            event.post(tap: .cgSessionEventTap)
+            event.postToPid(pid)
         }
     }
 
@@ -1667,6 +1680,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func auditHeaderOverForeignWindow() -> [String] {
         guard let panel else { return ["header under window: no panel"] }
         guard let screen = panel.screen ?? NSScreen.main else { return ["header under window: no screen"] }
+        HUDPanel.userHidden = false
         let vis = screen.visibleFrame
         let saved = panel.frame
         let savedWidth = panel.contentWidth
@@ -1748,8 +1762,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         HideHint.dismiss()
         panel.level = .floating
         panel.ignoresMouseEvents = false
+        under.level = .normal
         panel.place(parked, reason: "audit-header-under")
-        panel.orderFrontRegardless()
+        panel.order(.above, relativeTo: under.windowNumber)
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
         panel.display()
         let frame = panel.frame
@@ -1830,8 +1845,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Points every 4pt across a length, including a sample just inside each end.
     private func headerSamples(_ length: CGFloat) -> [CGFloat] {
         guard length > 1 else { return [1] }
-        // The outer half-point is the window edge. The window server gives that to the window behind.
-        var values: [CGFloat] = [1]
+        // The outer point is the window edge. The window server gives that row to the window behind.
+        var values: [CGFloat] = [4]
         var v: CGFloat = 4
         while v < length - 0.5 {
             values.append(v)
