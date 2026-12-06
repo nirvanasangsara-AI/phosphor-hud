@@ -1579,17 +1579,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(12)
+        let deadline = Date().addingTimeInterval(8)
         while Date() < deadline {
+            let textEdit = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first
             panel?.resignKey()
-            if #available(macOS 14, *) { NSApp.deactivate() }
-            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
-                .activate(options: [.activateIgnoringOtherApps])
-            let settle = Date().addingTimeInterval(0.2)
+            if #available(macOS 14, *) {
+                // hide makes Phosphor inactive. unhideWithoutActivation puts the HUD back
+                // without taking activation, which is the state after switching apps.
+                NSApp.hide(nil)
+                textEdit?.activate(options: [.activateIgnoringOtherApps])
+                NSApp.unhideWithoutActivation()
+                panel?.orderFrontRegardless()
+            } else {
+                textEdit?.activate(options: [.activateIgnoringOtherApps])
+            }
+            let settle = Date().addingTimeInterval(0.25)
             while Date() < settle {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
                 let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-                if front == "com.apple.TextEdit", !NSApp.isActive { return true }
+                if front == "com.apple.TextEdit", !NSApp.isActive, panel?.isVisible == true { return true }
             }
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
