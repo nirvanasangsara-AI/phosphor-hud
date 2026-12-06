@@ -1380,15 +1380,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func firstMouseProblem(_ panel: HUDPanel) -> String? {
         panel.layoutIfNeeded()
         panel.displayIfNeeded()
+        let chrome = panel.contentView as? HUDChrome
+        let host = chrome?.host
+        let savedHostMenu = host?.menu
+        let savedChromeMenu = chrome?.menu
+        host?.menu = nil
+        chrome?.menu = nil
+        panel.resignKey()
+        let before = HUDPanel.menuSessions
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height / 2))
-        let hit = panel.contentView?.hitTest(local)
-        let name = hit.map { String(describing: type(of: $0)) } ?? "nil"
-        let probe = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
-                                       timestamp: ProcessInfo.processInfo.systemUptime,
-                                       windowNumber: panel.windowNumber, context: nil,
-                                       eventNumber: 1, clickCount: 1, pressure: 1)
-        if hit?.acceptsFirstMouse(for: probe) != true {
-            return "first right-click: \(name) does not accept the first mouse"
+        let fallback = statusItem?.menu
+        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in fallback?.cancelTracking() }
+        RunLoop.current.add(timer, forMode: .common)
+        RunLoop.current.add(timer, forMode: .eventTracking)
+        if let probe = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
+                                          timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: panel.windowNumber, context: nil,
+                                          eventNumber: 1, clickCount: 1, pressure: 1) {
+            host?.rightMouseDown(with: probe)
+        }
+        fallback?.cancelTracking()
+        host?.menu = savedHostMenu
+        chrome?.menu = savedChromeMenu
+        if HUDPanel.menuSessions == before {
+            let name = host.map { String(describing: type(of: $0)) } ?? "nil"
+            return "first right-click: \(name) did not open the menu from rightMouseDown while the panel was not key"
         }
         return nil
     }
