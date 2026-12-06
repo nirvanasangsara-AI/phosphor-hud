@@ -365,8 +365,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.installEdgeTracking()
         panel.onPointerEntered = { [weak self] in self?.hoverOpenTucked() }
         NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
-            guard DockModel.shared.tucked else { return }
-            MainActor.assumeIsolated { self?.pollDock() }
+            MainActor.assumeIsolated {
+                self?.pollHover()
+                guard DockModel.shared.tucked else { return }
+                self?.pollDock()
+            }
+        }
+        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .mouseExited]) { [weak self] event in
+            MainActor.assumeIsolated { self?.pollHover() }
+            return event
         }
 
         if staged {
@@ -796,9 +803,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private func startDockPoll() {
+        let need = DockModel.shared.edge != nil
+        if !need {
+            dockPoll?.invalidate()
+            dockPoll = nil
+            return
+        }
         guard dockPoll == nil else { return }
-        dockPoll = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.pollDock() }
+        dockPoll = Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard DockModel.shared.edge != nil else {
+                    self?.dockPoll?.invalidate()
+                    self?.dockPoll = nil
+                    return
+                }
+                self?.pollDock()
+            }
         }
     }
 
@@ -1293,6 +1313,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
         }
         if let stuck = hideHintStuck("timeout") { return stuck }
+        for _ in 0..<8 {
+            HideHint.present()
+            if !HideHint.isShowing { return "hide hint did not reopen" }
+            HideHint.dismiss()
+            if HideHint.isShowing || HideHint.isListed { return "hide hint stayed up after close" }
+        }
+        return nil
+    }
+
+    /// A closed dialog must not leave a window on screen.
+    func auditNoLeftoverWindow() -> String? {
+        let stray = NSApp.windows.filter { window in
+            guard window.isVisible else { return false }
+            if window is HUDPanel || window is HintPanel { return false }
+            let id = window.identifier?.rawValue ?? ""
+            if id == "PhosphorSettings" || id == "PhosphorPhone" { return false }
+            let kind = String(describing: type(of: window))
+            if kind.contains("StatusBar") { return false }
+            return true
+        }
+        guard stray.isEmpty else {
+            let names = stray.map { "\($0.windowNumber):\($0.title)" }.joined(separator: ", ")
+            return "a dialog window is still visible (\(names))"
+        }
         return nil
     }
 
@@ -1939,6 +1983,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.edge = edge
         DockModel.shared.open = false
         applyDock(open: false, animate: false)
+        startDockPoll()
     }
 
     private func undock(restoreAt origin: NSPoint) {
@@ -1959,14 +2004,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Auto-collapse watches the pointer against the window, including while another app is key.
     private func updateHoverPoll() {
-        let want = prefs.collapse.mode == .auto || prefs.collapse.mode == .doubleClick
-        if want, hoverPoll == nil {
-            hoverPoll = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-                Task { @MainActor in self?.pollHover() }
-            }
-        } else if !want {
-            hoverPoll?.invalidate()
-            hoverPoll = nil
+        // Hover follows the pointer. A timer here kept the process busy while the mouse was still.
+        hoverPoll?.invalidate()
+        hoverPoll = nil
+        if prefs.collapse.mode != .auto && prefs.collapse.mode != .doubleClick {
             hoverInside = false
         }
     }
@@ -2063,7 +2104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menu.addItem(.separator())
         }
 
-        menu.addItem(item(T.t("menu.openMenu"), #selector(showMenuFromItem), key: "m", modifiers: [.command, .shift]))
+        menu.addItem(item(T.t("menu.showHUD"), #selector(showMenuFromItem), key: "m", modifiers: [.command, .shift]))
         let hud = item(panel.isVisible ? T.t("menu.hideHUD") : T.t("menu.showHUD"), #selector(toggleHUD),
                        key: panel.isVisible ? "w" : "")
         menu.addItem(hud)
@@ -2381,7 +2422,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
     }
 
+    func menuDidClose(_ menu: NSMenu) {
+        HUDPanel.menuIsOpen = false
+    }
+
     func menuWillOpen(_ menu: NSMenu) {
+        HUDPanel.menuIsOpen = true
+        for window in NSApp.windows {
+            let kind = String(describing: type(of: window))
+            if kind.contains("ToolTip") || kind.contains("Tooltip") { window.orderOut(nil) }
+        }
         NSApp.activate(ignoringOtherApps: true)
         menu.setAccessibilityLabel("Phosphor")
         if menu === statusItem?.menu {
@@ -2502,7 +2552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Task { @MainActor in
             let alert = NSAlert()
             alert.messageText = T.t("menu.claudeResets")
-            alert.icon = ServiceIcon.image("claude")
+            if let icon = ServiceIcon.logo("claude") { alert.icon = icon }
             do {
                 let credits = try await ClaudeSource().resetCredits()
                 if credits.isEmpty {
@@ -2700,7 +2750,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = true
-        panel.prompt = T.t("menu.githubSave")
+        panel.prompt = T.t("menu.choose")
+        panel.center()
         guard Connect.run(panel) == .OK else { return }
         store.dev.useRepoRoots(panel.urls.map(\.path))
     }

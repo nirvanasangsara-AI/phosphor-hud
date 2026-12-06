@@ -107,6 +107,7 @@ enum DialogAudit {
         }
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
         record("show hotkey", app.auditShowHotKey())
+        record("no leftover window", app.auditNoLeftoverWindow())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
             // After the dialogs, the HUD may be key again. Yielding must be off.

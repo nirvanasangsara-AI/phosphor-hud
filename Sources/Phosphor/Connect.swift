@@ -101,10 +101,36 @@ enum Connect {
             let key = window.isKeyWindow || NSApp.keyWindow === window
             shownWhileActive = NSApp.isActive && key
         }
+        let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
-        window.orderOut(nil)
+        retire(alert, seen: seen)
         textGates[ObjectIdentifier(alert)] = nil
         return response
+    }
+
+    /// `runModal` can leave a second window on screen after it drops from the modal level.
+    /// Order out the alert and any window that appeared for it, not the HUD.
+    private static func retire(_ alert: NSAlert, seen: Set<ObjectIdentifier>) {
+        let title = alert.messageText
+        var doomed: [NSWindow] = [alert.window]
+        for window in NSApp.windows where window.isVisible {
+            if isKeeper(window) { continue }
+            let appeared = !seen.contains(ObjectIdentifier(window))
+            if window === alert.window || window.parent === alert.window || window.title == title || appeared {
+                doomed.append(window)
+            }
+        }
+        for window in doomed {
+            window.orderOut(nil)
+        }
+    }
+
+    private static func isKeeper(_ window: NSWindow) -> Bool {
+        if window is HUDPanel || window is HintPanel { return true }
+        let id = window.identifier?.rawValue ?? ""
+        if id == "PhosphorSettings" || id == "PhosphorPhone" { return true }
+        let kind = String(describing: type(of: window))
+        return kind.contains("StatusBar")
     }
 
     /// Copy Return and Escape onto the buttons AppKit actually shows.
@@ -124,8 +150,12 @@ enum Connect {
     static func run(_ panel: NSSavePanel) -> NSApplication.ModalResponse {
         holdHUDKey()
         defer { releaseHUDKey() }
+        panel.level = .statusBar
+        if panel.frame.origin == .zero { panel.center() }
         if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
-        return panel.runModal()
+        let response = panel.runModal()
+        panel.orderOut(nil)
+        return response
     }
 
     /// The app is active, and the HUD panel is not allowed to become key, before the dialog shows.
@@ -387,7 +417,7 @@ enum Connect {
         let alert = NSAlert()
         alert.messageText = name
         alert.alertStyle = .informational
-        alert.icon = ServiceIcon.image(step.id)
+        if let icon = ServiceIcon.logo(step.id) { alert.icon = icon }
         if let command = step.command {
             alert.informativeText = T.t("connect.willRun", command)
             alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -540,7 +570,7 @@ enum Connect {
         if let pageURL { NSWorkspace.shared.open(pageURL) }
         let alert = NSAlert()
         alert.messageText = spec.name
-        alert.icon = ServiceIcon.image(id)
+        if let icon = ServiceIcon.logo(id) { alert.icon = icon }
         alert.informativeText = id == "higgsfield" ? T.t("menu.higgsfieldHelp") : T.t("menu.keyHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -573,7 +603,7 @@ enum Connect {
         guard let spec = ProviderCatalog.spec(id) else { return }
         let alert = NSAlert()
         alert.messageText = spec.name
-        alert.icon = ServiceIcon.image(id)
+        if let icon = ServiceIcon.logo(id) { alert.icon = icon }
         alert.informativeText = T.t(id == "replit" ? "menu.replitPlanHelp" : "menu.planHelp")
         alert.addButton(withTitle: T.t("menu.githubSave"))
         alert.addButton(withTitle: T.t("menu.githubCancel"))
@@ -726,6 +756,7 @@ enum HideHint {
         label.isSelectable = false
         label.drawsBackground = false
         label.cell?.wraps = true
+        label.textColor = .labelColor
         let button = HintButton(title: T.t("menu.ok"), target: owner, action: #selector(HintOwner.ok(_:)))
         button.frame = NSRect(x: width - 84, y: 32, width: 68, height: 28)
         button.bezelStyle = .rounded
@@ -751,12 +782,17 @@ enum HideHint {
         let doomed = NSApp.windows.compactMap { $0 as? HintPanel }
         panel = nil
         for hint in doomed {
-            hint.identifier = nil
+            // close() must not release the window. ARC still holds it, and a second
+            // release in the timer or mouse event crashes.
+            hint.isReleasedWhenClosed = false
             hint.ignoresMouseEvents = true
-            hint.alphaValue = 0
             hint.orderOut(nil)
-            hint.isReleasedWhenClosed = true
-            hint.close()
+        }
+        DispatchQueue.main.async {
+            for hint in doomed {
+                hint.isReleasedWhenClosed = false
+                hint.close()
+            }
         }
     }
 }
@@ -769,7 +805,7 @@ private final class HintChrome: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.backgroundColor = NSColor.black.withAlphaComponent(HeaderShield.paintedAlpha).cgColor
+        layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.94).cgColor
     }
 
     required init?(coder: NSCoder) { nil }

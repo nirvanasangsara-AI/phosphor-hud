@@ -138,7 +138,7 @@ final class HeaderShield: NSView {
         let height = window?.frame.height ?? bounds.height
         NSLog("Phosphor header mouseDown local=(%.0f, dy %.0f) clickCount=%d window=%d hit=HeaderShield",
               p.x, height - p.y, event.clickCount, window?.windowNumber ?? -1)
-        if event.clickCount >= 2 {
+        if event.clickCount >= 2, !HUDPanel.menuIsOpen {
             fold(clickCount: event.clickCount)
             return
         }
@@ -256,6 +256,8 @@ final class HUDPanel: NSPanel {
     var onPointerEntered: (@MainActor () -> Void)?
     /// While a dialog is up, the HUD must not take key back from it.
     static var yieldsKeyToDialog = false
+    /// A menu is tracking. A click in that menu is not a header double-click.
+    static var menuIsOpen = false
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
     /// Where the pointer was released. The audit sets this; a real drag uses the cursor.
@@ -273,6 +275,7 @@ final class HUDPanel: NSPanel {
         hasShadow = true
         isMovableByWindowBackground = true
         hidesOnDeactivate = false
+        becomesKeyOnlyIfNeeded = false
         minSize = NSSize(width: Self.minWidth, height: Self.minHeight)
         acceptsMouseMovedEvents = true
     }

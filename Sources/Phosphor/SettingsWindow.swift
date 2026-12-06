@@ -17,15 +17,24 @@ enum SettingsWindow {
         }
         let host = NSHostingController(rootView: SettingsForm(store: store))
         let window = NSWindow(contentViewController: host)
-        window.title = T.t("menu.settings").replacingOccurrences(of: "…", with: "")
         window.styleMask = [.titled, .closable]
         window.identifier = NSUserInterfaceItemIdentifier("PhosphorSettings")
         window.isReleasedWhenClosed = false
+        window.level = .statusBar
         window.delegate = closer
         window.setContentSize(NSSize(width: 420, height: 460))
         window.center()
         self.window = window
+        retitle()
+        Connect.activateFront()
         orderKey(window)
+    }
+
+    static func retitle() {
+        let title = T.t("menu.settings")
+            .replacingOccurrences(of: "…", with: "")
+            .replacingOccurrences(of: "...", with: "")
+        window?.title = title
     }
 
     /// Activation from accessory status lands on a later turn. Wait until this window is key.
@@ -67,7 +76,14 @@ private struct SettingsForm: View {
             Toggle(T.t("menu.simpleView"), isOn: $prefs.simpleView)
             Toggle(T.t("menu.clickThrough"), isOn: $prefs.clickThrough)
             Toggle(T.t("menu.chart"), isOn: $prefs.showChart)
-            Toggle(T.t("menu.alertSound"), isOn: alertSound)
+            Toggle(T.t("menu.alertSound"), isOn: $soundOn)
+                .onAppear { soundOn = store.alertSettings.soundEnabled }
+                .onChange(of: soundOn) { _, on in
+                    var settings = store.alertSettings
+                    settings.soundEnabled = on
+                    store.alertSettings = settings
+                    SettingsWindow.retitle()
+                }
             Picker(T.t("menu.collapse"), selection: collapseMode) {
                 Text(T.t("menu.collapsePin")).tag(CollapseMode.pin.rawValue)
                 Text(T.t("menu.collapseDouble")).tag(CollapseMode.doubleClick.rawValue)
@@ -79,15 +95,10 @@ private struct SettingsForm: View {
         }
         .padding(20)
         .frame(width: 420)
+        .onChange(of: prefs.language) { _, _ in SettingsWindow.retitle() }
     }
 
-    private var alertSound: Binding<Bool> {
-        Binding(get: { store.alertSettings.soundEnabled }, set: {
-            var settings = store.alertSettings
-            settings.soundEnabled = $0
-            store.alertSettings = settings
-        })
-    }
+    @State private var soundOn = false
 
     private var collapseMode: Binding<String> {
         Binding(get: { prefs.collapse.mode.rawValue }, set: { raw in

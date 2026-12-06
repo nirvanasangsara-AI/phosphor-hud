@@ -1,3 +1,11 @@
+Phosphor 0.4.41
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first-Hide note no longer crashes when it closes, and it has a readable background. Connect dialogs order out the window that is actually on screen. Settings opens above the HUD, in front, and its title follows the language. The sound checkbox updates when it is clicked. The HUD does not poll while it is idle. The first right-click opens the menu. The top menu item says Show HUD. Dialogs use a real logo or the standard icon. The folder picker is centred and says Choose.
+
+Command-Shift-M is a system hotkey. CI checks that RegisterEventHotKey returns status 0 and stays installed. Carbon does not deliver a session-posted chord, so the rest is a MacBook check: TextEdit frontmost, Caps Lock on, press Command-Shift-M. The HUD shows and the hide note closes.
+
 Phosphor 0.4.40
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

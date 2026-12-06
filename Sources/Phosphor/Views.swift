@@ -1637,8 +1637,13 @@ final class HoverTipHost: NSView {
 
 enum ServiceIcon {
     static func image(_ id: String) -> NSImage {
+        logo(id) ?? NSApp.applicationIconImage
+    }
+
+    /// A real logo, or nil. The application icon is a blank square on an unsigned build.
+    static func logo(_ id: String) -> NSImage? {
         let base = String(id.split(separator: "@").first ?? Substring(id))
-        return IconCache.image(base) ?? NSApp.applicationIconImage
+        return IconCache.image(base)
     }
 }
 
