@@ -2604,6 +2604,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         under.level = .normal
         panel.place(parked, reason: "audit-header-under")
         panel.order(.above, relativeTo: under.windowNumber)
+        let savedLevel = panel.level
+        panel.level = .statusBar
         panel.orderFrontRegardless()
         (panel.contentView as? HeaderShieldHost)?.installHeaderShield()
         panel.display()
@@ -2631,6 +2633,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         NSLog("Phosphor header grid %d x %d missed %d", xs.count, dys.count, missed)
+        panel.level = savedLevel
         if missed > 0 {
             let line = "grid missed \(missed) of \(xs.count * dys.count): \(noted.joined(separator: "; "))"
             failures.append("header under window \(line)")
