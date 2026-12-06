@@ -665,9 +665,19 @@ enum HideHint {
     static var screenFrame: NSRect? { panel?.frame }
     static var windowNumber: Int { panel?.windowNumber ?? 0 }
 
+    /// A point the window server actually assigns to this note. The frame center can belong to the HUD.
     static var okPoint: NSPoint? {
         guard let panel else { return nil }
-        return NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        let frame = panel.frame
+        let candidates = [
+            NSPoint(x: frame.midX, y: frame.midY),
+            NSPoint(x: frame.maxX - 30, y: frame.midY),
+            NSPoint(x: frame.minX + 24, y: frame.midY),
+            NSPoint(x: frame.midX, y: frame.minY + 16)
+        ]
+        return candidates.first {
+            NSWindow.windowNumber(at: $0, belowWindowWithWindowNumber: 0) == panel.windowNumber
+        } ?? candidates[0]
     }
 
     static func present(defaults: UserDefaults = .standard) {
@@ -680,7 +690,7 @@ enum HideHint {
                              backing: .buffered, defer: false)
         hint.identifier = NSUserInterfaceItemIdentifier(windowID)
         hint.isFloatingPanel = true
-        hint.level = .statusBar
+        hint.level = .popUpMenu
         hint.hidesOnDeactivate = false
         hint.isOpaque = true
         hint.backgroundColor = NSColor.windowBackgroundColor
@@ -716,12 +726,15 @@ enum HideHint {
     static func dismiss() {
         hideTimer?.invalidate()
         hideTimer = nil
-        guard let hint = panel else { return }
+        let doomed = NSApp.windows.compactMap { $0 as? HintPanel }
         panel = nil
-        hint.identifier = nil
-        hint.isReleasedWhenClosed = true
-        hint.orderOut(nil)
-        hint.close()
+        for hint in doomed {
+            hint.ignoresMouseEvents = true
+            hint.alphaValue = 0
+            hint.orderOut(nil)
+            hint.isReleasedWhenClosed = true
+            hint.close()
+        }
     }
 }
 
