@@ -53,17 +53,19 @@ public struct ProviderSpec: Sendable, Hashable, Identifiable {
     public let sources: Set<DataSource>
     public let detect: Detection
     public let status: StatusRef?
-    /// The page where the plan, price and next bill appear (for billing-screens.json readings).
+    /// The page the row opens. For a subscription this is the usage or account page.
     public let billingURL: String?
+    /// A second page, such as billing, when it is not the page the row opens.
+    public let secondaryURL: String?
     /// Environment variable that may hold an API key for `.apiKey` providers.
     public let apiKeyEnv: String?
 
     public init(id: String, name: String, monogram: String, colorHex: String, category: ProviderCategory,
                 sources: Set<DataSource>, detect: Detection, status: StatusRef? = nil,
-                billingURL: String? = nil, apiKeyEnv: String? = nil) {
+                billingURL: String? = nil, secondaryURL: String? = nil, apiKeyEnv: String? = nil) {
         self.id = id; self.name = name; self.monogram = monogram; self.colorHex = colorHex
         self.category = category; self.sources = sources; self.detect = detect; self.status = status
-        self.billingURL = billingURL; self.apiKeyEnv = apiKeyEnv
+        self.billingURL = billingURL; self.secondaryURL = secondaryURL; self.apiKeyEnv = apiKeyEnv
     }
 
     /// Keychain service name for a key the user stores for Phosphor:
@@ -111,6 +113,8 @@ public enum ProviderCatalog {
               detect: .init(paths: [".config/github-copilot"]),
               status: .init(.github, components: ["Copilot"]),
               billingURL: "https://github.com/settings/copilot"),
+        // Muse Code is the `muse` CLI. /Applications/Muse.app (bundle com.meta.endo) is Meta's
+        // separate personal agent, not this product, so that app is not evidence.
         .init(id: "muse", name: "Muse Code", monogram: "M", colorHex: "#0866FF", category: .subscription,
               sources: [.liveQuota, .billingScreen],
               detect: .init(binaries: ["muse"], paths: [".config/muse"])),
@@ -184,7 +188,7 @@ public enum ProviderCatalog {
         // Local session logs with token counts
         .init(id: "gemini", name: "Gemini CLI", monogram: "G", colorHex: "#4796E3", category: .cli,
               sources: [.localLogs],
-              detect: .init(binaries: ["gemini"], paths: [".gemini/tmp"]),
+              detect: .init(binaries: ["gemini"], paths: [".gemini/settings.json", ".gemini/tmp"]),
               status: .init(.googleCloud, components: ["Gemini"])),
         .init(id: "cline", name: "Cline", monogram: "Cl", colorHex: "#F5F5F5", category: .editor,
               sources: [.localLogs],
@@ -194,6 +198,39 @@ public enum ProviderCatalog {
               detect: .init(paths: extensionDirs("rooveterinaryinc.roo-cline"))),
 
         // API keys you give Phosphor
+        .init(id: "devin", name: "Devin", monogram: "Dv", colorHex: "#22D3EE", category: .api,
+              sources: [.apiKey],
+              detect: .init(apps: ["Devin.app"],
+                            paths: ["Library/Application Support/Devin", ".local/share/devin", ".devin"]),
+              billingURL: "https://app.devin.ai/settings", apiKeyEnv: "DEVIN_API_KEY"),
+        .init(id: "elevenlabs", name: "ElevenLabs", monogram: "11", colorHex: "#A78BFA", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://elevenlabs.io/app/subscription", apiKeyEnv: "ELEVENLABS_API_KEY"),
+        .init(id: "manus", name: "Manus", monogram: "Ma", colorHex: "#FF6B2C", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://manus.im", apiKeyEnv: "MANUS_API_KEY"),
+        .init(id: "deepseek", name: "DeepSeek", monogram: "Ds", colorHex: "#4D6BFE", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://platform.deepseek.com", apiKeyEnv: "DEEPSEEK_API_KEY"),
+        .init(id: "heygen", name: "HeyGen", monogram: "Hg", colorHex: "#00C2FF", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://app.heygen.com", apiKeyEnv: "HEYGEN_API_KEY"),
+        .init(id: "liveavatar", name: "LiveAvatar", monogram: "La", colorHex: "#F472B6", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://app.liveavatar.com", apiKeyEnv: "LIVEAVATAR_API_KEY"),
+        .init(id: "higgsfield", name: "Higgsfield", monogram: "Hf", colorHex: "#84CC16", category: .api,
+              sources: [.apiKey], detect: .init(),
+              billingURL: "https://higgsfield.ai", apiKeyEnv: "HIGGSFIELD_API_KEY"),
+        .init(id: "perplexity", name: "Perplexity Pro", monogram: "Px", colorHex: "#20B8CD", category: .subscription,
+              sources: [.billingScreen], detect: .init(),
+              billingURL: "https://www.perplexity.ai/settings"),
+        .init(id: "suno", name: "Suno", monogram: "Su", colorHex: "#FB7185", category: .subscription,
+              sources: [.billingScreen], detect: .init(),
+              billingURL: "https://suno.com/account"),
+        .init(id: "replit", name: "Replit", monogram: "Rp", colorHex: "#F26207", category: .subscription,
+              sources: [.billingScreen], detect: .init(),
+              billingURL: "https://replit.com/settings/usage",
+              secondaryURL: "https://replit.com/settings/billing"),
         .init(id: "openrouter", name: "OpenRouter", monogram: "OR", colorHex: "#94A3B8", category: .api,
               sources: [.apiKey], detect: .init(), apiKeyEnv: "OPENROUTER_API_KEY"),
         .init(id: "openai-api", name: "OpenAI API", monogram: "OA", colorHex: "#74AA9C", category: .api,
