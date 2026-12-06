@@ -96,9 +96,11 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         DispatchQueue.main.async {
             activateFront()
-            window.orderFrontRegardless()
-            if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
-            let key = window.isKeyWindow || NSApp.keyWindow === window
+            let shown = NSApp.modalWindow ?? window
+            shown.level = .statusBar
+            shown.orderFrontRegardless()
+            if shown.canBecomeKey { shown.makeKeyAndOrderFront(nil) }
+            let key = shown.isKeyWindow || NSApp.keyWindow === shown
             shownWhileActive = NSApp.isActive && key
         }
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
@@ -113,6 +115,9 @@ enum Connect {
     private static func retire(_ alert: NSAlert, seen: Set<ObjectIdentifier>) {
         let title = alert.messageText
         var doomed: [NSWindow] = [alert.window]
+        if let key = NSApp.keyWindow, key.isVisible, !isKeeper(key) {
+            doomed.append(key)
+        }
         for window in NSApp.windows where window.isVisible {
             if isKeeper(window) { continue }
             let appeared = !seen.contains(ObjectIdentifier(window))
