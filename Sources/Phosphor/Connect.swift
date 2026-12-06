@@ -854,6 +854,9 @@ private final class HintLabel: NSTextField {
 private final class HintButton: NSButton {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Reading the button through Accessibility must not click OK.
+    override func accessibilityPerformPress() -> Bool { false }
+
     override func mouseDown(with event: NSEvent) {
         NSLog("Phosphor hint mouseDown button window=%d", window?.windowNumber ?? -1)
         HideHint.dismiss()

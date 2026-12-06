@@ -1,3 +1,9 @@
+Phosphor 0.4.44
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first right-click opens the menu while Phosphor is inactive, including just after launch and while another app is in front. Walking the accessibility tree does not show a hidden HUD or close the hide note. A visible idle HUD does not keep redrawing. Connect dialogs draw a logo or a monogram. The app icon is in the bundle. The menu and the footer read `Φ · Phosphor · 0.4.44`. Info.plist records the commit.
+
 Phosphor 0.4.43
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

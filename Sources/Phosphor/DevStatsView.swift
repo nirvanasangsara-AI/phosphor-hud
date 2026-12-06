@@ -215,16 +215,8 @@ struct PlacementBadge: View {
     let elite: Bool
     let theme: Theme
 
-    private var reduceMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
-
     var body: some View {
-        if elite, !reduceMotion {
-            TimelineView(.animation(minimumInterval: 1.0 / 16)) { ctx in
-                chip(at: ctx.date)
-            }
-        } else {
-            chip(at: nil)
-        }
+        chip(at: nil)
     }
 
     private func chip(at date: Date?) -> some View {

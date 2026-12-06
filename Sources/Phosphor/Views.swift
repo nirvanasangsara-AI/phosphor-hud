@@ -377,17 +377,9 @@ struct PanelIdentity: View {
     let theme: Theme
 
     var body: some View {
-        HStack(alignment: .center, spacing: 5) {
-            Text("Φ")
-                .font(theme.font(11, .medium))
-                .foregroundStyle(theme.dim)
-                .frame(width: 14, height: 14)
-                .accessibilityHidden(true)
-            Text("Phosphor")
+        HStack(alignment: .center, spacing: 0) {
+            Text(Phosphor.identity)
                 .font(theme.font(9, .medium))
-                .foregroundStyle(theme.dim)
-            Text(Phosphor.version)
-                .font(theme.font(9))
                 .foregroundStyle(theme.dim)
                 .monospacedDigit()
             Spacer(minLength: 0)
@@ -402,10 +394,7 @@ struct PanelIdentity: View {
 struct BlinkCursor: View {
     let color: Color
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.55)) { ctx in
-            let on = Int(ctx.date.timeIntervalSinceReferenceDate / 0.55) % 2 == 0
-            Rectangle().fill(color.opacity(on ? 0.9 : 0)).frame(width: 6, height: 11)
-        }
+        Rectangle().fill(color.opacity(0.9)).frame(width: 6, height: 11)
     }
 }
 
@@ -1662,8 +1651,29 @@ enum ServiceIcon {
 
     /// A file logo when one is installed, otherwise a drawn monogram. Never the blank app icon.
     static func mark(_ id: String) -> NSImage {
-        if let logo = logo(id), logo.size.width > 1, logo.size.height > 1 { return logo }
+        if let logo = logo(id), let drawn = bitmap(logo), hasInk(drawn) { return drawn }
         return monogram(id)
+    }
+
+    /// NSAlert only draws an image that has a bitmap representation. lockFocus images stay blank.
+    static func bitmap(_ image: NSImage) -> NSImage? {
+        let pixels = 64
+        let side = CGFloat(pixels)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = NSSize(width: side, height: side)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor.clear.setFill()
+        NSRect(x: 0, y: 0, width: side, height: side).fill()
+        image.draw(in: NSRect(x: 0, y: 0, width: side, height: side),
+                   from: NSRect(origin: .zero, size: image.size),
+                   operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        let out = NSImage(size: NSSize(width: side, height: side))
+        out.addRepresentation(rep)
+        return out
     }
 
     static func hasInk(_ image: NSImage) -> Bool {
@@ -1682,17 +1692,26 @@ enum ServiceIcon {
 
     private static func monogram(_ id: String) -> NSImage {
         let info = ProviderInfo.lookup(id)
-        let side: CGFloat = 64
+        let pixels = 64
+        let side = CGFloat(pixels)
+        let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels,
+                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
         let image = NSImage(size: NSSize(width: side, height: side))
-        image.lockFocus()
-        fill(info.colorHex).setFill()
-        NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: 14, yRadius: 14).fill()
-        let text = info.monogram as NSString
-        let font = NSFont.boldSystemFont(ofSize: text.length > 1 ? 22 : 28)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
-        let box = text.size(withAttributes: attrs)
-        text.draw(at: NSPoint(x: (side - box.width) / 2, y: (side - box.height) / 2), withAttributes: attrs)
-        image.unlockFocus()
+        if let rep {
+            rep.size = NSSize(width: side, height: side)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            fill(info.colorHex).setFill()
+            NSBezierPath(roundedRect: NSRect(x: 0, y: 0, width: side, height: side), xRadius: 14, yRadius: 14).fill()
+            let text = info.monogram as NSString
+            let font = NSFont.boldSystemFont(ofSize: text.length > 1 ? 22 : 28)
+            let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.white]
+            let box = text.size(withAttributes: attrs)
+            text.draw(at: NSPoint(x: (side - box.width) / 2, y: (side - box.height) / 2), withAttributes: attrs)
+            NSGraphicsContext.restoreGraphicsState()
+            image.addRepresentation(rep)
+        }
         return image
     }
 
@@ -1825,8 +1844,9 @@ struct VisualEffect: NSViewRepresentable {
         let v = NSVisualEffectView()
         v.material = .hudWindow
         v.appearance = NSAppearance(named: .vibrantDark)   // stay dark over white windows
-        v.blendingMode = .behindWindow
-        v.state = .active
+        // behindWindow + .active samples the desktop on a timer. A visible idle HUD was ~10% CPU.
+        v.blendingMode = .withinWindow
+        v.state = .inactive
         return v
     }
     func updateNSView(_ nsView: NSVisualEffectView, context: Context) {}

@@ -133,6 +133,11 @@ final class HeaderShield: NSView {
         return bounds.contains(local) ? self : nil
     }
 
+    override func rightMouseDown(with event: NSEvent) {
+        if HUDPanel.onRightClick?(event) == true { return }
+        super.rightMouseDown(with: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         let p = event.locationInWindow
         let height = window?.frame.height ?? bounds.height
@@ -225,7 +230,27 @@ final class HUDChrome: NSView, HeaderShieldHost {
 /// The SwiftUI host. An unhandled keyDown beeps through noResponder(for:); this does not.
 final class QuietHost<Content: View>: NSHostingView<Content> {
     /// An inactive non-activating panel otherwise consumes the first click.
+    /// SwiftUI's own subviews return false, so the first click never arrives. This view
+    /// is the hit target, accepts that click, and then forwards a left click to the subview.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        guard bounds.contains(point), super.hitTest(point) != nil || bounds.contains(point) else { return nil }
+        return bounds.contains(point) ? self : nil
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        let local = convert(event.locationInWindow, from: nil)
+        if let hit = super.hitTest(local), hit !== self {
+            hit.mouseDown(with: event)
+        }
+    }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if HUDPanel.onRightClick?(event) == true { return }
+        super.rightMouseDown(with: event)
+    }
+
     override func keyDown(with event: NSEvent) {}
     override func noResponder(for eventSelector: Selector) {}
 }
@@ -278,6 +303,26 @@ final class HUDPanel: NSPanel {
     override func makeKeyAndOrderFront(_ sender: Any?) {
         if Self.userHidden { return }
         super.makeKeyAndOrderFront(sender)
+    }
+
+    override func setIsVisible(_ flag: Bool) {
+        if Self.userHidden && flag { return }
+        super.setIsVisible(flag)
+    }
+
+    override func orderWindow(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+        if Self.userHidden && place != .out { return }
+        super.orderWindow(place, relativeTo: otherWin)
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+        if Self.userHidden || !isVisible { return [] }
+        return super.accessibilityChildren()
+    }
+
+    override func accessibilityChildrenInNavigationOrder() -> [any NSAccessibilityElementProtocol]? {
+        if Self.userHidden || !isVisible { return [] }
+        return super.accessibilityChildrenInNavigationOrder()
     }
     /// A grip drag finished. The window frame is unchanged.
     var onGripEnd: (@MainActor (String) -> Void)?
