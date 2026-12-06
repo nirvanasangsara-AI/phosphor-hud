@@ -181,6 +181,17 @@ final class HUDPresence: ObservableObject {
 
 /// Borderless, non-activating, always-on-top panel that follows you across Spaces.
 @MainActor
+private final class MenuTrackProbe {
+    var axMenus = 0
+    var axItems = 0
+    var axTitles: [String] = []
+    var sawMenuTitle = false
+    var opens = 0
+    var crossed = false
+    var titles: [String] = []
+    var windows = ""
+}
+
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuDelegate {
     private let demo = CommandLine.arguments.contains("--demo")
         || ProcessInfo.processInfo.environment["PHOSPHOR_DEMO"] != nil
@@ -1454,6 +1465,384 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu?.cancelTracking()
         if HUDPanel.menuSessions < 1 {
             return "first right-click (\(name)) did not open the menu events=[\(seen)] active=\(NSApp.isActive ? 1 : 0)"
+        }
+        return nil
+    }
+
+    private var menuAuditRan = false
+    private var menuAXAuditNote: String?
+    private var submenuAuditNote: String?
+
+    /// One context-menu session, with another app in front. VoiceOver must see the menu,
+    /// and the first hover that crosses another row must open the submenu.
+    func auditSubmenuTracking() -> String? {
+        runMenuTrackingAudit()
+        return submenuAuditNote
+    }
+
+    func auditMenuAccessibility() -> String? {
+        runMenuTrackingAudit()
+        return menuAXAuditNote
+    }
+
+    private func runMenuTrackingAudit() {
+        if menuAuditRan { return }
+        menuAuditRan = true
+        guard let panel else {
+            menuAXAuditNote = "no panel"
+            submenuAuditNote = "no panel"
+            return
+        }
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        pump(0.15)
+        bringTextEditFront()
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        if NSApp.isActive || front != "com.apple.TextEdit" {
+            submenuAuditNote = "another app was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
+        }
+        guard let chrome = panel.contentView as? HUDChrome else {
+            menuAXAuditNote = "no HUD chrome"
+            submenuAuditNote = submenuAuditNote ?? "no HUD chrome"
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+            return
+        }
+        let host = chrome.host
+        let menu = chrome.menu ?? host.menu ?? statusItem?.menu
+        let probe = MenuTrackProbe()
+        let timer = Timer(timeInterval: 0.15, repeats: false) { _ in
+            MainActor.assumeIsolated { self.driveSubmenuHover(probe, menu: menu) }
+        }
+        RunLoop.current.add(timer, forMode: .common)
+        RunLoop.current.add(timer, forMode: .eventTracking)
+        let cancel = Timer(timeInterval: 2.6, repeats: false) { _ in menu?.cancelTracking() }
+        RunLoop.current.add(cancel, forMode: .common)
+        RunLoop.current.add(cancel, forMode: .eventTracking)
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
+                                          timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: panel.windowNumber, context: nil,
+                                          eventNumber: 7, clickCount: 1, pressure: 1) {
+            host.rightMouseDown(with: event)
+        }
+        menu?.cancelTracking()
+        timer.invalidate()
+        cancel.invalidate()
+        if let menu { disarmSubmenus(menu) }
+        if menuAXAuditNote == nil {
+            if probe.axMenus < 1 || probe.axItems < 1 || !probe.sawMenuTitle {
+                menuAXAuditNote = "context menu missing from the accessibility tree (menus=\(probe.axMenus) items=\(probe.axItems) titles=[\(probe.axTitles.joined(separator: ","))])"
+            }
+        }
+        if submenuAuditNote == nil {
+            if !probe.crossed {
+                submenuAuditNote = "pointer did not cross another menu row before the submenu (rows=[\(probe.titles.joined(separator: ","))] windows=\(probe.windows))"
+            } else if probe.opens < 1 {
+                submenuAuditNote = "submenu did not open after the pointer crossed another row with \(front) front (opens=\(probe.opens) rows=[\(probe.titles.joined(separator: ","))] windows=\(probe.windows))"
+            }
+        }
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        NSApp.setActivationPolicy(.regular)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    /// TextEdit in front and Phosphor inactive, the same setup as a right-click after switching apps.
+    private func bringTextEditFront() {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        let gone = Date().addingTimeInterval(2)
+        while Date() < gone, !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if #available(macOS 14, *) { NSApp.deactivate() }
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
+                .activate(options: [.activateIgnoringOtherApps])
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            if front == "com.apple.TextEdit", !NSApp.isActive { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+    }
+
+    private func driveSubmenuHover(_ probe: MenuTrackProbe, menu: NSMenu?) {
+        probe.windows = NSApp.windows.filter(\.isVisible).map { "\(type(of: $0))" }.joined(separator: ",")
+        let snap = axMenuSnapshot()
+        probe.axMenus = snap.menus
+        probe.axItems = snap.items
+        probe.axTitles = snap.titles
+        probe.sawMenuTitle = snap.sawMenuTitle
+        guard let menu else { return }
+        armSubmenus(menu)
+        let target = T.t("menu.activity")
+        let other = T.t("menu.display")
+        let window = menuWindows().first
+        let targetPoint = snap.points[target] ?? window.flatMap { itemPoint(menu, window: $0, title: target) }
+        let otherPoint = snap.points[other] ?? window.flatMap { itemPoint(menu, window: $0, title: other) }
+        let before = HUDPanel.submenuOpens
+        if let otherPoint {
+            movePointer(to: otherPoint)
+            pauseTracking(0.08)
+            noteHighlight(menu, probe)
+        }
+        if let targetPoint {
+            movePointer(to: targetPoint)
+            pauseTracking(0.32)
+            noteHighlight(menu, probe)
+            let side = submenuSide(from: targetPoint, menuWindow: window)
+            for point in side {
+                movePointer(to: point)
+                pauseTracking(0.22)
+                if HUDPanel.submenuOpens > before { break }
+            }
+        }
+        probe.opens = HUDPanel.submenuOpens - before
+        probe.crossed = otherPoint != nil && targetPoint != nil
+        if probe.opens < 1 { menu.cancelTracking() }
+    }
+
+    private func noteHighlight(_ menu: NSMenu, _ probe: MenuTrackProbe) {
+        guard let title = menu.highlightedItem?.title, !title.isEmpty else { return }
+        if probe.titles.last != title { probe.titles.append(title) }
+    }
+
+    private func submenuSide(from item: NSPoint, menuWindow: NSWindow?) -> [NSPoint] {
+        let frame = menuWindow?.frame
+        let right = (frame?.maxX ?? item.x) + 30
+        let left = (frame?.minX ?? item.x) - 30
+        return [
+            NSPoint(x: right, y: item.y),
+            NSPoint(x: right + 36, y: item.y),
+            NSPoint(x: left, y: item.y),
+            NSPoint(x: left - 36, y: item.y)
+        ]
+    }
+
+    private func menuWindows() -> [NSWindow] {
+        NSApp.windows.filter { window in
+            guard window.isVisible, !(window is HUDPanel) else { return false }
+            return String(describing: type(of: window)).localizedCaseInsensitiveContains("Menu")
+        }
+    }
+
+    /// Item centers from the top of the menu window. AppKit lays rows out in this order.
+    private func itemPoint(_ menu: NSMenu, window: NSWindow, title: String) -> NSPoint? {
+        let frame = window.frame
+        var y = frame.maxY - 4
+        for item in menu.items {
+            if item.isSeparatorItem {
+                y -= 12
+                continue
+            }
+            let height: CGFloat = 22
+            y -= height
+            if item.title == title {
+                return NSPoint(x: frame.midX, y: y + height / 2)
+            }
+        }
+        return nil
+    }
+
+    private func armSubmenus(_ menu: NSMenu) {
+        for item in menu.items {
+            guard let sub = item.submenu else { continue }
+            sub.delegate = self
+            armSubmenus(sub)
+        }
+    }
+
+    private func disarmSubmenus(_ menu: NSMenu) {
+        for item in menu.items {
+            guard let sub = item.submenu else { continue }
+            sub.delegate = nil
+            disarmSubmenus(sub)
+        }
+    }
+
+    private func movePointer(to screen: NSPoint) {
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? screen.y
+        let cg = CGPoint(x: screen.x, y: height - screen.y)
+        CGWarpMouseCursorPosition(cg)
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        guard let moved = CGEvent(mouseEventSource: source, mouseType: .mouseMoved,
+                                  mouseCursorPosition: cg, mouseButton: .left) else { return }
+        moved.post(tap: .cgSessionEventTap)
+    }
+
+    private func pauseTracking(_ seconds: TimeInterval) {
+        let until = Date().addingTimeInterval(seconds)
+        while Date() < until {
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.02))
+        }
+    }
+
+    private func axMenuSnapshot() -> (menus: Int, items: Int, titles: [String], sawMenuTitle: Bool, points: [String: NSPoint]) {
+        let app = AXUIElementCreateApplication(ProcessInfo.processInfo.processIdentifier)
+        var stack: [AXUIElement] = [app]
+        var seen = 0
+        var menus = 0
+        var items = 0
+        var titles: [String] = []
+        var points: [String: NSPoint] = [:]
+        let wanted: Set<String> = [
+            T.t("menu.activity"), T.t("menu.display"), T.t("menu.about"), T.t("menu.services")
+        ]
+        while !stack.isEmpty && seen < 800 {
+            let element = stack.removeLast()
+            seen += 1
+            var roleValue: CFTypeRef?
+            let role = AXUIElementCopyAttributeValue(element, kAXRoleAttribute as CFString, &roleValue) == .success
+                ? roleValue as? String : nil
+            var titleValue: CFTypeRef?
+            let title = AXUIElementCopyAttributeValue(element, kAXTitleAttribute as CFString, &titleValue) == .success
+                ? titleValue as? String : nil
+            if role == "AXMenu" { menus += 1 }
+            if role == "AXMenuItem" {
+                items += 1
+                if let title, !title.isEmpty {
+                    titles.append(title)
+                    if wanted.contains(title), points[title] == nil, let point = axItemCenter(element) {
+                        points[title] = point
+                    }
+                }
+            }
+            for attr in [kAXChildrenAttribute, kAXVisibleChildrenAttribute] as [String] {
+                var value: CFTypeRef?
+                if AXUIElementCopyAttributeValue(element, attr as CFString, &value) == .success,
+                   let children = value as? [AXUIElement] {
+                    stack.append(contentsOf: children)
+                }
+            }
+        }
+        let saw = titles.contains { wanted.contains($0) }
+        return (menus, items, titles, saw, points)
+    }
+
+    /// Accessibility positions are top-left, in screen pixels. AppKit wants bottom-left.
+    private func axItemCenter(_ element: AXUIElement) -> NSPoint? {
+        var positionValue: CFTypeRef?
+        var sizeValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, kAXPositionAttribute as CFString, &positionValue) == .success,
+              AXUIElementCopyAttributeValue(element, kAXSizeAttribute as CFString, &sizeValue) == .success,
+              let positionValue, let sizeValue,
+              CFGetTypeID(positionValue) == AXValueGetTypeID(),
+              CFGetTypeID(sizeValue) == AXValueGetTypeID() else { return nil }
+        var position = CGPoint.zero
+        var size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &position),
+              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { return nil }
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height
+            ?? NSScreen.main?.frame.height
+            ?? 0
+        let appKitY = height - position.y - size.height
+        return NSPoint(x: position.x + size.width / 2, y: appKitY + size.height / 2)
+    }
+
+    /// Reset, then the relaunch path: the saved frame comes back and the content asks for the default width.
+    /// A window that was on the right edge must come back at the default width, still on that edge.
+    func auditResetWindowEdge() -> String? {
+        guard let panel else { return "no panel" }
+        guard let screen = panel.screen ?? NSScreen.main else { return "no screen" }
+        if HUDPanel.userHidden || !panel.isVisible { revealPanel() }
+        DockModel.shared.edge = nil
+        DockModel.shared.open = false
+        panel.dockEdge = nil
+        panel.dockSize = nil
+        if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
+        let savedUser = prefs.hudUserSized
+        let savedW = prefs.hudWidth
+        let savedH = prefs.hudHeight
+        let savedFrame = panel.frame
+        let savedContent = panel.contentWidth
+        defer {
+            prefs.hudUserSized = savedUser
+            prefs.hudWidth = savedW
+            prefs.hudHeight = savedH
+            panel.contentWidth = savedContent
+            panel.place(savedFrame, reason: "audit-reset-restore")
+        }
+        let wide: CGFloat = 520
+        let height: CGFloat = 280
+        let full = screen.frame
+        prefs.hudUserSized = true
+        prefs.hudWidth = wide
+        prefs.hudHeight = height
+        panel.contentWidth = wide
+        panel.place(NSRect(x: full.maxX - wide, y: full.maxY - height - 36, width: wide, height: height),
+                    reason: "audit-wide")
+        let anchored = panel.frame.maxX
+        panel.saveFrame(usingName: "PhosphorHUD")
+        resetWindowSize()
+        panel.contentWidth = 0
+        _ = panel.setFrameUsingName("PhosphorHUD")
+        let theme = ThemeRegistry.shared.theme(prefs.theme)
+        let width = prefs.compact ? theme.compactWidth : theme.width
+        resize(to: CGSize(width: width, height: height))
+        let after = panel.frame
+        if abs(after.width - width) > 8 {
+            return "reset width is \(Int(after.width)), want \(Int(width))"
+        }
+        if abs(after.maxX - anchored) > 12 {
+            return "reset detached from the right edge by \(Int(anchored - after.maxX))pt (width \(Int(after.width)))"
+        }
+        panel.saveFrame(usingName: "PhosphorHUD")
+        panel.setFrame(NSRect(x: full.minX + 40, y: full.minY + 40, width: 400, height: 200), display: false)
+        guard panel.setFrameUsingName("PhosphorHUD") else { return "relaunch did not restore the reset frame" }
+        if abs(panel.frame.width - width) > 8 || abs(panel.frame.maxX - anchored) > 12 {
+            return "relaunch detached the reset window (width \(Int(panel.frame.width)) edge \(Int(anchored - panel.frame.maxX))pt)"
+        }
+        return nil
+    }
+
+    /// A posted wheel and the scroll event the window delivers when the pointer is over the HUD.
+    /// The content has to be taller than the window, or the check does not pass.
+    func auditScrollWheel() -> String? {
+        guard let panel, let chrome = panel.contentView as? HUDChrome else { return "no panel" }
+        let host = chrome.host
+        guard host.bounds.width > 40, host.bounds.height > 40 else { return "HUD has no area to scroll" }
+        let scroll = NSScrollView(frame: host.bounds)
+        scroll.hasVerticalScroller = true
+        scroll.autoresizingMask = [.width, .height]
+        scroll.drawsBackground = false
+        let document = NSView(frame: NSRect(x: 0, y: 0, width: host.bounds.width, height: 2400))
+        scroll.documentView = document
+        host.addSubview(scroll)
+        defer { scroll.removeFromSuperview() }
+        scroll.layoutSubtreeIfNeeded()
+        if (scroll.documentView?.frame.height ?? 0) <= scroll.contentSize.height + 40 {
+            return "HUD content did not overflow, so the wheel was not tested"
+        }
+        let before = scroll.documentVisibleRect.origin.y
+        let local = chrome.convert(NSPoint(x: scroll.bounds.midX, y: 48), from: scroll)
+        let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        let height = NSScreen.screens.first { $0.frame.origin == .zero }?.frame.height ?? screen.y
+        let cgPoint = CGPoint(x: screen.x, y: height - screen.y)
+        CGWarpMouseCursorPosition(cgPoint)
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        guard let wheel = CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1,
+                                  wheel1: -240, wheel2: 0, wheel3: 0) else {
+            return "could not make a scroll wheel event"
+        }
+        wheel.location = cgPoint
+        wheel.post(tap: .cgSessionEventTap)
+        let until = Date().addingTimeInterval(0.4)
+        while Date() < until {
+            let slice = Date().addingTimeInterval(0.05)
+            guard let event = NSApp.nextEvent(matching: .scrollWheel, until: slice, inMode: .default, dequeue: true) else { continue }
+            panel.sendEvent(event)
+        }
+        if let event = NSEvent(cgEvent: wheel) {
+            chrome.hitTest(local)?.scrollWheel(with: event)
+        }
+        let moved = abs(scroll.documentVisibleRect.origin.y - before)
+        if moved < 1 {
+            return "scroll wheel did not move the HUD (delta \(Int(moved)))"
         }
         return nil
     }
@@ -2807,6 +3196,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func menuWillOpen(_ menu: NSMenu) {
         HUDPanel.menuSessions += 1
+        if menu !== statusItem?.menu, menu !== panel.contentView?.menu {
+            HUDPanel.submenuOpens += 1
+        }
         HUDPanel.menuIsOpen = true
         clearPendingCollapse()
         HUDTips.dismiss()
