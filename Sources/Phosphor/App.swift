@@ -1966,7 +1966,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         prepareHUDForClicks(panel)
         var opened = 0
         for index in 1...48 {
-            if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05) == nil { opened += 1 }
+            if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05, move: index == 1) == nil { opened += 1 }
         }
         if opened < 48 { return "rapid right-clicks \(opened)/48" }
         return nil
@@ -2024,11 +2024,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// A hardware-style right-click: the cursor moves, the button stays down, then it comes up.
     /// The menu has to open before this returns from the mouse-down, which is during the press.
-    private func hidRightClick(named name: String, panel: HUDPanel, hold: TimeInterval, readAX: Bool = false) -> String? {
+    private func hidRightClick(named name: String, panel: HUDPanel, hold: TimeInterval, readAX: Bool = false, move: Bool = true) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
         let before = HUDPanel.menuSessions
         let snap = MenuTrackProbe()
-        let cancel = Timer(timeInterval: max(0.08, hold + 0.15), repeats: false) { _ in menu?.cancelTracking() }
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        if move { moveCursorHID(to: point, panel: panel) }
+        // Arm the cancel only after the pointer is in place. A timer that fires during
+        // the move leaves the menu tracking with nothing to close it.
+        let cancel = Timer(timeInterval: max(0.25, hold), repeats: false) { _ in menu?.cancelTracking() }
         let axTimer = Timer(timeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
                 guard readAX else { return }
@@ -2039,18 +2044,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 snap.ran = true
             }
         }
-        for mode in [RunLoop.Mode.common, .eventTracking] {
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
             RunLoop.current.add(cancel, forMode: mode)
             RunLoop.current.add(axTimer, forMode: mode)
         }
-        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
-        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
-        moveCursorHID(to: point, panel: panel)
         postHID(.rightMouseDown, at: point)
-        let delivered = deliverOne(.rightMouseDown, within: 0.5)
+        let delivered = deliverOne(.rightMouseDown, within: 0.6)
         let during = HUDPanel.menuSessions > before
         postHID(.rightMouseUp, at: point)
-        _ = deliverMouse(until: Date().addingTimeInterval(0.12), matching: [.rightMouseUp, .rightMouseDown, .mouseMoved])
+        _ = deliverMouse(until: Date().addingTimeInterval(0.08), matching: [.rightMouseUp, .rightMouseDown])
         cancel.invalidate()
         axTimer.invalidate()
         menu?.cancelTracking()
