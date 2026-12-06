@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.38
 
-Test build only. Command-Shift-M is registered with the system, so it shows the HUD while another app is front. The hidden-panel alert closes on OK, Return, or Escape, and Show or the hotkey dismisses it too.
+Test build only. Command-Shift-M is a system hotkey, so it shows the HUD while another app is front. The first Hide shows a note that names that hotkey. The note closes on its own, and showing the HUD closes it too. It is not a dialog.
 
 ## 0.4.37
 

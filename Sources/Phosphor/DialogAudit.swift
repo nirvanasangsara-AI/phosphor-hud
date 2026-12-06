@@ -33,9 +33,7 @@ enum DialogAudit {
         record("key confirm escape", exercise(keyConfirm(), key: 53, title: "Cancel"))
         record("key entry escape", exercise(keyEntry(), key: 53, title: "Cancel"))
         record("key entry return", exercise(keyEntry(), key: 36, title: "Save"))
-        record("hide hint one click", hideHintClicks())
-        record("hide hint return", exercise(HideHint.alert(), key: 36, title: T.t("menu.ok")))
-        record("hide hint escape", exercise(HideHint.alert(), key: 53, title: T.t("menu.ok")))
+        record("hide hint", app.auditHideHint())
         record("logo prompt escape", exercise(logoPrompt(), key: 53, title: "Keep monograms"))
         record("themes escape", exercise(themes(), key: 53, title: "Cancel"))
         record("themes return", exercise(themes(), key: 36, title: "Cancel"))
@@ -108,7 +106,6 @@ enum DialogAudit {
             failures.append(item)
         }
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
-        record("show closes hide hint", app.auditShowClosesHideHint())
         record("show hotkey", app.auditShowHotKey())
 
         if NSApp.keyWindow is HUDPanel == false || HUDPanel.yieldsKeyToDialog {
@@ -446,46 +443,6 @@ enum DialogAudit {
         alert.addButton(withTitle: "Cancel")
         Connect.armConfirmDefault(alert)
         return alert
-    }
-
-    private static var okClickDebug = ""
-
-    /// One real click on OK must dismiss the hint. A second click means the first was swallowed.
-    @MainActor
-    private static func hideHintClicks() -> String? {
-        let alert = HideHint.alert()
-        var clicks = 0
-        _ = scheduleClick {
-            let window = NSApp.modalWindow ?? alert.window
-            window.makeKeyAndOrderFront(nil)
-            guard let button = window.contentView.flatMap({ okButton(in: $0) })
-                    ?? okButton(in: window.contentView?.superview) else {
-                return
-            }
-            let host = button.window ?? window
-            let ready = Date().addingTimeInterval(0.5)
-            while host.isKeyWindow == false && Date() < ready {
-                Connect.activateFront()
-                host.makeKeyAndOrderFront(nil)
-                RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-            }
-            let local = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
-            let hit = host.contentView?.hitTest(host.contentView?.convert(local, from: nil) ?? local)
-            guard hit is NSButton || hit?.superview is NSButton else {
-                okClickDebug = "missed frame=\(button.frame) local=\(local) key=\(host.isKeyWindow) hit=\(hit.map { String(describing: type(of: $0)) } ?? "nil")"
-                return
-            }
-            // stopModal takes effect when this callback returns, so the modal is still up here.
-            clicks += 1
-            clickWindow(host, button: button, at: local)
-        }
-        let response = Connect.run(alert)
-        AuditClock.ticket += 1
-        drain()
-        if clicks == 0 { return okClickDebug.isEmpty ? "OK button was not clicked" : okClickDebug }
-        if clicks > 1 { return "OK needed \(clicks) clicks" }
-        if response == .abort || NSApp.modalWindow != nil { return "OK click did not close the hint" }
-        return nil
     }
 
     /// One CGEvent click. The tap does not reach a modal window, so the same click is also

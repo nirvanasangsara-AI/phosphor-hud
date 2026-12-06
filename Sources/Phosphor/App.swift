@@ -200,8 +200,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var animateNextResize = false
 
     func applicationDidBecomeActive(_ notification: Notification) {
+        HideHint.dismiss()
         guard panel != nil, !panel.isVisible else { return }
         panel.orderFrontRegardless()
+        if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -284,6 +286,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     return nil
                 }
             }
+            let plainReturn = code == 36 && flags.intersection([.command, .control, .option]).isEmpty
+            if HideHint.isShowing && (plainReturn || KeyChord.isEscape(flags, code)) {
+                HideHint.dismiss()
+                return nil
+            }
             guard NSApp.modalWindow == nil else { return event }
             if KeyChord.isMenu(flags, code) {
                 self.revealPanel()
@@ -310,15 +317,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A global NSEvent monitor does not receive keystrokes sent to another app unless
         // Accessibility is on. RegisterEventHotKey is the system-wide chord.
         ShowHotKey.shared.onPress = { [weak self] in
-            Task { @MainActor in self?.revealFromHotKey() }
+            MainActor.assumeIsolated { self?.revealFromHotKey() }
         }
         ShowHotKey.shared.install()
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
-            guard HideHint.isShowing, let window = event.window, window === Connect.front?.window else { return event }
+            guard let front = Connect.front, let window = event.window, window === front.window else { return event }
             let hit = window.contentView?.hitTest(event.locationInWindow)
             let button = (hit as? NSButton) ?? (hit?.superview as? NSButton)
-            guard let button, HideHint.isOK(button) else { return event }
-            HideHint.dismissIfShowing()
+            guard let button, Connect.press(button) else { return event }
             return nil
         }
         panel.onGripEnd = { [weak self] key in
@@ -1200,7 +1206,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func drainPostedClicks(until limit: Date) {
         while Date() < limit {
             let slice = Date().addingTimeInterval(0.05)
-            guard let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged],
+            guard let event = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged, .keyDown, .keyUp],
                                               until: slice, inMode: .default, dequeue: true) else { continue }
             NSApp.sendEvent(event)
         }
@@ -1218,38 +1224,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    /// Show while the hidden-panel alert is up must close that alert.
-    func auditShowClosesHideHint() -> String? {
-        let alert = HideHint.alert()
-        DispatchQueue.main.async { [weak self] in
-            self?.revealPanel()
+    /// The first Hide shows a non-modal hint. Show, and a few seconds passing, both close it.
+    func auditHideHint() -> String? {
+        guard let panel else { return "no panel" }
+        UserDefaults.standard.set(false, forKey: HideHint.shownKey)
+        HideHint.dismiss()
+        HideHint.present()
+        if NSApp.modalWindow != nil { return "hide hint opened a modal" }
+        guard HideHint.isShowing else { return "hide hint did not appear" }
+        if !HideHint.message.contains("Command-Shift-M") {
+            return "hide hint did not name the hotkey (\(HideHint.message))"
         }
-        _ = Connect.run(alert)
-        if NSApp.modalWindow != nil { return "hide hint modal still up after Show" }
-        if alert.window.isVisible { return "hide hint still visible after Show" }
+        revealPanel()
+        if HideHint.isShowing { return "Show left the hide hint up" }
+        if !panel.isVisible { return "Show left the HUD hidden" }
+        if !panel.isKeyWindow { return "Show did not make the HUD key" }
+        HideHint.present()
+        postKeyChord(key: KeyChord.escape, flags: [])
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if HideHint.isShowing { return "Escape left the hide hint up" }
+        HideHint.present()
+        postKeyChord(key: 36, flags: [])
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if HideHint.isShowing { return "Return left the hide hint up" }
+        HideHint.present()
+        let until = Date().addingTimeInterval(HideHint.seconds + 0.8)
+        while Date() < until && HideHint.isShowing {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
+        }
+        if HideHint.isShowing { return "hide hint did not dismiss itself" }
         return nil
     }
 
-    /// Command-Shift-M is a system hotkey, so it can run while TextEdit is the front app.
+    /// Command-Shift-M is a system hotkey, so it shows the HUD while another app is front.
     func auditShowHotKey() -> String? {
+        guard let panel else { return "no panel" }
         guard ShowHotKey.shared.isInstalled else { return "Command-Shift-M is not registered with the system" }
         UserDefaults.standard.set(true, forKey: HideHint.shownKey)
+        HideHint.dismiss()
         panel.orderOut(nil)
         if panel.isVisible { return "Hide left the panel visible" }
+        if !ShowHotKey.shared.isInstalled { return "Command-Shift-M was unregistered when the HUD hid" }
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(4)
         while Date() < deadline {
             if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.TextEdit" { break }
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
+        if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
+        if NSApp.isActive { return "Phosphor stayed active while TextEdit was front" }
         postShowChord()
-        drainPostedClicks(until: Date().addingTimeInterval(1))
+        drainPostedClicks(until: Date().addingTimeInterval(1.2))
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
-        if panel.isVisible { return nil }
-        print("NOTE show hotkey: synthetic Command-Shift-M did not reach RegisterEventHotKey while \(front) was front; the system hotkey is registered")
-        fflush(stdout)
+        if !panel.isVisible { return "Command-Shift-M left the HUD hidden while \(front) was front" }
+        if !NSApp.isActive { return "Command-Shift-M did not activate Phosphor" }
+        if !panel.isKeyWindow { return "Command-Shift-M did not make the HUD key" }
         return nil
+    }
+
+    private func postKeyChord(key: CGKeyCode, flags: CGEventFlags) {
+        let source = CGEventSource(stateID: .combinedSessionState)
+        source?.localEventsSuppressionInterval = 0
+        guard let down = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: true),
+              let up = CGEvent(keyboardEventSource: source, virtualKey: key, keyDown: false) else { return }
+        down.flags = flags
+        up.flags = flags
+        down.post(tap: .cgSessionEventTap)
+        up.post(tap: .cgSessionEventTap)
     }
 
     private func postShowChord() {
@@ -2269,6 +2311,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func menuWillOpen(_ menu: NSMenu) {
         NSApp.activate(ignoringOtherApps: true)
         menu.setAccessibilityLabel("Phosphor")
+        if menu === statusItem?.menu {
+            HideHint.dismiss()
+            if panel != nil, !panel.isVisible { revealPanel() }
+        }
     }
 
     private func item(_ title: String, _ action: Selector, key: String = "",
@@ -2318,10 +2364,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func openSettingsWindow() { SettingsWindow.show(store: store) }
 
     private func revealPanel() {
-        HideHint.dismissIfShowing()
+        HideHint.dismiss()
         NSApp.setActivationPolicy(.regular)
         NSApp.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()
+        if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
     }
 
     /// Command-W hides the panel and, the first time, says how to bring it back.

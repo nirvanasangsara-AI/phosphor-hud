@@ -80,24 +80,18 @@ import Testing
         #expect(escaped == .alertFirstButtonReturn)
     }
 
-    @Test func hideHintIsOneOkButtonAndThePrefWaitsForDismissal() {
+    @Test func hideHintIsNotAModalAndNamesTheHotkey() {
         let name = "phosphor-hint-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
-        let alert = HideHint.alert()
-        #expect(alert.buttons.count == 1)
-        #expect(alert.buttons[0].title == T.t("menu.ok"))
-        #expect(!alert.showsSuppressionButton)
         #expect(!defaults.bool(forKey: HideHint.shownKey))
-        let returned = run(alert, keyCode: 36, characters: "\r", connect: false)
-        #expect(returned == .alertFirstButtonReturn)
-        #expect(!defaults.bool(forKey: HideHint.shownKey))
-        let escaped = run(HideHint.alert(), keyCode: KeyChord.escape, characters: "\u{1b}", connect: false)
-        #expect(escaped == .alertFirstButtonReturn)
-        #expect(!defaults.bool(forKey: HideHint.shownKey))
-        queue(keyCode: 36, characters: "\r", escapeClicks: false)
         HideHint.present(defaults: defaults)
+        #expect(HideHint.isShowing)
+        #expect(NSApp.modalWindow == nil)
+        #expect(HideHint.message.contains("Command-Shift-M"))
         #expect(defaults.bool(forKey: HideHint.shownKey))
+        HideHint.dismiss()
+        #expect(!HideHint.isShowing)
     }
 
     @Test func escapeIsLeftToASavePanel() {

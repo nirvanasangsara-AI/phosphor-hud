@@ -303,6 +303,17 @@ enum Connect {
         return false
     }
 
+    /// A click on an alert button, including one the window server delivered. performClick
+    /// does not always end the modal, so the modal is stopped with the button's response.
+    @discardableResult
+    static func press(_ button: NSButton) -> Bool {
+        guard let front else { return false }
+        let match = front.buttons.first { $0 === button || (!$0.title.isEmpty && $0.title == button.title) }
+        guard let match else { return false }
+        activate(match)
+        return true
+    }
+
     /// Click the alert button. performClick does not always end the modal for a button
     /// titled Cancel, so stop the modal with that button's response if it is still up.
     private static func activate(_ button: NSButton) {
@@ -629,60 +640,58 @@ final class NonEmptyGate: NSObject, NSTextFieldDelegate {
     }
 }
 
-/// The first Command-W explains how to show the panel again. One OK button, run modally.
-/// The preference is written only after that modal ends, then the panel hides.
+/// The first Hide explains how to show the panel again. It is not a modal: a blocking alert
+/// cannot be dismissed by the hotkey or by clicking the Dock while another app is front.
 enum HideHint {
     static let shownKey = "hideHintShown"
+    static let seconds: TimeInterval = 4
+    private static var panel: NSPanel?
+    private static var hideTimer: Timer?
 
-    static func alert() -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .informational
-        alert.showsSuppressionButton = false
-        alert.messageText = T.t("menu.hideHintTitle")
-        alert.informativeText = T.t("menu.hideHint")
-        alert.addButton(withTitle: T.t("menu.ok"))
-        return alert
+    static var isShowing: Bool { panel?.isVisible == true }
+
+    static var message: String {
+        panel?.contentView?.subviews.compactMap { $0 as? NSTextField }.map(\.stringValue).joined(separator: "\n") ?? ""
     }
 
     static func present(defaults: UserDefaults = .standard) {
-        let alert = alert()
-        wire(alert)
-        // runModal rebuilds the button target. Wire it again once the modal loop is running.
-        DispatchQueue.main.async { wire(alert) }
-        _ = Connect.run(alert)
+        dismiss()
+        let text = "\(T.t("menu.hideHintTitle"))\n\(T.t("menu.hideHint"))"
+        let width: CGFloat = 440
+        let height: CGFloat = 78
+        let hint = NSPanel(contentRect: NSRect(x: 0, y: 0, width: width, height: height),
+                           styleMask: [.borderless, .nonactivatingPanel, .hudWindow],
+                           backing: .buffered, defer: false)
+        hint.isFloatingPanel = true
+        hint.level = .statusBar
+        hint.hidesOnDeactivate = false
+        hint.isOpaque = false
+        hint.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(0.96)
+        hint.hasShadow = true
+        hint.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let label = NSTextField(wrappingLabelWithString: text)
+        label.frame = NSRect(x: 16, y: 14, width: width - 32, height: height - 28)
+        label.isBezeled = false
+        label.isEditable = false
+        label.drawsBackground = false
+        hint.contentView?.addSubview(label)
+        if let screen = NSScreen.main?.visibleFrame {
+            hint.setFrame(NSRect(x: screen.midX - width / 2, y: screen.maxY - height - 28,
+                                 width: width, height: height), display: true)
+        }
+        hint.orderFrontRegardless()
+        panel = hint
         defaults.set(true, forKey: shownKey)
+        hideTimer = Timer.scheduledTimer(withTimeInterval: seconds, repeats: false) { _ in
+            dismiss()
+        }
     }
 
-    static var isShowing: Bool {
-        guard let front = Connect.front else { return false }
-        return front.messageText == T.t("menu.hideHintTitle") && NSApp.modalWindow != nil
-    }
-
-    static func isOK(_ button: NSButton) -> Bool {
-        button.title == T.t("menu.ok") || button.title == "OK" || button === Connect.front?.buttons.first
-    }
-
-    /// Show and Command-Shift-M close the hint. A click on OK does the same.
-    static func dismissIfShowing() {
-        guard isShowing else { return }
-        NSApp.stopModal(withCode: .alertFirstButtonReturn)
-        Connect.front?.window.orderOut(nil)
-    }
-
-    private static func wire(_ alert: NSAlert) {
-        guard let ok = alert.buttons.first else { return }
-        ok.target = HideHintBox.shared
-        ok.action = #selector(HideHintBox.dismiss(_:))
-    }
-}
-
-/// OK on the hidden-panel alert. NSAlert's own button does not end a synthetic click.
-final class HideHintBox: NSObject {
-    static let shared = HideHintBox()
-    @objc func dismiss(_ sender: NSButton) {
-        let code = sender.tag >= 1000 ? sender.tag : Int(NSApplication.ModalResponse.alertFirstButtonReturn.rawValue)
-        NSApp.stopModal(withCode: NSApplication.ModalResponse(rawValue: code))
-        sender.window?.orderOut(nil)
+    static func dismiss() {
+        hideTimer?.invalidate()
+        hideTimer = nil
+        panel?.orderOut(nil)
+        panel = nil
     }
 }
 
@@ -700,7 +709,8 @@ final class ShowHotKey {
         InstallApplicationEventHandler({ _, _, userData -> OSStatus in
             guard let userData else { return noErr }
             let key = Unmanaged<ShowHotKey>.fromOpaque(userData).takeUnretainedValue()
-            DispatchQueue.main.async { key.onPress() }
+            // The hot key arrives on the main thread, including while another app is front.
+            key.onPress()
             return noErr
         }, 1, &spec, pointer, nil)
         let id = EventHotKeyID(signature: OSType(0x50485350), id: 1)
