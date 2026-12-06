@@ -386,6 +386,8 @@ final class HUDPanel: NSPanel {
     static var userHidden = false
     /// How many times a menu actually opened. The first right-click after launch must add one.
     static var menuSessions = 0
+    /// The context menu opened before this click activated the app.
+    static var openedWhileInactive = false
     /// A submenu of the context menu opened. The top menu does not count.
     static var submenuOpens = 0
     /// The status menu is opening because the user asked, not because Accessibility read it.
