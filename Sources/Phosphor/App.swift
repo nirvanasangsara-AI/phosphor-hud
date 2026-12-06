@@ -1472,8 +1472,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let alert = NSAlert()
             alert.messageText = id
             alert.icon = ServiceIcon.mark(id)
-            let image = alert.icon
-            if image === NSApp.applicationIconImage || image === NSImage(named: NSImage.applicationIconName) {
+            guard let image = alert.icon else { return "\(id) dialog has no icon" }
+            if image === NSApp.applicationIconImage { return "\(id) dialog uses the blank app icon" }
+            if let named = NSImage(named: NSImage.applicationIconName), image === named {
                 return "\(id) dialog uses the blank app icon"
             }
             if let problem = iconDraws(image, name: id) { return problem }

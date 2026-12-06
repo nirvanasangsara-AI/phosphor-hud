@@ -310,9 +310,9 @@ final class HUDPanel: NSPanel {
         super.setIsVisible(flag)
     }
 
-    override func orderWindow(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
+    override func order(_ place: NSWindow.OrderingMode, relativeTo otherWin: Int) {
         if Self.userHidden && place != .out { return }
-        super.orderWindow(place, relativeTo: otherWin)
+        super.order(place, relativeTo: otherWin)
     }
 
     override func accessibilityChildren() -> [Any]? {
