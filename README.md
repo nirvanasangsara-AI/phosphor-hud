@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.40
 
-Release candidate. Command-Shift-M is a system hotkey and ignores Caps Lock. The first Hide shows a note, not a dialog. Show, the menu bar, the Dock, OK, Return, and Escape all close that note. Escape and Command-W close only windows that have a close button. An update zip is kept only when its SHA-256 matches the GitHub digest.
+Release candidate. Command-Shift-M is a system hotkey and ignores Caps Lock. CI checks that the hotkey is registered. Carbon does not deliver a session-posted chord, so a MacBook confirms it: TextEdit in front, Caps Lock on, press Command-Shift-M. The HUD shows and the hide note closes. The first Hide shows a note, not a dialog. Show, the menu bar, the Dock, OK, Return, and Escape all close that note. Escape and Command-W close only windows that have a close button. An update zip is kept only when its SHA-256 matches the GitHub digest.
 
 ## 0.4.39
 

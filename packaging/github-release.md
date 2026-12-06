@@ -2,7 +2,7 @@ Phosphor 0.4.40
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
 
-Command-Shift-M is a system hotkey, so it shows the HUD while another app is front. Caps Lock does not block it. The first Hide shows a note with OK. Show, the menu bar, the Dock, OK, Return, and Escape close that note, and the window does not stay behind. Escape and Command-W close a window only when it has a close button. An in-app update keeps Phosphor.zip only when its SHA-256 matches the digest on the GitHub release.
+Command-Shift-M is a system hotkey, so it shows the HUD while another app is front. Caps Lock does not block it. CI checks that RegisterEventHotKey returns status 0 and stays installed. Carbon does not deliver a session-posted chord, so the rest is a MacBook check: TextEdit frontmost, Caps Lock on, press Command-Shift-M. The HUD shows and the hide note closes. The first Hide shows a note with OK. Show, the menu bar, the Dock, OK, Return, and Escape close that note, and the window does not stay behind. Escape and Command-W close a window only when it has a close button. An in-app update keeps Phosphor.zip only when its SHA-256 matches the digest on the GitHub release.
 
 Phosphor 0.4.39
 
