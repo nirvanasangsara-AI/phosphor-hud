@@ -45,7 +45,8 @@ import Testing
     @Test func capsLockAndFunctionDoNotChangeAShortcut() {
         let extra: NSEvent.ModifierFlags = [.capsLock, .function, .numericPad]
         #expect(KeyChord.isMenu([.command, .shift, .capsLock], KeyChord.m))
-        #expect(KeyChord.isMenu([.command, .shift].union(extra), KeyChord.m))
+        let chord: NSEvent.ModifierFlags = [.command, .shift]
+        #expect(KeyChord.isMenu(chord.union(extra), KeyChord.m))
         #expect(KeyChord.isSimpleView([.command, .shift, .capsLock], KeyChord.j))
         #expect(KeyChord.isSettings([.command, .function], KeyChord.comma))
         #expect(KeyChord.isClose([.command, .capsLock], KeyChord.w))
