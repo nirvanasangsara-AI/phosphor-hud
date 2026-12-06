@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tauri::menu::{Menu, MenuItem};
+use tauri::menu::{Menu, MenuItem, Submenu};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 use tauri_plugin_autostart::ManagerExt;
@@ -41,6 +41,10 @@ struct PrefFile {
     collapse_mode: String,
     #[serde(default)]
     collapse_remembered: String,
+    #[serde(default)]
+    show_unavailable: bool,
+    #[serde(default)]
+    language: String,
 }
 
 struct Net;
@@ -119,6 +123,13 @@ fn allowed(url: &str) -> bool {
         "https://chatgpt.com/",
         "https://cli-chat-proxy.grok.com/",
         "https://api.github.com/",
+        "https://api.elevenlabs.io/",
+        "https://api.manus.ai/",
+        "https://api.deepseek.com/",
+        "https://api.heygen.com/",
+        "https://api.liveavatar.com/",
+        "https://api.higgsfield.ai/",
+        "https://api.devin.ai/",
         "http://127.0.0.1:",
         "http://localhost:",
     ];
@@ -182,6 +193,7 @@ fn build_model(demo: bool, show_dev: bool) -> HudModel {
     } else {
         None
     };
+    let keys = stored_keys();
     load_hud(&HudOptions {
         home: &home,
         env: &env,
@@ -196,7 +208,49 @@ fn build_model(demo: bool, show_dev: bool) -> HudModel {
         show_dev,
         dev_counts: dev.as_ref(),
         persist: !demo,
+        keys: &keys,
+        show_unavailable: read_prefs(&support).show_unavailable,
     })
+}
+
+fn stored_keys() -> HashMap<String, String> {
+    let mut keys = HashMap::new();
+    for id in phosphor_core::catalog::keyed_ids() {
+        if let Some(secret) = read_secret(id) {
+            if !secret.trim().is_empty() {
+                keys.insert((*id).to_string(), secret);
+            }
+        }
+    }
+    keys
+}
+
+fn secret_target(id: &str) -> String {
+    format!("Phosphor:{id}")
+}
+
+fn read_secret(id: &str) -> Option<String> {
+    #[cfg(windows)]
+    {
+        return wincred::read(&secret_target(id));
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = id;
+        None
+    }
+}
+
+fn write_secret(id: &str, secret: &str) -> bool {
+    #[cfg(windows)]
+    {
+        return wincred::write(&secret_target(id), secret);
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (id, secret);
+        false
+    }
 }
 
 fn load_prices(path: &Path) -> PriceTable {
@@ -331,6 +385,7 @@ fn save_prefs(prefs: &Prefs) {
         .lock()
         .map(|g| canon_remembered(&g))
         .unwrap_or_else(|_| "doubleClick".into());
+    let kept = read_prefs(&support_dir());
     write_prefs(
         &support_dir(),
         &PrefFile {
@@ -339,6 +394,8 @@ fn save_prefs(prefs: &Prefs) {
             phone_sync,
             collapse_mode,
             collapse_remembered,
+            show_unavailable: kept.show_unavailable,
+            language: kept.language,
         },
     );
 }
@@ -492,6 +549,124 @@ fn app_version() -> String {
 }
 
 #[tauri::command]
+fn show_unavailable_enabled() -> bool {
+    read_prefs(&support_dir()).show_unavailable
+}
+
+#[tauri::command]
+fn set_show_unavailable(enabled: bool) {
+    let support = support_dir();
+    let mut prefs = read_prefs(&support);
+    prefs.show_unavailable = enabled;
+    write_prefs(&support, &prefs);
+}
+
+#[tauri::command]
+fn ui_language() -> String {
+    let lang = read_prefs(&support_dir()).language;
+    if lang == "korean" { "korean".into() } else { "english".into() }
+}
+
+#[tauri::command]
+fn set_ui_language(language: String) {
+    let support = support_dir();
+    let mut prefs = read_prefs(&support);
+    prefs.language = if language == "korean" { "korean".into() } else { "english".into() };
+    write_prefs(&support, &prefs);
+}
+
+#[tauri::command]
+fn open_external(url: String) {
+    const PAGES: &[&str] = &[
+        "https://app.devin.ai/settings/devin-api",
+        "https://elevenlabs.io/app/settings/api-keys",
+        "https://manus.im/app#settings/developers",
+        "https://platform.deepseek.com/api_keys",
+        "https://platform.heygen.com/api-keys",
+        "https://app.liveavatar.com/developers",
+        "https://open.higgsfield.ai",
+        "https://openrouter.ai/keys",
+        "https://platform.openai.com/settings/organization/admin-keys",
+        "https://console.anthropic.com/settings/admin-keys",
+        "https://aistudio.google.com/apikey",
+        "https://replit.com/settings/usage",
+        "https://replit.com/settings/billing",
+        "https://www.perplexity.ai/settings",
+        "https://suno.com/account",
+    ];
+    if !PAGES.contains(&url.as_str()) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn();
+    }
+}
+
+#[tauri::command]
+fn open_login(command: String) {
+    const COMMANDS: &[&str] = &[
+        "claude auth login",
+        "codex login",
+        "gemini",
+        "grok login",
+        "agy",
+        "gh auth login --hostname github.com --web --git-protocol https",
+        "muse login",
+    ];
+    if !COMMANDS.contains(&command.as_str()) {
+        return;
+    }
+    #[cfg(windows)]
+    {
+        let _ = std::process::Command::new("cmd")
+            .args(["/C", "start", "cmd", "/K", &command])
+            .spawn();
+    }
+}
+
+#[tauri::command]
+fn set_service_key(id: String, secret: String) -> bool {
+    if !phosphor_core::catalog::keyed_ids().contains(&id.as_str()) {
+        return false;
+    }
+    let secret = secret.trim();
+    if secret.is_empty() || secret.contains('\n') || secret.contains('\r') {
+        return false;
+    }
+    write_secret(&id, secret)
+}
+
+#[tauri::command]
+fn set_subscription(id: String, plan: String, renewal: String) -> bool {
+    if !phosphor_core::catalog::is_subscription(&id) {
+        return false;
+    }
+    let path = paths::phosphor_config_dir(&home_dir()).join("subscription-notes.json");
+    let mut notes: serde_json::Map<String, Value> = std::fs::read(&path)
+        .ok()
+        .and_then(|d| serde_json::from_slice(&d).ok())
+        .and_then(|v: Value| v.as_object().cloned())
+        .unwrap_or_default();
+    notes.insert(
+        id,
+        serde_json::json!({
+            "plan": plan.trim(),
+            "renewal": renewal.trim(),
+        }),
+    );
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    serde_json::to_vec_pretty(&Value::Object(notes))
+        .ok()
+        .and_then(|data| std::fs::write(path, data).ok())
+        .is_some()
+}
+
+#[tauri::command]
 fn open_url(url: String) {
     let ok = url.starts_with("https://github.com/nirvanasangsara-AI/phosphor-hud/");
     if ok {
@@ -638,13 +813,16 @@ pub fn run() {
                     }
                 });
             }
+            let korean = read_prefs(&support_dir()).language == "korean";
             let version_label = format!("Phosphor {}", env!("PHOSPHOR_VERSION"));
             let version = MenuItem::with_id(app, "version", version_label, false, None::<&str>)?;
-            let show = MenuItem::with_id(app, "show", "Show HUD", true, None::<&str>)?;
-            let hide = MenuItem::with_id(app, "hide", "Hide HUD", true, None::<&str>)?;
-            let login = MenuItem::with_id(app, "login", "Start at login", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&version, &show, &hide, &login, &quit])?;
+            let show = MenuItem::with_id(app, "show", if korean { "HUD 보기" } else { "Show HUD" }, true, None::<&str>)?;
+            let hide = MenuItem::with_id(app, "hide", if korean { "HUD 숨기기" } else { "Hide HUD" }, true, None::<&str>)?;
+            let login = MenuItem::with_id(app, "login", if korean { "로그인 시 실행" } else { "Launch at login" }, true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", if korean { "Phosphor 종료" } else { "Quit Phosphor" }, true, None::<&str>)?;
+            let display = Submenu::with_items(app, if korean { "화면" } else { "Display" }, true, &[&login])?;
+            let about = Submenu::with_items(app, if korean { "정보" } else { "About" }, true, &[&version])?;
+            let menu = Menu::with_items(app, &[&show, &hide, &display, &about, &quit])?;
             let icon = tauri::image::Image::from_bytes(include_bytes!("../icons/32x32.png"))?;
             let _tray = TrayIconBuilder::with_id("phosphor")
                 .menu(&menu)
@@ -687,6 +865,14 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             app_version,
+            show_unavailable_enabled,
+            set_show_unavailable,
+            ui_language,
+            set_ui_language,
+            open_external,
+            open_login,
+            set_service_key,
+            set_subscription,
             hud_state,
             hide_hud,
             show_hud,
@@ -702,4 +888,76 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Phosphor");
+}
+
+#[cfg(windows)]
+mod wincred {
+    use std::ffi::c_void;
+    use std::os::windows::ffi::OsStrExt;
+    use std::ptr;
+
+    #[repr(C)]
+    struct CredentialW {
+        flags: u32,
+        type_: u32,
+        target_name: *mut u16,
+        comment: *mut u16,
+        last_written: i64,
+        credential_blob_size: u32,
+        credential_blob: *mut u8,
+        persist: u32,
+        attribute_count: u32,
+        attributes: *mut c_void,
+        target_alias: *mut u16,
+        user_name: *mut u16,
+    }
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        fn CredWriteW(credential: *const CredentialW, flags: u32) -> i32;
+        fn CredReadW(target: *const u16, type_: u32, flags: u32, credential: *mut *mut CredentialW) -> i32;
+        fn CredFree(buffer: *mut c_void);
+    }
+
+    fn wide(text: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(text).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn write(target: &str, secret: &str) -> bool {
+        let mut target = wide(target);
+        let mut user = wide("phosphor");
+        let mut blob = secret.as_bytes().to_vec();
+        let cred = CredentialW {
+            flags: 0,
+            type_: 1,
+            target_name: target.as_mut_ptr(),
+            comment: ptr::null_mut(),
+            last_written: 0,
+            credential_blob_size: blob.len() as u32,
+            credential_blob: blob.as_mut_ptr(),
+            persist: 2,
+            attribute_count: 0,
+            attributes: ptr::null_mut(),
+            target_alias: ptr::null_mut(),
+            user_name: user.as_mut_ptr(),
+        };
+        unsafe { CredWriteW(&cred, 0) != 0 }
+    }
+
+    pub fn read(target: &str) -> Option<String> {
+        let target = wide(target);
+        let mut cred = ptr::null_mut();
+        let ok = unsafe { CredReadW(target.as_ptr(), 1, 0, &mut cred) != 0 };
+        if !ok || cred.is_null() {
+            return None;
+        }
+        let secret = unsafe {
+            let size = (*cred).credential_blob_size as usize;
+            let bytes = std::slice::from_raw_parts((*cred).credential_blob, size);
+            let text = String::from_utf8_lossy(bytes).trim().to_string();
+            CredFree(cred as *mut c_void);
+            text
+        };
+        if secret.is_empty() { None } else { Some(secret) }
+    }
 }

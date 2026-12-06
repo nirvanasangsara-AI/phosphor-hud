@@ -37,6 +37,11 @@ if [[ ! "$BUILD" =~ ^[0-9]+$ ]]; then
   echo "error: build number must be an integer, found: $BUILD" >&2
   exit 1
 fi
+if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  COMMIT="$(git rev-parse --short=12 HEAD)"
+else
+  COMMIT="unknown"
+fi
 BUNDLE_ID="${BUNDLE_ID:-io.github.nirvanasangsara.phosphor}"
 LOCAL_IDENTITY="Phosphor Local"
 
@@ -58,6 +63,12 @@ if [[ ! -s "$PRICES" ]]; then
   exit 1
 fi
 cp "$PRICES" "$OUT/Contents/Resources/litellm-prices.json"
+# Notification Center only plays sounds from the app bundle. This file is silence,
+# so a banner does not fall back to the system alert.
+cp "Sources/Phosphor/silence.wav" "$OUT/Contents/Resources/silence.wav"
+cp "packaging/AppIcon.icns" "$OUT/Contents/Resources/AppIcon.icns"
+mkdir -p "$OUT/Contents/Resources/Logos"
+cp Sources/Phosphor/BundledLogos/* "$OUT/Contents/Resources/Logos/"
 # Bundle.module reads Contents/Resources/<Package>_<Target>.bundle. Fail here
 # for both native and UNIVERSAL=1 builds if that bundle never made it in.
 ./scripts/resource-bundles.sh copy "$BIN_DIR" "$OUT"
@@ -74,6 +85,8 @@ cat > "$OUT/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>CFBundleIconFile</key><string>AppIcon</string>
+  <key>PhosphorCommit</key><string>${COMMIT}</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
