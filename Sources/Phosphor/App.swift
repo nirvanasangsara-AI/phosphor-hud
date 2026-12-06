@@ -1326,7 +1326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func auditNoLeftoverWindow() -> String? {
         let stray = NSApp.windows.filter { window in
             guard window.isVisible else { return false }
-            if window is HUDPanel || window is HintPanel { return false }
+            if window is HUDPanel || window.identifier?.rawValue == HideHint.windowID { return false }
             let id = window.identifier?.rawValue ?? ""
             if id == "PhosphorSettings" || id == "PhosphorPhone" { return false }
             let kind = String(describing: type(of: window))
