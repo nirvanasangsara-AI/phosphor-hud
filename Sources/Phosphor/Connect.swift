@@ -197,6 +197,7 @@ enum Connect {
 
     /// After a dialog, the HUD may take key again unless a real Phosphor window is still open.
     static func releaseHUDKey() {
+        defer { NSApp.setActivationPolicy(.accessory) }
         let stillOpen = NSApp.windows.contains { window in
             window.isVisible && !(window is HUDPanel)
                 && window.identifier?.rawValue.hasPrefix("Phosphor") == true
@@ -215,6 +216,7 @@ enum Connect {
 
     /// `closing` is the window that just closed. It can still report itself visible inside windowDidClose.
     static func releaseHUDKey(closing: NSWindow?) {
+        defer { NSApp.setActivationPolicy(.accessory) }
         if let closing {
             let stillOpen = NSApp.windows.contains { window in
                 window !== closing && window.isVisible && !(window is HUDPanel)

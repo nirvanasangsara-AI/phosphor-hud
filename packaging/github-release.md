@@ -1,3 +1,9 @@
+Phosphor 0.4.46
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first right-click after launch opens the menu, and submenu hover still works while another app is in front. Phosphor stays a menu-bar app, with no Dock icon. Reset window size keeps the default width on the right edge, and a panel taller than the screen scrolls so the header and footer stay reachable. The build records the branch commit.
+
 Phosphor 0.4.45
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

@@ -37,7 +37,9 @@ if [[ ! "$BUILD" =~ ^[0-9]+$ ]]; then
   echo "error: build number must be an integer, found: $BUILD" >&2
   exit 1
 fi
-if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if [[ -n "${PHOSPHOR_COMMIT:-}" ]]; then
+  COMMIT="$(printf '%s' "$PHOSPHOR_COMMIT" | tr -d '[:space:]' | cut -c1-12)"
+elif git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   COMMIT="$(git rev-parse --short=12 HEAD)"
 else
   COMMIT="unknown"

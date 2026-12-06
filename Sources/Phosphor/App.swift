@@ -571,7 +571,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Keep the top edge fixed while the content grows, shrinks, or folds.
     /// A window already on the right screen edge keeps that edge when the width changes.
     /// A user-sized panel still folds: the expanded frame is restored from the top edge.
-    private func resize(to size: CGSize) {
+    private func resize(to requested: CGSize) {
+        let size = fittedToScreen(requested)
         guard size.width > 0, size.height > 0 else { return }
         if DockModel.shared.tucked { return }
         let animate = animateNextResize
@@ -618,6 +619,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         panel.place(f, reason: "resize")
         panel.invalidateShadow()
         if DockModel.shared.edge != nil { settleOpenDock() }
+    }
+
+    /// A panel taller than the screen stays on screen and scrolls. A shorter one uses its own height.
+    private func fittedToScreen(_ size: CGSize) -> CGSize {
+        guard size.width > 0, size.height > 0 else { return size }
+        guard let screen = panel.screen ?? NSScreen.main else { return size }
+        let limit = max(HUDPanel.minHeight, screen.visibleFrame.height - 12)
+        if size.height > limit {
+            HUDPresence.shared.scrollOverflow = true
+            return CGSize(width: size.width, height: limit)
+        }
+        if !prefs.hudUserSized { HUDPresence.shared.scrollOverflow = false }
+        return size
     }
 
     /// A window flush with the right display edge, or the visible edge beside the Dock, stays there.
@@ -1429,7 +1443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         if let problem = sessionRightClick(named: "TextEdit front", panel: panel) { return problem }
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         return nil
     }
@@ -1571,7 +1585,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
     }
 
@@ -2239,18 +2253,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard !menuTracking else { return true }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         menuTracking = true
-        defer { menuTracking = false }
-        // The menu has to belong to the active app, or a hover into a submenu is dropped
-        // while Finder or another app is front. popUp(positioning:) also starts tracking
-        // without the mouse-down that opened it, so the first path that crosses another
-        // row never opens the submenu. popUpContextMenu tracks from that mouse-down.
-        NSApp.setActivationPolicy(.regular)
+        // Stay a menu-bar app. Switching to .regular on this same turn is what drops the
+        // first menu after launch and leaves a Dock icon. Activation lands, then the menu
+        // tracks on the next turn, which is what submenu hover needs while Finder is front.
+        keepMenuBar()
         NSApp.activate(ignoringOtherApps: true)
-        if !panel.isKeyWindow { panel.makeKey() }
-        HUDTips.dismiss()
         let tracked = contextMenuEvent(event, local: local, panel: panel)
-        NSMenu.popUpContextMenu(menu, with: tracked, for: view)
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            defer { self.menuTracking = false }
+            self.keepMenuBar()
+            guard panel.isVisible, !HUDPanel.userHidden, NSApp.modalWindow == nil else { return }
+            if !panel.isKeyWindow { panel.makeKey() }
+            HUDTips.dismiss()
+            NSMenu.popUpContextMenu(menu, with: tracked, for: view)
+        }
         return true
+    }
+
+    /// Phosphor is a menu-bar app. A Dock icon means the policy left accessory.
+    private func keepMenuBar() {
+        if NSApp.activationPolicy() != .accessory {
+            NSApp.setActivationPolicy(.accessory)
+        }
     }
 
     /// The event popUpContextMenu tracks. It has to be a mouse-down in this panel.
@@ -2409,7 +2434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         fflush(stdout)
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
         HideHint.dismiss()
-        NSApp.setActivationPolicy(.regular)
+        NSApp.setActivationPolicy(.accessory)
         NSApp.activate(ignoringOtherApps: true)
         return nil
     }
@@ -3527,7 +3552,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         HUDPanel.userHidden = false
         HUDPresence.shared.shown = true
         HideHint.dismiss()
-        NSApp.setActivationPolicy(.regular)
+        keepMenuBar()
         NSApp.activate(ignoringOtherApps: true)
         panel.orderFrontRegardless()
         if panel.canBecomeKey { panel.makeKeyAndOrderFront(nil) }
@@ -3538,7 +3563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let showHint = !UserDefaults.standard.bool(forKey: HideHint.shownKey)
         HUDPanel.userHidden = true
         HUDPresence.shared.shown = false
-        NSApp.setActivationPolicy(.regular)
+        keepMenuBar()
         panel.orderOut(nil)
         // The menu is still tracking when Hide is chosen. Showing the hint on this
         // turn makes the first click close the menu instead of OK.
@@ -3551,7 +3576,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func showHUDMenu() {
         let menu = panel.contentView?.menu ?? statusItem.menu
         guard let menu, let panel else { return }
-        NSApp.setActivationPolicy(.regular)
+        keepMenuBar()
         NSApp.activate(ignoringOtherApps: true)
         if !panel.isKeyWindow { panel.makeKey() }
         menu.popUp(positioning: nil, at: NSPoint(x: panel.frame.midX, y: panel.frame.maxY), in: nil)

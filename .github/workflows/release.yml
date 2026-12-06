@@ -58,6 +58,8 @@ jobs:
           echo "Build number: $(git rev-list --count HEAD)"
 
       - name: Build universal Release app
+        env:
+          PHOSPHOR_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           UNIVERSAL=1 ./scripts/build-app.sh
