@@ -1300,7 +1300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
         if NSApp.isActive {
             // Opening TextEdit can leave this process active for a moment. Resign, then check again.
-            NSRunningApplication.current.deactivate()
+            NSApp.deactivate()
             let again = Date().addingTimeInterval(1.5)
             while Date() < again, NSApp.isActive {
                 RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
