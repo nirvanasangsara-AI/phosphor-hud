@@ -1537,8 +1537,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let cancel = Timer(timeInterval: 2.4, repeats: false) { _ in menu?.cancelTracking() }
         RunLoop.current.add(cancel, forMode: .common)
         RunLoop.current.add(cancel, forMode: .eventTracking)
-        if #available(macOS 14, *) { NSApp.deactivate() }
-        pump(0.15)
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
         if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1583,6 +1581,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/TextEdit.app"))
         let deadline = Date().addingTimeInterval(12)
         while Date() < deadline {
+            panel?.resignKey()
             if #available(macOS 14, *) { NSApp.deactivate() }
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
                 .activate(options: [.activateIgnoringOtherApps])
@@ -2329,7 +2328,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             panel.place(saved, reason: "audit-header-restore")
         }
         let size = NSSize(width: min(438, vis.width - 40), height: min(520, max(200, vis.height - 80)))
-        let origin = NSPoint(x: vis.maxX - size.width, y: vis.maxY - size.height - 12)
+        let origin = NSPoint(x: max(vis.minX + 24, vis.maxX - size.width - 36), y: vis.maxY - size.height - 36)
         let parked = NSRect(origin: origin, size: size)
 
         // Stay below the HUD's top edge. A window that sticks out above it owns the first row of samples.
