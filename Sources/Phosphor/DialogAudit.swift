@@ -106,8 +106,8 @@ enum DialogAudit {
             failures.append(item)
         }
         record("stale double-click then wall", app.auditStaleDoubleClickThenWall())
-        record("show hotkey", app.auditShowHotKey())
         record("dialogs close clean", closeTheSeven())
+        record("show hotkey", app.auditShowHotKey())
         record("idle timers", app.auditIdleTimers())
         record("no leftover window", app.auditNoLeftoverWindow())
 
@@ -304,11 +304,6 @@ enum DialogAudit {
     /// Each Connect dialog, three times. Escape must close it and leave nothing on screen.
     @MainActor
     private static func closeTheSeven() -> String? {
-        Connect.activateFront()
-        let ready = Date().addingTimeInterval(2)
-        while Date() < ready, !NSApp.isActive {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
         let makers: [(String, () -> NSAlert)] = [
             ("api key", keyEntry),
             ("accounts", accounts),

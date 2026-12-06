@@ -1372,16 +1372,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "unknown"
         if front != "com.apple.TextEdit" { return "TextEdit did not become front (\(front))" }
-        // The runner can keep this process marked active after TextEdit is the front app.
-        // Resign, then post the chord either way. The chord still has to show the HUD.
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?
-            .activate(options: [.activateAllWindows])
-        NSApp.setActivationPolicy(.accessory)
-        NSApp.deactivate()
-        let again = Date().addingTimeInterval(0.4)
-        while Date() < again {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
         HideHint.present()
         pump(0.3)
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
