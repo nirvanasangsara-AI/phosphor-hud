@@ -60,6 +60,38 @@ import Testing
         hud.orderOut(nil)
     }
 
+    @Test func firstTypingReachesTheAlertFieldEvenWhenAppKitFocusesTheButton() {
+        _ = NSApplication.shared
+        let alert = NSAlert()
+        let button = alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        let type = Timer(timeInterval: 0.01, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let window = alert.window
+                window.makeFirstResponder(nil)
+                window.makeFirstResponder(button)
+                #expect(!(window.firstResponder is NSTextView))
+                let keys: [(String, UInt16)] = [("a", 0), ("b", 11), ("c", 8), ("d", 2), ("e", 14), ("f", 3)]
+                for (letter, code) in keys {
+                    if let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                        context: nil, characters: letter, charactersIgnoringModifiers: letter,
+                        isARepeat: false, keyCode: code
+                    ) {
+                        NSApp.sendEvent(event)
+                    }
+                }
+                _ = Connect.clickEscape(in: window)
+                if NSApp.modalWindow != nil { NSApp.abortModal() }
+            }
+        }
+        RunLoop.current.add(type, forMode: .modalPanel)
+        _ = Connect.run(alert)
+        #expect(field.stringValue == "abcdef")
+    }
+
     @Test func aSavePanelIsNeverMadeMain() {
         let panel = NSSavePanel()
         #expect(!Connect.mayMakeMain(panel))
