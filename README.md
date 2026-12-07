@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.50
 
-Release candidate. The first right-click on the header opens the menu and leaves it open when another app is in front, the same way a click on the body does. A dialog keeps its first text field focused, so typing immediately enters the whole string. Escape still closes it.
+Release candidate. The first right-click on the header opens the menu and leaves it open when another app is in front, the same way a click on the body does. Releasing a long press on empty space leaves the menu open. A dialog keeps its first text field focused, so typing immediately enters the whole string. Escape still closes it. Closing phone sync does not leave another window behind.
 
 ## 0.4.49
 

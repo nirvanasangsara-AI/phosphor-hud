@@ -218,7 +218,9 @@ enum Connect {
     static func activateFront() {
         if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
         if #available(macOS 14, *) { NSApp.activate() }
-        NSRunningApplication.current.activate(options: [.activateAllWindows, .activateIgnoringOtherApps])
+        // activateAllWindows orders every window of the app forward, including one that
+        // was just closed. That is the extra window left on screen after Command-W.
+        NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
         NSApp.activate(ignoringOtherApps: true)
         DockWatch.sample("activate")
     }

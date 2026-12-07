@@ -233,6 +233,21 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         for window in NSApp.windows where window !== phone && window.parent === phone {
             window.orderOut(nil)
         }
+        // Command-W used to leave a small titled window (about 306 by 226, a default
+        // window frame) on screen. Drop anything that is not the HUD or a menu.
+        guard NSApp.modalWindow == nil else { return }
+        for window in NSApp.windows where window.isVisible && !Self.keep(window) {
+            window.makeFirstResponder(nil)
+            window.orderOut(nil)
+        }
+    }
+
+    private static func keep(_ window: NSWindow) -> Bool {
+        if window is HUDPanel { return true }
+        let id = window.identifier?.rawValue ?? ""
+        if id == "PhosphorSettings" || id == "PhosphorPhone" { return true }
+        let kind = String(describing: type(of: window))
+        return kind.contains("StatusBar") || kind.contains("Menu") || kind.contains("Tooltip") || kind.contains("ToolTip")
     }
 
     private func build() {
@@ -249,6 +264,8 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         toggle.frame = NSRect(x: 24, y: 400, width: 310, height: 24)
         image.frame = NSRect(x: 90, y: 180, width: 180, height: 180)
         image.imageScaling = .scaleProportionallyUpOrDown
+        codeLabel.refusesFirstResponder = true
+        addressLabel.refusesFirstResponder = true
         codeLabel.frame = NSRect(x: 24, y: 140, width: 312, height: 28)
         codeLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .semibold)
         codeLabel.alignment = .center
@@ -257,6 +274,7 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         addressLabel.alignment = .center
         addressLabel.maximumNumberOfLines = 2
         let help = NSTextField(wrappingLabelWithString: T.t("phone.help"))
+        help.refusesFirstResponder = true
         help.frame = NSRect(x: 24, y: 48, width: 312, height: 44)
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor

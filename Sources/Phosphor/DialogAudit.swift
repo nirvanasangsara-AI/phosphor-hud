@@ -119,6 +119,7 @@ enum DialogAudit {
         record("first right-click", app.auditFirstRightClick())
         record("submenu tracking", app.auditSubmenuTracking())
         record("resting header click", app.auditRestingHeaderClick())
+        record("long press menu", app.auditLongPressMenu())
         record("typed fields", app.auditTypedFields())
         record("menu accessibility", app.auditMenuAccessibility())
         record("reset window edge", app.auditResetWindowEdge())

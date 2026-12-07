@@ -223,6 +223,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var wallSince: Date?
     private var hoverInside = false
     private var menuTracking = false
+    /// The button came up while the menu was open, and no item was chosen.
+    private var stickMenu = false
+    private var menuChoseItem = false
+    /// A menu that is closing must not clear the session a newer click just started.
+    private var menuGeneration = 0
     /// A header double-click folded the panel while the pointer was still on it.
     /// Hover must not open it again until the pointer leaves.
     private var headerFoldPinned = false
@@ -385,6 +390,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
             if HUDPanel.onRightClick?(event) == true { return nil }
             return event
+        }
+        NSEvent.addLocalMonitorForEvents(matching: .rightMouseUp) { [weak self] event in
+            if HUDPanel.menuIsOpen {
+                MainActor.assumeIsolated { self?.stickMenu = true }
+            }
+            return event
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.menuChoseItem = true }
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
@@ -1142,8 +1156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return "Phone window did not open"
         }
         if !window.isKeyWindow { return "Phone sync is not key when shown" }
+        window.makeFirstResponder(nil)
         window.performClose(nil)
         if window.isVisible { window.close() }
+        let strayDeadline = Date().addingTimeInterval(1)
+        while Date() < strayDeadline {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        if let stray = Self.strayWindow() { return stray }
         let deadline = Date().addingTimeInterval(0.6)
         while !(NSApp.keyWindow is HUDPanel) && Date() < deadline {
             Connect.releaseHUDKey()
@@ -2114,6 +2134,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// A press held past half a second, then released on empty space, has to leave the menu up.
+    func auditLongPressMenu() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        moveCursorHID(to: point, panel: panel)
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        var openAfterRelease = false
+        let up = Timer(timeInterval: 0.55, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: point) }
+        }
+        let check = Timer(timeInterval: 0.85, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                openAfterRelease = HUDPanel.menuIsOpen
+                menu?.cancelTracking()
+            }
+        }
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+            RunLoop.current.add(up, forMode: mode)
+            RunLoop.current.add(check, forMode: mode)
+        }
+        postHID(.rightMouseDown, at: point)
+        _ = deliverOne(.rightMouseDown, within: 2)
+        up.invalidate()
+        check.invalidate()
+        menu?.cancelTracking()
+        discardRightMouse(until: Date().addingTimeInterval(0.1))
+        if !openAfterRelease { return "long press menu closed when the button came up" }
+        return nil
+    }
+
+    /// Visible windows that are not the HUD, a menu, or a Phosphor window we meant to show.
+    static func strayWindow() -> String? {
+        let strays = NSApp.windows.filter { window in
+            guard window.isVisible else { return false }
+            if window is HUDPanel { return false }
+            let id = window.identifier?.rawValue ?? ""
+            if id == "PhosphorSettings" || id == "PhosphorPhone" { return false }
+            let kind = String(describing: type(of: window))
+            if kind.contains("StatusBar") || kind.contains("Menu") || kind.contains("Tooltip") || kind.contains("ToolTip") {
+                return false
+            }
+            return true
+        }
+        guard !strays.isEmpty else { return nil }
+        let desc = strays.map { window in
+            let kind = String(describing: type(of: window))
+            let title = window.title
+            let id = window.identifier?.rawValue ?? ""
+            return "\(kind) '\(title)' id=\(id) \(Int(window.frame.width))x\(Int(window.frame.height))"
+        }.joined(separator: "; ")
+        return "stray window: \(desc)"
+    }
+
     /// Typing several characters into each dialog field has to leave the whole string.
     func auditTypedFields() -> String? {
         let word = "abcdef"
@@ -2605,12 +2680,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         // A click that arrives while a menu is already up closes that menu and opens this one.
+        // The closing menu must not clear the session this click is starting.
+        menuGeneration += 1
+        let generation = menuGeneration
+        stickMenu = false
+        menuChoseItem = false
         if menuTracking {
             menu.cancelTracking()
-            menuTracking = false
         }
         menuTracking = true
-        defer { menuTracking = false }
+        defer {
+            if menuGeneration == generation { menuTracking = false }
+        }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
@@ -2630,6 +2711,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
+        // A long press that ends on empty space closes popUpContextMenu. The menu stays
+        // open instead, unless the release chose an item.
+        let stick = stickMenu && !menuChoseItem && menuGeneration == generation
+        stickMenu = false
+        menuChoseItem = false
+        if stick {
+            let inView = view.convert(local, from: nil)
+            menu.popUp(positioning: nil, at: inView, in: view)
+        }
         return true
     }
 
