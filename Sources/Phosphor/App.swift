@@ -226,8 +226,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The button came up while the menu was open, and no item was chosen.
     private var stickMenu = false
     private var menuChoseItem = false
-    /// A menu that is closing must not clear the session a newer click just started.
-    private var menuGeneration = 0
     /// A header double-click folded the panel while the pointer was still on it.
     /// Hover must not open it again until the pointer leaves.
     private var headerFoldPinned = false
@@ -1565,10 +1563,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
-        // Any first responder left over from a dialog, not only the field editor, swallows
-        // the next menu once another app is front. Clear it before Finder activates.
+        // Any first responder left over from a dialog swallows the next menu once another
+        // app is front. Clear it before Finder activates.
         NSApp.keyWindow?.makeFirstResponder(nil)
-        menuTracking = false
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
@@ -2684,20 +2681,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         // A click that arrives while a menu is already up closes that menu and opens this one.
-        // The closing menu must not clear the session this click is starting.
-        menuGeneration += 1
-        let generation = menuGeneration
-        stickMenu = false
-        menuChoseItem = false
-        // Only cancel a menu that is actually open. cancelTracking on a closed menu makes
-        // the next popUp return before the menu is on screen.
-        if menuTracking, HUDPanel.menuIsOpen {
+        if menuTracking {
             menu.cancelTracking()
+            menuTracking = false
         }
         menuTracking = true
-        defer {
-            if menuGeneration == generation { menuTracking = false }
-        }
+        defer { menuTracking = false }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
@@ -2716,25 +2705,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
-        let downStamp = tracked.timestamp
+        let started = Date()
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
-        // popUpContextMenu closes when the button comes up, including a long press that
-        // ends on empty space. Open it once more so it stays up. A release that chose an
-        // item, or a cancel, must not start that second menu: nothing would close it.
+        // The button coming up closes this menu, including a long press on empty space.
+        // Show it again from a fresh mouse-down so it stays. The down has to be the current
+        // event; a leftover mouse-up makes the second menu close at once.
         let up = NSApp.currentEvent
-        // A cancel leaves the mouse-down (or a drag) as the current event. A release leaves
-        // the mouse-up, and only that one may open the menu again.
-        let releasedOnEmpty = up?.type == .rightMouseUp && (up?.timestamp ?? 0) + 0.001 >= downStamp
-        let stick = releasedOnEmpty && !menuChoseItem && menuGeneration == generation
+        let released = up?.type == .rightMouseUp && !menuChoseItem
         stickMenu = false
         menuChoseItem = false
-        if stick {
+        if released, let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local,
+                                                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: panel.windowNumber, context: nil,
+                                                    eventNumber: tracked.eventNumber &+ 1, clickCount: 1, pressure: 1) {
             discardQueuedRightMouseUp()
-            let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: tracked.modifierFlags,
-                                            timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: panel.windowNumber, context: nil,
-                                            eventNumber: tracked.eventNumber &+ 1, clickCount: 1, pressure: 1) ?? tracked
-            NSMenu.popUpContextMenu(menu, with: again, for: view)
+            NSApp.postEvent(again, atStart: true)
+            if let down = NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
+                                          inMode: .eventTracking, dequeue: true)
+                ?? NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
+                                   inMode: .default, dequeue: true) {
+                NSMenu.popUpContextMenu(menu, with: down, for: view)
+            }
+        }
+        if DialogAudit.enabled {
+            let kind = NSApp.currentEvent.map { String(describing: $0.type) } ?? "none"
+            print(String(format: "menu pop %.2fs released=%d event=%@", Date().timeIntervalSince(started), released ? 1 : 0, kind))
         }
         return true
     }
