@@ -2668,9 +2668,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A provider row has its own menu. The header, and the rest of the chrome, does not.
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
-        // A dialog focus retry left in the tracking run loop activates the app again and
-        // the status item then closes this menu.
-        Connect.stopFieldFocus()
         // A click that arrives while a menu is already up closes that menu and opens this one.
         if menuTracking {
             menu.cancelTracking()
