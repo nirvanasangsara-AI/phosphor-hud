@@ -448,6 +448,11 @@ struct ChipWrap: SwiftUI.Layout {
 /// One tracking view over the day card. mouseMoved hits a row and a child window shows the note.
 /// Internal so the macOS UI harness can re-register regions and deliver a mouse move.
 final class DayCardHoverSurface: NSView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+    override func rightMouseDown(with event: NSEvent) {
+        if HUDPanel.onRightClick?(event) == true { return }
+        super.rightMouseDown(with: event)
+    }
     var frames: [String: CGRect] = [:]
     var tips: [String: String] = [:]
     var onInside: ((Bool) -> Void)?
@@ -653,6 +658,11 @@ private struct ChartPointer: NSViewRepresentable {
     }
 
     final class PointerView: NSView {
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func rightMouseDown(with event: NSEvent) {
+            if HUDPanel.onRightClick?(event) == true { return }
+            super.rightMouseDown(with: event)
+        }
         var onMove: ((CGPoint?) -> Void)?
         var onClick: ((CGPoint) -> Void)?
 

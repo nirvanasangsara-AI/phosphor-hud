@@ -197,6 +197,11 @@ final class HeaderShield: NSView {
 /// Plain container. The shield is a sibling of the SwiftUI host so its layer is in the window buffer.
 final class HUDChrome: NSView, HeaderShieldHost {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func rightMouseDown(with event: NSEvent) {
+        if HUDPanel.onRightClick?(event) == true { return }
+        super.rightMouseDown(with: event)
+    }
     let host: NSView
     let headerShield = HeaderShield(frame: .zero)
     private var layingOut = false
@@ -296,6 +301,7 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
         if abs(scroll.contentView.bounds.origin.y - before) < 0.5 {
             nudge(scroll, by: Self.wheelDelta(event))
         }
+        snapNearTop(scroll)
     }
 
     /// A posted wheel sometimes carries its distance only on the CGEvent. Apply that
@@ -309,6 +315,17 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
         let lines = cg.getIntegerValueField(.scrollWheelEventDeltaAxis1)
         if lines != 0 { return CGFloat(lines) * 16 }
         return 0
+    }
+
+    /// A trackpad flick toward the top stops about 22 points short. A wheel reaches zero.
+    private func snapNearTop(_ scroll: NSScrollView) {
+        let clip = scroll.contentView
+        let y = clip.bounds.origin.y
+        guard y > 0, y < 28 else { return }
+        var origin = clip.bounds.origin
+        origin.y = 0
+        clip.setBoundsOrigin(origin)
+        scroll.reflectScrolledClipView(clip)
     }
 
     private func nudge(_ scroll: NSScrollView, by delta: CGFloat) {

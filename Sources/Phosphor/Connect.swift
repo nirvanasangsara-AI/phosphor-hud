@@ -128,6 +128,7 @@ enum Connect {
             if shown.canBecomeKey { shown.makeKeyAndOrderFront(nil) }
             let key = shown.isKeyWindow || NSApp.keyWindow === shown
             shownWhileActive = NSApp.isActive && key
+            focusFirstField(in: shown)
         }
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
@@ -316,6 +317,15 @@ enum Connect {
         guard focusField, let initial else { return }
         let editing = window.firstResponder is NSText || window.firstResponder === initial
         if !editing { window.makeFirstResponder(initial) }
+    }
+
+    /// The field has to be focused once the window is key. Doing it earlier does not stick,
+    /// and doing it on every key selects the whole string.
+    static func focusFirstField(in window: NSWindow) {
+        guard let field = firstTextField(in: window.contentView) else { return }
+        window.initialFirstResponder = field
+        if window.firstResponder is NSText { return }
+        window.makeFirstResponder(field)
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons
