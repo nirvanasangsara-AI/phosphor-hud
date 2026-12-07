@@ -129,8 +129,10 @@ final class HeaderShield: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = convert(point, from: superview)
-        return bounds.contains(local) ? self : nil
+        // The shield only paints the header. Claiming the click makes the first
+        // right-click activate the app and drop the menu. The host underneath
+        // accepts that click, the same way the body does.
+        return nil
     }
 
     override func rightMouseDown(with event: NSEvent) {
@@ -197,6 +199,14 @@ final class HeaderShield: NSView {
 /// Plain container. The shield is a sibling of the SwiftUI host so its layer is in the window buffer.
 final class HUDChrome: NSView, HeaderShieldHost {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// Every point, including the header, hits the host. That view accepts the first
+    /// click while another app is front. The shield stays above it for painting only.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        guard bounds.contains(local) else { return nil }
+        return host
+    }
 
     override func rightMouseDown(with event: NSEvent) {
         if HUDPanel.onRightClick?(event) == true { return }

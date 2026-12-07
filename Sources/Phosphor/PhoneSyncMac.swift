@@ -210,12 +210,29 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
     func noteSnapshots() { if window?.isVisible == true { refresh() } }
 
     func windowWillClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
         Connect.releaseHUDKey(closing: notification.object as? NSWindow)
     }
 
     func windowDidClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
         Connect.releaseHUDKey(closing: notification.object as? NSWindow)
-        DispatchQueue.main.async { Connect.releaseHUDKey() }
+        DispatchQueue.main.async {
+            self.orderOutAttachments(of: self.window)
+            Connect.releaseHUDKey()
+        }
+    }
+
+    /// Cmd-W closes the phone window. A child or a panel it spawned must not stay up.
+    private func orderOutAttachments(of phone: NSWindow?) {
+        guard let phone else { return }
+        for child in phone.childWindows ?? [] {
+            phone.removeChildWindow(child)
+            child.orderOut(nil)
+        }
+        for window in NSApp.windows where window !== phone && window.parent === phone {
+            window.orderOut(nil)
+        }
     }
 
     private func build() {

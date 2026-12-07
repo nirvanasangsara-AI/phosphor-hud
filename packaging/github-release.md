@@ -1,3 +1,9 @@
+Phosphor 0.4.50
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+The first right-click on the header opens the menu and leaves it open when another app is in front. A dialog keeps its first text field focused, so typing immediately enters the whole string.
+
 Phosphor 0.4.49
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
