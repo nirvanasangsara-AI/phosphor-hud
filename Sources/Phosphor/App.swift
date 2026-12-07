@@ -1565,6 +1565,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
+        // A field editor left over from a dialog swallows the next menu. It has to be gone
+        // before Finder is front and the click starts.
+        endStrayFieldEditor()
         menuTracking = false
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
@@ -2686,13 +2689,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let generation = menuGeneration
         stickMenu = false
         menuChoseItem = false
-        if menuTracking {
+        // Only cancel a menu that is actually open. cancelTracking on a closed menu makes
+        // the next popUp return before the menu is on screen.
+        if menuTracking, HUDPanel.menuIsOpen {
             menu.cancelTracking()
         }
         menuTracking = true
         defer {
             if menuGeneration == generation { menuTracking = false }
         }
+        // The dialog focus timer can leave the shared field editor in the key window.
+        // While that editor is first responder, popUpContextMenu returns without a menu.
+        endStrayFieldEditor()
+        // A mouse-up left in the queue from the previous click ends this menu immediately.
+        discardQueuedRightMouseUp()
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
@@ -2711,18 +2721,45 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
+        let downStamp = tracked.timestamp
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
-        // A long press that ends on empty space closes popUpContextMenu. The menu stays
-        // open instead, unless the release chose an item.
-        let released = stickMenu || NSApp.currentEvent?.type == .rightMouseUp
-        let stick = released && !menuChoseItem && menuGeneration == generation
+        // popUpContextMenu closes when the button comes up, including a long press that
+        // ends on empty space. Open it once more so it stays up. A release that chose an
+        // item, or a cancel, must not start that second menu: nothing would close it.
+        let up = NSApp.currentEvent
+        // A cancel leaves the mouse-down (or a drag) as the current event. A release leaves
+        // the mouse-up, and only that one may open the menu again.
+        let releasedOnEmpty = up?.type == .rightMouseUp && (up?.timestamp ?? 0) + 0.001 >= downStamp
+        let stick = releasedOnEmpty && !menuChoseItem && menuGeneration == generation
         stickMenu = false
         menuChoseItem = false
         if stick {
-            let inView = view.convert(local, from: nil)
-            menu.popUp(positioning: nil, at: inView, in: view)
+            discardQueuedRightMouseUp()
+            let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: tracked.modifierFlags,
+                                            timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: panel.windowNumber, context: nil,
+                                            eventNumber: tracked.eventNumber &+ 1, clickCount: 1, pressure: 1) ?? tracked
+            NSMenu.popUpContextMenu(menu, with: again, for: view)
         }
         return true
+    }
+
+    /// The shared field editor stays first responder after a dialog closes and swallows the next menu.
+    private func endStrayFieldEditor() {
+        for window in NSApp.windows {
+            guard let editor = window.firstResponder as? NSText, editor.isFieldEditor else { continue }
+            window.makeFirstResponder(nil)
+        }
+    }
+
+    /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.
+    private func discardQueuedRightMouseUp() {
+        let mask: NSEvent.EventTypeMask = [.rightMouseUp]
+        let until = Date().addingTimeInterval(0.01)
+        var dropped = 0
+        while dropped < 8, NSApp.nextEvent(matching: mask, until: until, inMode: .default, dequeue: true) != nil {
+            dropped += 1
+        }
     }
 
     /// Phosphor is a menu-bar app. A Dock icon means the policy left accessory.

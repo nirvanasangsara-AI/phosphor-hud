@@ -221,6 +221,11 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
             self.orderOutAttachments(of: self.window)
             Connect.releaseHUDKey()
         }
+        // AppKit can put the field editor back in its own titled window on the next turn.
+        // That window is the default 300 by 200 content size, which measures about 306 by 226.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.orderOutAttachments(of: self?.window)
+        }
     }
 
     /// Cmd-W closes the phone window. A child or a panel it spawned must not stay up.
@@ -233,8 +238,13 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         for window in NSApp.windows where window !== phone && window.parent === phone {
             window.orderOut(nil)
         }
-        // Command-W used to leave a small titled window (about 306 by 226, a default
-        // window frame) on screen. Drop anything that is not the HUD or a menu.
+        // The field editor can outlive the phone window as its own titled window.
+        // Its content rect is the 300 by 200 default, so the frame measures about 306 by 226.
+        for window in NSApp.windows {
+            guard let editor = window.firstResponder as? NSText, editor.isFieldEditor else { continue }
+            window.makeFirstResponder(nil)
+        }
+        // Command-W used to leave that window on screen. Drop anything that is not the HUD or a menu.
         guard NSApp.modalWindow == nil else { return }
         for window in NSApp.windows where window.isVisible && !Self.keep(window) {
             window.makeFirstResponder(nil)

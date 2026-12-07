@@ -331,15 +331,20 @@ enum Connect {
 
     static func beginFieldFocus(in window: NSWindow) {
         focusTimer?.invalidate()
-        let deadline = Date().addingTimeInterval(1.5)
         let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
             MainActor.assumeIsolated {
-                if !window.isVisible || Date() > deadline || (NSApp.modalWindow !== window && front?.window !== window) {
+                let live = window.isVisible && (NSApp.modalWindow === window || front?.window === window)
+                if !live {
                     focusTimer?.invalidate()
                     focusTimer = nil
                     return
                 }
                 _ = focusFirstField(in: window)
+                // Stop once the field is editing. A later makeFirstResponder selects the whole string.
+                if firstTextField(in: window.contentView)?.currentEditor() != nil {
+                    focusTimer?.invalidate()
+                    focusTimer = nil
+                }
             }
         }
         for mode in [RunLoop.Mode.common, .modalPanel, .eventTracking] {
