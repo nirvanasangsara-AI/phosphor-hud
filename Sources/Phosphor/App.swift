@@ -2219,9 +2219,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: hold, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
-        let check = Timer(timeInterval: hold + 0.32, repeats: false) { _ in
+        // Repeats so a menu opened again after the release is closed too. One shot
+        // can fire during the first menu and leave the second one up forever.
+        let check = Timer(timeInterval: hold + 0.32, repeats: true) { _ in
             MainActor.assumeIsolated {
-                openAfterRelease = HUDPanel.menuIsOpen
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
                 sessions = HUDPanel.menuSessions - before
                 menu?.cancelTracking()
             }
@@ -2878,12 +2880,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
         keepMenuBar()
+        if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // makeKey activates on this same turn. While another app is front that activation
-        // closes the menu before a short press can finish, so the click is missed. Open
-        // during the press, and become active on the next tracking turn.
+        // The pointer may already be inside when another app becomes front, so mouseEntered
+        // never runs. Activating on this same turn then drops the menu. Open it during the
+        // press, and become active on the next tracking turn so a submenu still follows.
         if NSApp.isActive {
-            if !panel.isKeyWindow { panel.makeKey() }
             NSApp.activate(ignoringOtherApps: true)
         } else {
             DispatchQueue.main.async { [weak self] in
