@@ -2087,9 +2087,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: 0.15, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
-        let check = Timer(timeInterval: 0.35, repeats: false) { _ in
+        let check = Timer(timeInterval: 0.35, repeats: true) { _ in
             MainActor.assumeIsolated {
-                openAfterRelease = HUDPanel.menuIsOpen
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
                 menu?.cancelTracking()
             }
         }
@@ -2123,6 +2123,129 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// A 150–200ms press has to open the menu and leave it up. Replacing that menu on
+    /// mouse-up is what drops the short press.
+    func auditShortPressMenu() -> String? {
+        guard let panel else { return "no panel" }
+        defer {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        }
+        prepareHUDForClicks(panel)
+        let zones: [(String, NSPoint)] = [
+            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
+            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+        ]
+        for hold in [0.16, 0.20] {
+            for (name, point) in zones {
+                moveCursorHID(to: point, panel: panel)
+                if !bringTextEditFront() {
+                    let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                    return "\(name): TextEdit was not front (front=\(front))"
+                }
+                let label = "\(name) \(Int(hold * 1000))ms TextEdit"
+                if let problem = pressStaysOpen(named: label, at: point, hold: hold, panel: panel, singleMenu: true) {
+                    return problem
+                }
+            }
+        }
+        let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
+        let body = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        for (name, point) in [("header", header), ("body", body)] {
+            moveCursorHID(to: point, panel: panel)
+            bringFinderFront()
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            if front != "com.apple.finder" { return "\(name): Finder was not front (front=\(front))" }
+            if let problem = pressStaysOpen(named: "\(name) 180ms Finder", at: point, hold: 0.18, panel: panel, singleMenu: true) {
+                return problem
+            }
+        }
+        return nil
+    }
+
+    /// Header, body, and footer. A hold past half a second has to leave the menu up on release.
+    func auditLongPressRegions() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let zones: [(String, NSPoint)] = [
+            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
+            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+        ]
+        for (hold, name, point) in [(0.55, zones[2].0, zones[2].1), (0.60, zones[0].0, zones[0].1), (0.58, zones[1].0, zones[1].1)] {
+            moveCursorHID(to: point, panel: panel)
+            if let problem = pressStaysOpen(named: "\(name) \(Int(hold * 1000))ms", at: point, hold: hold, panel: panel, singleMenu: false) {
+                return problem
+            }
+        }
+        return nil
+    }
+
+    /// The first click after another app is front is the one a rapid series loses.
+    func auditRapidAfterSwitch() -> String? {
+        guard let panel else { return "no panel" }
+        defer {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        }
+        prepareHUDForClicks(panel)
+        let point = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+        moveCursorHID(to: point, panel: panel)
+        if !bringTextEditFront() {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            return "TextEdit was not front (front=\(front))"
+        }
+        var opened = 0
+        var first: String?
+        for index in 1...48 {
+            let problem = hidRightClick(at: point, named: "after switch \(index)", panel: panel, hold: 0.05, move: false)
+            if problem == nil {
+                opened += 1
+            } else if index == 1 {
+                first = problem
+            }
+        }
+        if opened < 48 {
+            return "rapid after switch \(opened)/48\(first.map { " (\($0))" } ?? "")"
+        }
+        return nil
+    }
+
+    /// Down, hold, up. The menu has to still be open once that release has been delivered.
+    private func pressStaysOpen(named name: String, at screen: NSPoint, hold: TimeInterval, panel: HUDPanel, singleMenu: Bool) -> String? {
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        let before = HUDPanel.menuSessions
+        var openAfterRelease = false
+        var sessions = 0
+        let up = Timer(timeInterval: hold, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
+        }
+        // Repeats so a menu opened again after the release is closed too. One shot
+        // can fire during the first menu and leave the second one up forever.
+        let check = Timer(timeInterval: hold + 0.32, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
+                sessions = HUDPanel.menuSessions - before
+                menu?.cancelTracking()
+            }
+        }
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+            RunLoop.current.add(up, forMode: mode)
+            RunLoop.current.add(check, forMode: mode)
+        }
+        postHID(.rightMouseDown, at: screen)
+        _ = deliverOne(.rightMouseDown, within: hold + 1.6)
+        up.invalidate()
+        check.invalidate()
+        menu?.cancelTracking()
+        postHID(.rightMouseUp, at: screen)
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
+        if !openAfterRelease {
+            let extra = singleMenu && sessions > 1 ? " and opened \(sessions) menus" : ""
+            return "\(name) menu did not stay open after release (sessions=\(sessions)\(extra))"
+        }
+        return nil
+    }
+
     /// A press held past half a second, then released on empty space, has to leave the menu up.
     func auditLongPressMenu() -> String? {
         guard let panel else { return "no panel" }
@@ -2135,9 +2258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: 0.55, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: point) }
         }
-        let check = Timer(timeInterval: 0.85, repeats: false) { _ in
+        let check = Timer(timeInterval: 0.85, repeats: true) { _ in
             MainActor.assumeIsolated {
-                openAfterRelease = HUDPanel.menuIsOpen
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
                 menu?.cancelTracking()
             }
         }
@@ -2224,6 +2347,81 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         window.makeFirstResponder(button)
                     }
                     let until = Date().addingTimeInterval(0.6)
+                    while Date() < until {
+                        RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
+                    }
+                    self.typeLetters(word)
+                    let got = fields.map(\.stringValue).joined(separator: "|")
+                    if fields.first?.stringValue != word {
+                        note = "\(name) kept '\(got)'"
+                    }
+                    if Connect.clickEscape(in: window) == false {
+                        NSApp.stopModal(withCode: .cancel)
+                    }
+                }
+            }
+            _ = Connect.run(alert)
+            if let note { return note }
+            if alert.window.isVisible {
+                NSApp.stopModal(withCode: .cancel)
+                alert.window.orderOut(nil)
+                return "\(name) stayed open after Escape"
+            }
+        }
+        return nil
+    }
+
+    /// Another app is front. Typing as soon as the dialog appears has to land in the first field.
+    func auditTypedFieldsCold() -> String? {
+        let word = "abcdef"
+        defer {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        }
+        if !bringTextEditFront() {
+            let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+            return "TextEdit was not front (front=\(front))"
+        }
+        let cases: [(String, () -> (NSAlert, [NSTextField]))] = [
+            ("github account", {
+                let alert = NSAlert()
+                alert.messageText = "GitHub"
+                alert.addButton(withTitle: "Cancel")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+                alert.accessoryView = field
+                return (alert, [field])
+            }),
+            ("reset feed", {
+                let alert = NSAlert()
+                alert.messageText = "Feed"
+                alert.addButton(withTitle: "Cancel")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
+                alert.accessoryView = field
+                return (alert, [field])
+            }),
+            ("thresholds", {
+                let alert = NSAlert()
+                alert.messageText = "Thresholds"
+                alert.addButton(withTitle: "Cancel")
+                let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 78))
+                let fields = (0..<3).map { i -> NSTextField in
+                    let field = NSTextField(frame: NSRect(x: 0, y: CGFloat(52 - i * 26), width: 280, height: 22))
+                    box.addSubview(field)
+                    return field
+                }
+                alert.accessoryView = box
+                return (alert, fields)
+            }),
+        ]
+        for (name, make) in cases {
+            let (alert, fields) = make()
+            var note: String?
+            DispatchQueue.main.async {
+                DispatchQueue.main.async {
+                    let window = alert.window
+                    if let button = alert.buttons.first {
+                        window.makeFirstResponder(button)
+                    }
+                    let until = Date().addingTimeInterval(0.2)
                     while Date() < until {
                         RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
                     }
@@ -2707,7 +2905,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // empty space closes it too. Show the menu again from a fresh mouse-down.
             let notification = up?.type.rawValue == 21
             let early = notification && dt < 0.35 && !menuChoseItem
-            let released = !menuChoseItem && (up?.type == .rightMouseUp || (notification && dt >= 0.4 && dt < 1.2))
+            // A short click's mouse-up is part of showing the menu. Opening another menu
+            // on that release replaces it, and the press never appears. Only a long hold
+            // closes the menu when the button comes up, and that one is shown again.
+            let released = !menuChoseItem && up?.type == .rightMouseUp && dt >= 0.45 && dt < 1.2
             if DialogAudit.enabled && hops == 1 {
                 let kind = up.map { String(describing: $0.type) } ?? "none"
                 print(String(format: "menu pop %.2fs early=%d released=%d event=%@",
@@ -2735,10 +2936,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.
     private func discardQueuedRightMouseUp() {
         let mask: NSEvent.EventTypeMask = [.rightMouseUp]
-        let until = Date().addingTimeInterval(0.01)
-        var dropped = 0
-        while dropped < 8, NSApp.nextEvent(matching: mask, until: until, inMode: .default, dequeue: true) != nil {
-            dropped += 1
+        for mode in [RunLoop.Mode.eventTracking, .default] {
+            let until = Date().addingTimeInterval(0.02)
+            var dropped = 0
+            while dropped < 8, NSApp.nextEvent(matching: mask, until: until, inMode: mode, dequeue: true) != nil {
+                dropped += 1
+            }
         }
     }
 

@@ -121,6 +121,7 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         window.orderFrontRegardless()
         if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        _ = focusFirstField(in: window)
         let stillUp = ShowGate()
         DispatchQueue.main.async {
             guard stillUp.open else { return }
@@ -348,6 +349,28 @@ enum Connect {
             if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
             return event
         }
+    }
+
+
+    /// Activate, make the window key, and focus the first field. No-op once that field is editing.
+    @discardableResult
+    static func focusFirstField(in window: NSWindow) -> Bool {
+        guard let field = firstTextField(in: window.contentView) else { return false }
+        window.initialFirstResponder = field
+        if field.currentEditor() != nil { return true }
+        // The app may not be front. Focus sticks only after it is active and the
+        // window is key. Activating again once that is true notifies the status item
+        // and closes a later menu. Stop once the field is editing so a later call
+        // does not select the whole string.
+        if !NSApp.isActive {
+            if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
+            NSApp.activate(ignoringOtherApps: true)
+            if #available(macOS 14, *) { NSApp.activate() }
+        }
+        window.orderFrontRegardless()
+        if window.canBecomeKey, !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(field)
+        return field.currentEditor() != nil
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons
