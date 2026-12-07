@@ -223,8 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var wallSince: Date?
     private var hoverInside = false
     private var menuTracking = false
-    /// The button came up while the menu was open, and no item was chosen.
-    private var stickMenu = false
+    /// A menu item action already ran for this click. The menu must not open again.
     private var menuChoseItem = false
     /// A header double-click folded the panel while the pointer was still on it.
     /// Hover must not open it again until the pointer leaves.
@@ -387,12 +386,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NSEvent.addLocalMonitorForEvents(matching: .rightMouseDown) { event in
             if HUDPanel.onRightClick?(event) == true { return nil }
-            return event
-        }
-        NSEvent.addLocalMonitorForEvents(matching: .rightMouseUp) { [weak self] event in
-            if HUDPanel.menuIsOpen {
-                MainActor.assumeIsolated { self?.stickMenu = true }
-            }
             return event
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: .main) { [weak self] _ in
@@ -2675,6 +2668,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A provider row has its own menu. The header, and the rest of the chrome, does not.
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
+        // A dialog focus retry left in the tracking run loop activates the app again and
+        // the status item then closes this menu.
+        Connect.stopFieldFocus()
         // A click that arrives while a menu is already up closes that menu and opens this one.
         if menuTracking {
             menu.cancelTracking()
@@ -2707,7 +2703,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // event; a leftover mouse-up makes the second menu close at once.
         let up = NSApp.currentEvent
         let released = up?.type == .rightMouseUp && !menuChoseItem
-        stickMenu = false
         menuChoseItem = false
         if released, let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local,
                                                     modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,

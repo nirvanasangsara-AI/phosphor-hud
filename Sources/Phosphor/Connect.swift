@@ -329,6 +329,11 @@ enum Connect {
     /// the alert button, and calling it again while the user is typing selects the whole string.
     private static var focusTimer: Timer?
 
+    static func stopFieldFocus() {
+        focusTimer?.invalidate()
+        focusTimer = nil
+    }
+
     static func beginFieldFocus(in window: NSWindow) {
         focusTimer?.invalidate()
         let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
