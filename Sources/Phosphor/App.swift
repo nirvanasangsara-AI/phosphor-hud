@@ -1144,13 +1144,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !window.isKeyWindow { return "Phone sync is not key when shown" }
         window.performClose(nil)
         if window.isVisible { window.close() }
-        let deadline = Date().addingTimeInterval(0.6)
-        while !(NSApp.keyWindow is HUDPanel) && Date() < deadline {
-            Connect.releaseHUDKey()
+        let deadline = Date().addingTimeInterval(1)
+        while Date() < deadline {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
+        if let stray = Self.strayWindow() { return stray }
         if NSApp.keyWindow is HUDPanel { return nil }
         return "HUD is not key after Phone sync closed (key=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
+    }
+
+    /// Visible windows that are not the HUD, a menu, or a Phosphor window we meant to show.
+    static func strayWindow() -> String? {
+        let strays = NSApp.windows.filter { window in
+            guard window.isVisible else { return false }
+            if window is HUDPanel { return false }
+            let id = window.identifier?.rawValue ?? ""
+            if id == "PhosphorSettings" || id == "PhosphorPhone" { return false }
+            let kind = String(describing: type(of: window))
+            if kind.contains("StatusBar") || kind.contains("Menu") || kind.contains("Tooltip") || kind.contains("ToolTip") {
+                return false
+            }
+            return true
+        }
+        guard !strays.isEmpty else { return nil }
+        let desc = strays.map { window in
+            let kind = String(describing: type(of: window))
+            return "\(kind) '\(window.title)' id=\(window.identifier?.rawValue ?? "") \(Int(window.frame.width))x\(Int(window.frame.height))"
+        }.joined(separator: "; ")
+        return "stray window: \(desc)"
     }
 
     /// Cold-launch logo prompt. Another app is already front. Phosphor must become front.
@@ -2122,6 +2143,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if hit?.acceptsFirstMouse(for: nil) != true {
             return "header hit \(name) does not accept the first click"
         }
+        return nil
+    }
+
+    /// A press held past half a second, then released on empty space, has to leave the menu up.
+    func auditLongPressMenu() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        moveCursorHID(to: point, panel: panel)
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        var openAfterRelease = false
+        let up = Timer(timeInterval: 0.55, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: point) }
+        }
+        let check = Timer(timeInterval: 0.85, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                openAfterRelease = HUDPanel.menuIsOpen
+                menu?.cancelTracking()
+            }
+        }
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+            RunLoop.current.add(up, forMode: mode)
+            RunLoop.current.add(check, forMode: mode)
+        }
+        postHID(.rightMouseDown, at: point)
+        _ = deliverOne(.rightMouseDown, within: 2)
+        up.invalidate()
+        check.invalidate()
+        menu?.cancelTracking()
+        discardRightMouse(until: Date().addingTimeInterval(0.1))
+        if !openAfterRelease { return "long press menu closed when the button came up" }
         return nil
     }
 
