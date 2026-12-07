@@ -386,11 +386,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if HUDPanel.onRightClick?(event) == true { return nil }
             return event
         }
-        // The menu opened on the press. Delivering the release dismisses it.
-        NSEvent.addLocalMonitorForEvents(matching: .rightMouseUp) { event in
-            if HUDPanel.menuIsOpen { return nil }
-            return event
-        }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
             let hit = window.contentView?.hitTest(event.locationInWindow)
@@ -1551,8 +1546,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
         // An earlier click can leave a mouse-up queued. Menu tracking treats that as the release.
-        panel.contentView?.menu?.cancelTracking()
-        statusItem?.menu?.cancelTracking()
         discardRightMouse(until: Date().addingTimeInterval(0.15))
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"

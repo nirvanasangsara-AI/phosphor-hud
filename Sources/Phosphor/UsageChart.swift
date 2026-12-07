@@ -453,9 +453,6 @@ final class DayCardHoverSurface: NSView {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
     }
-
-    override func rightMouseUp(with event: NSEvent) {}
-
     var frames: [String: CGRect] = [:]
     var tips: [String: String] = [:]
     var onInside: ((Bool) -> Void)?
@@ -666,9 +663,6 @@ private struct ChartPointer: NSViewRepresentable {
             if HUDPanel.onRightClick?(event) == true { return }
             super.rightMouseDown(with: event)
         }
-
-        override func rightMouseUp(with event: NSEvent) {}
-
         var onMove: ((CGPoint?) -> Void)?
         var onClick: ((CGPoint) -> Void)?
 

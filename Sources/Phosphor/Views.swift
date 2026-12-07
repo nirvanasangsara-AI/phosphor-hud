@@ -1550,8 +1550,6 @@ final class HoverTipHost: NSView {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
     }
-
-    override func rightMouseUp(with event: NSEvent) {}
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         NotificationCenter.default.addObserver(self, selector: #selector(hideFromNote), name: HUDTips.hideAnchors, object: nil)
