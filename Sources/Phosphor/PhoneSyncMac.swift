@@ -183,7 +183,7 @@ final class PhoneSyncService {
 
 /// The pairing window: QR, code, and the on/off switch. Sync stays off until this is turned on.
 @MainActor
-final class PhoneSyncPanel: NSObject {
+final class PhoneSyncPanel: NSObject, NSWindowDelegate {
     static let shared = PhoneSyncPanel()
     private var window: NSWindow?
     private weak var store: UsageStore?
@@ -196,17 +196,80 @@ final class PhoneSyncPanel: NSObject {
         self.store = store
         if window == nil { build() }
         refresh()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        Connect.holdHUDKey()
+        guard let window else { return }
+        let deadline = Date().addingTimeInterval(0.8)
+        while Date() < deadline {
+            Connect.activateFront()
+            window.makeKeyAndOrderFront(nil)
+            if window.isKeyWindow { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 
     func noteSnapshots() { if window?.isVisible == true { refresh() } }
+
+    func windowWillClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
+        Connect.releaseHUDKey(closing: notification.object as? NSWindow)
+    }
+
+    func windowDidClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
+        Connect.releaseHUDKey(closing: notification.object as? NSWindow)
+        DispatchQueue.main.async {
+            self.orderOutAttachments(of: self.window)
+            Connect.releaseHUDKey()
+        }
+        // AppKit can put the field editor back in its own titled window on the next turn.
+        // That window is the default 300 by 200 content size, which measures about 306 by 226.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.orderOutAttachments(of: self?.window)
+        }
+    }
+
+    /// Cmd-W closes the phone window. A child or a panel it spawned must not stay up.
+    private func orderOutAttachments(of phone: NSWindow?) {
+        guard let phone else { return }
+        for child in phone.childWindows ?? [] {
+            phone.removeChildWindow(child)
+            child.orderOut(nil)
+        }
+        for window in NSApp.windows where window !== phone && window.parent === phone {
+            window.orderOut(nil)
+        }
+        // Ordering out every other window also takes down the status item. The next
+        // context menu then gets a process notification and closes immediately.
+        // The leftover is the field editor's own titled window: content 300 by 200,
+        // frame about 306 by 226.
+        guard NSApp.modalWindow == nil else { return }
+        for window in NSApp.windows where window.isVisible && window !== phone && !Self.keep(window) {
+            let editor = (window.firstResponder as? NSText)?.isFieldEditor == true
+            let w = window.frame.width
+            let h = window.frame.height
+            let strayFrame = abs(w - 306) < 8 && abs(h - 226) < 8 && window.styleMask.contains(.titled)
+            if editor || strayFrame {
+                window.makeFirstResponder(nil)
+                window.orderOut(nil)
+            }
+        }
+    }
+
+    private static func keep(_ window: NSWindow) -> Bool {
+        if window is HUDPanel { return true }
+        let id = window.identifier?.rawValue ?? ""
+        if id == "PhosphorSettings" || id == "PhosphorPhone" { return true }
+        let kind = String(describing: type(of: window))
+        return kind.contains("StatusBar") || kind.contains("Menu") || kind.contains("Tooltip") || kind.contains("ToolTip")
+    }
 
     private func build() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 460),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = T.t("phone.title")
+        w.identifier = NSUserInterfaceItemIdentifier("PhosphorPhone")
         w.isReleasedWhenClosed = false
+        w.delegate = self
         let root = NSView(frame: w.contentRect(forFrameRect: w.frame))
         toggle.title = T.t("phone.enable")
         toggle.target = self
@@ -214,6 +277,8 @@ final class PhoneSyncPanel: NSObject {
         toggle.frame = NSRect(x: 24, y: 400, width: 310, height: 24)
         image.frame = NSRect(x: 90, y: 180, width: 180, height: 180)
         image.imageScaling = .scaleProportionallyUpOrDown
+        codeLabel.refusesFirstResponder = true
+        addressLabel.refusesFirstResponder = true
         codeLabel.frame = NSRect(x: 24, y: 140, width: 312, height: 28)
         codeLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .semibold)
         codeLabel.alignment = .center
@@ -222,6 +287,7 @@ final class PhoneSyncPanel: NSObject {
         addressLabel.alignment = .center
         addressLabel.maximumNumberOfLines = 2
         let help = NSTextField(wrappingLabelWithString: T.t("phone.help"))
+        help.refusesFirstResponder = true
         help.frame = NSRect(x: 24, y: 48, width: 312, height: 44)
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor

@@ -44,12 +44,18 @@ final class UsageStore: ObservableObject {
     private var bag = Set<AnyCancellable>()
     private static var alertMemoryFile: URL { Paths.support.appendingPathComponent("alerts-memory.json") }
     static var alertSettingsFile: URL { Paths.config.appendingPathComponent(AlertSettings.file) }
+    /// One copy for the menu and for Settings. A change in either place updates the other.
+    @Published var alertSettings: AlertSettings {
+        didSet { persistAlertSettings() }
+    }
     private let demoSource = DemoSource()
 
     /// Fixed order for the native three; everything else is sorted by name.
     private let order = ["claude", "codex", "antigravity", "grok", "grokbot", "copilot", "muse"]
 
     init(demo: Bool) {
+        let loaded = (try? Data(contentsOf: Self.alertSettingsFile)).map(AlertSettings.decode) ?? AlertSettings()
+        self.alertSettings = loaded
         self.demo = demo
         self.history = History(persist: !demo)
         self.logs = UsageLogs(load: !demo)
@@ -73,14 +79,11 @@ final class UsageStore: ObservableObject {
            let m = try? JSONDecoder().decode(AlertMemory.self, from: d) { alertMemory = m }
     }
 
-    /// Notification settings from ~/.config/phosphor/alerts.json (defaults when absent).
-    var alertSettings: AlertSettings {
-        get { (try? Data(contentsOf: Self.alertSettingsFile)).map(AlertSettings.decode) ?? AlertSettings() }
-        set {
-            try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
-            let e = JSONEncoder(); e.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try? e.encode(newValue).write(to: Self.alertSettingsFile, options: .atomic)
-        }
+    private func persistAlertSettings() {
+        try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try? encoder.encode(alertSettings).write(to: Self.alertSettingsFile, options: .atomic)
     }
 
     func start() {
@@ -107,12 +110,21 @@ final class UsageStore: ObservableObject {
         }
     }
 
+    private var refreshQueued = false
+
     func refresh() {
-        guard !refreshing else { return }
+        if refreshing {
+            refreshQueued = true
+            return
+        }
         refreshing = true
         Task {
             let loaded = await self.loadSnapshots()
             self.applyLoadedSnapshots(loaded)
+            if self.refreshQueued {
+                self.refreshQueued = false
+                self.refresh()
+            }
         }
     }
 
@@ -170,7 +182,7 @@ final class UsageStore: ObservableObject {
     }
 
     private func applyLoadedSnapshots(_ loaded: [ProviderSnapshot]) {
-        let annotated = decorate(history.annotate(loaded))
+        let annotated = decorate(history.annotate(withSavedSubscriptions(loaded)))
         narrate(annotated)
         snapshots = sorted(annotated)
         lastRefresh = Date()
@@ -216,10 +228,54 @@ final class UsageStore: ObservableObject {
         }
     }
 
-    /// Default order, Google rows together, and whatever order the user dragged rows into.
+    /// A saved plan replaces whatever row is already on screen, including one built before the save.
+    private func withSavedSubscriptions(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
+        SubscriptionRows.apply(snaps) { id in Prefs.shared.subscription(for: id) }
+    }
+
+    /// Puts a just-saved subscription on screen before the next full refresh returns.
+    func showSubscription(id: String) {
+        guard let spec = ProviderCatalog.spec(id) else { return }
+        let note = Prefs.shared.subscription(for: id)
+        let snap = ExtraSources.subscriptionSnapshot(spec, plan: note.plan, renewal: note.renewal)
+        if let i = snapshots.firstIndex(where: { $0.id == id }) { snapshots[i] = snap }
+        else { snapshots.append(snap) }
+        snapshots = sorted(snapshots)
+    }
+
+    private func tierValue(_ id: String, in snaps: [ProviderSnapshot]) -> Int {
+        guard let snap = snaps.first(where: { $0.id == id }) else { return RowOrdering.Tier.unused.rawValue }
+        return Self.tier(of: snap).rawValue
+    }
+
+    static func tier(of snap: ProviderSnapshot) -> RowOrdering.Tier {
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        let usage = snap.windows.contains { window in
+            if window.label == "LIVE" || window.label == "RENEW" { return false }
+            switch window.measure {
+            case .quota: return window.usedPercent > 0 || window.gauged
+            case .meter(let used, _): return used > 0
+            case .balance(let left, let total, _): return (total ?? left) > 0
+            }
+        }
+        let saved = Prefs.shared.subscription(for: base)
+        let hasPlan = !(snap.plan ?? "").isEmpty || !saved.plan.isEmpty
+        let evidence = registryInstalled(base) || !saved.plan.isEmpty || !saved.renewal.isEmpty
+        return RowOrdering.tier(base: base, connected: snap.isConnected, readableUsage: usage,
+                                hasPlan: hasPlan, evidence: evidence)
+    }
+
+    private static func registryInstalled(_ id: String) -> Bool {
+        let registry = ProviderRegistry.shared
+        return registry.installed[id] != nil || registry.detected[id] != nil
+    }
+
+    /// Default order is usage, then a saved plan, then a row that needs connecting.
     private func sorted(_ snaps: [ProviderSnapshot]) -> [ProviderSnapshot] {
         let names = Dictionary(snaps.map { ($0.id, $0.info.name) }, uniquingKeysWith: { a, _ in a })
-        let ids = RowOrdering.sort(snaps.map(\.id), defaultOrder: order, custom: Prefs.shared.rowOrder) { names[$0] ?? $0 }
+        let ids = RowOrdering.sort(snaps.map(\.id), defaultOrder: order, custom: Prefs.shared.rowOrder, name: { names[$0] ?? $0 }) {
+            self.tierValue($0, in: snaps)
+        }
         let byID = Dictionary(snaps.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ids.compactMap { byID[$0] }
     }
@@ -361,7 +417,7 @@ final class UsageStore: ObservableObject {
         let snap = logs.snapshot
         let detected = registry.detected
         var sources: [UsageSource] = registry.enabledExtras.map {
-            ExtraSources.source(for: $0, evidence: detected[$0.id], logs: snap)
+            ExtraSources.source(for: $0, evidence: detected[$0.id] ?? registry.installed[$0.id], logs: snap)
         }
         for p in registry.profiles {
             let info = ProviderInfo.lookup(p.id)
@@ -390,7 +446,7 @@ final class UsageStore: ObservableObject {
                                       price: price, credits: credits, source: a.screenSource ?? a.source,
                                       checkedAt: a.screenCheckedAt ?? accountsAt)
         }
-        let export = EventsExport.build(inputs)
+        let export = EventsExport.build(inputs, language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
         guard let data = try? export.encoded() else { return }
         try? FileManager.default.createDirectory(at: Paths.config, withIntermediateDirectories: true)
         try? data.write(to: Paths.config.appendingPathComponent(EventsExport.fileName), options: .atomic)
@@ -442,9 +498,28 @@ final class UsageStore: ObservableObject {
 
     /// Opens the official sign-in for `id` and polls just that provider until it connects.
     func connect(_ id: String) {
+        let base = String(id.split(separator: "@").first ?? Substring(id))
+        switch ServiceConnect.kind(for: base) {
+        case .subscription:
+            Connect.editSubscription(base) { [weak self] in
+                self?.showSubscription(id: base)
+                self?.refresh()
+            }
+            return
+        case .apiKey:
+            Connect.editKey(base) { [weak self] in
+                Task { @MainActor in
+                    await ProviderRegistry.shared.rescan()
+                    self?.refresh()
+                }
+            }
+            return
+        case .cli, nil:
+            break
+        }
         let name = snapshots.first { $0.id == id }?.info.name ?? ProviderInfo.lookup(id).name
-        switch Connect.start(id, name: name) {
-        case .unsupported: return
+        switch Connect.start(base, name: name) {
+        case .unsupported, .cancelled: return
         case .alreadyOpen: break          // window brought to front; keep the current note
         case .opened:
             connectNotes[id] = id == "muse"
@@ -490,9 +565,27 @@ final class UsageStore: ObservableObject {
     }
 
     /// Snapshots that should be drawn given current prefs.
+    /// Family members share the best tier, so a group is either all in the list or all in the fold.
+    private func shownTier(_ snap: ProviderSnapshot, among snaps: [ProviderSnapshot]) -> Int {
+        var tiers: [String: Int] = [:]
+        for s in snaps where Prefs.shared.display(for: s.id) != .hidden {
+            tiers[String(s.id.split(separator: "@").first ?? Substring(s.id))] = Self.tier(of: s).rawValue
+        }
+        let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+        return RowOrdering.unitTier(base, tiers: tiers)
+    }
+
+    var unused: [ProviderSnapshot] {
+        snapshots.filter { snap in
+            Prefs.shared.display(for: snap.id) != .hidden && shownTier(snap, among: snapshots) == RowOrdering.Tier.unused.rawValue
+        }
+    }
+
     var visible: [ProviderSnapshot] {
         let p = Prefs.shared
-        return snapshots.filter { p.include($0) }.map { s in
+        return snapshots.filter { snap in
+            p.display(for: snap.id) != .hidden && shownTier(snap, among: snapshots) != RowOrdering.Tier.unused.rawValue
+        }.map { s in
             guard let a = accounts[s.id], a.planOverridden, let plan = a.plan else { return s }
             var s = s; s.planOverride = plan; return s
         }
@@ -563,21 +656,40 @@ final class UsageStore: ObservableObject {
                            price: a.monthlyPrice.map { Fmt.money($0, a.currency) },
                            credits: a.credits.compactMap { c in c.expires.map { .init(title: c.title, amount: c.amount.isEmpty ? nil : c.amount, expires: $0) } })
         }
-        let fired = AlertEngine.evaluate(quotas: quotas, bills: bills, settings: alertSettings, memory: &alertMemory)
-        for a in fired { notify(title: a.title, body: a.body) }
+        let fired = AlertEngine.evaluate(quotas: quotas, bills: bills, settings: alertSettings, memory: &alertMemory,
+                                         language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
+        let sound = AlertDelivery.requestsSound(userEnabled: alertSettings.soundEnabled)
+        if !fired.isEmpty { notify(fired, sound: sound) }
         try? FileManager.default.createDirectory(at: Paths.support, withIntermediateDirectories: true)
         try? JSONEncoder().encode(alertMemory).write(to: Self.alertMemoryFile, options: .atomic)
     }
 
-    private func notify(title: String, body: String) {
-        // UNUserNotificationCenter needs a real .app bundle.
+    /// One authorization for the whole refresh. The silent path never sets the default alert:
+    /// on this macOS, leaving the sound unset or setting it to nil still plays sound 4096.
+    private func notify(_ alerts: [UsageAlert], sound: Bool) {
         guard Bundle.main.bundleIdentifier != nil else { return }
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { granted, _ in
+        let options: UNAuthorizationOptions = AlertDelivery.requestsSound(userEnabled: sound) ? [.alert, .sound] : [.alert]
+        UNUserNotificationCenter.current().requestAuthorization(options: options) { granted, _ in
             guard granted else { return }
-            let c = UNMutableNotificationContent()
-            c.title = title
-            c.body = body
-            UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
+            for alert in alerts {
+                let c = UNMutableNotificationContent()
+                c.title = alert.title
+                c.body = alert.body
+                if AlertDelivery.playsSystemAlert(userEnabled: sound) {
+                    c.sound = .default
+                    c.interruptionLevel = .active
+                } else {
+                    c.interruptionLevel = .passive
+                    c.sound = UNNotificationSound(named: UNNotificationSoundName(AlertDelivery.silentSoundName))
+                }
+                let request = UNNotificationRequest(identifier: alert.key, content: c, trigger: nil)
+                UNUserNotificationCenter.current().add(request)
+            }
         }
+    }
+
+    /// A failure the user can read on the panel. Never a system beep.
+    func note(_ text: String) {
+        say(text, .warn, at: Date())
     }
 }
