@@ -129,8 +129,10 @@ final class HeaderShield: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        let local = convert(point, from: superview)
-        return bounds.contains(local) ? self : nil
+        // Left drags are taken in HUDPanel.sendEvent. A right-click has to fall through
+        // to the host, which is the view that keeps the menu up. Claiming the hit here
+        // drops the first right-click while another app is front.
+        return nil
     }
 
     override func rightMouseDown(with event: NSEvent) {

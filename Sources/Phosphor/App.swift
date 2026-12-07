@@ -2581,11 +2581,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         let tracked = contextMenuEvent(event, local: local, panel: panel)
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
-        // The header's tracking menu closes when the button comes up. Show it again so
-        // it stays. A cancel while the button is still held does not open a second one.
-        if !HUDPanel.menuIsOpen, NSEvent.pressedMouseButtons & 0x2 == 0 {
-            menu.popUp(positioning: nil, at: local, in: view)
-        }
         return true
     }
 
