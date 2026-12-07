@@ -129,16 +129,17 @@ final class HeaderShield: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // Left drags are taken in HUDPanel.sendEvent. A right-click has to fall through
-        // to the host, which is the view that keeps the menu up. Claiming the hit here
-        // drops the first right-click while another app is front.
-        return nil
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
     }
 
     override func rightMouseDown(with event: NSEvent) {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
     }
+
+    /// The press opened the menu. The release has to leave it up.
+    override func rightMouseUp(with event: NSEvent) {}
 
     /// The header sits above the SwiftUI host, so a wheel over it would otherwise stop here.
     override func scrollWheel(with event: NSEvent) {
@@ -204,6 +205,9 @@ final class HUDChrome: NSView, HeaderShieldHost {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
     }
+
+    override func rightMouseUp(with event: NSEvent) {}
+
     let host: NSView
     let headerShield = HeaderShield(frame: .zero)
     private var layingOut = false
@@ -283,6 +287,8 @@ final class QuietHost<Content: View>: NSHostingView<Content> {
         if HUDPanel.onRightClick?(event) == true { return }
         super.rightMouseDown(with: event)
     }
+
+    override func rightMouseUp(with event: NSEvent) {}
 
     /// hitTest returns this view so the first click is not dropped. A wheel then has to be
     /// forwarded to the SwiftUI scroll view underneath, or neither a trackpad nor a posted

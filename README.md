@@ -160,7 +160,7 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 
 ## 0.4.49
 
-Release candidate. A right-click on the header, the body, or the footer opens the menu and leaves it open after the button comes up, including when the pointer was already there and another app is in front. A dialog focuses its first text field when it opens, and the whole typed string stays. Escape still closes it.
+Release candidate. A right-click on the header, the body, or the footer opens the menu and leaves it open after the button comes up, including when the pointer was already there and another app is in front. A dialog focuses its first text field when it opens, and the whole typed string stays. Escape still closes it. A trackpad flick that stops just short of the top settles at the top.
 
 ## 0.4.48
 

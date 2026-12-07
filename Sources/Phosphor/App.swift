@@ -386,6 +386,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if HUDPanel.onRightClick?(event) == true { return nil }
             return event
         }
+        // The menu opened on the press. Delivering the release dismisses it.
+        NSEvent.addLocalMonitorForEvents(matching: .rightMouseUp) { event in
+            if HUDPanel.menuIsOpen { return nil }
+            return event
+        }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
             let hit = window.contentView?.hitTest(event.locationInWindow)
@@ -1545,6 +1550,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
+        // An earlier click can leave a mouse-up queued. Menu tracking treats that as the release.
+        panel.contentView?.menu?.cancelTracking()
+        statusItem?.menu?.cancelTracking()
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
@@ -2038,6 +2047,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// The menu has to still be open after the button comes up.
     func auditRestingHeaderClick() -> String? {
         guard let panel else { return "no panel" }
+        defer {
+            NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        }
         prepareHUDForClicks(panel)
         let zones: [(String, NSPoint)] = [
             ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
@@ -2084,8 +2096,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         up.invalidate()
         check.invalidate()
         menu?.cancelTracking()
-        // A leftover mouse-up would dismiss the next menu as soon as it opened.
-        _ = deliverMouse(until: Date().addingTimeInterval(0.05), matching: [.rightMouseUp, .rightMouseDown])
+        // The button has to end up, and that mouse-up must not be waiting for the next menu.
+        postHID(.rightMouseUp, at: screen)
+        discardRightMouse(until: Date().addingTimeInterval(0.2))
         if !openAfterRelease { return "\(name) menu did not stay open after release" }
         return nil
     }
@@ -2327,6 +2340,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return false
     }
 
+    /// Drop queued right-button events. Sending them opens or dismisses a menu.
+    private func discardRightMouse(until limit: Date) {
+        let mask: NSEvent.EventTypeMask = [.rightMouseDown, .rightMouseUp, .rightMouseDragged]
+        while Date() < limit {
+            guard NSApp.nextEvent(matching: mask, until: Date().addingTimeInterval(0.02),
+                                 inMode: .default, dequeue: true) != nil else { continue }
+        }
+    }
+
     private func deliverMouse(until limit: Date, matching mask: NSEvent.EventTypeMask) -> Int {
         var count = 0
         while Date() < limit {
@@ -2555,7 +2577,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard panel.frame.insetBy(dx: -2, dy: -2).contains(screen) else { return false }
             local = panel.convertPoint(fromScreen: screen)
         }
-        if panel.providerKey(at: local) != nil { return false }
+        // A provider row has its own menu. The header, and the rest of the chrome, does not.
+        if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         // A click that arrives while a menu is already up closes that menu and opens this one.
         if menuTracking {

@@ -2,7 +2,7 @@ Phosphor 0.4.49
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
 
-A right-click on the header, the body, or the footer opens the menu and leaves it open, including when another app is in front. A dialog focuses its first text field, and the whole typed string stays.
+A right-click on the header, the body, or the footer opens the menu and leaves it open, including when another app is in front. A dialog focuses its first text field, and the whole typed string stays. A trackpad flick that stops just short of the top settles at the top.
 
 Phosphor 0.4.48
 
