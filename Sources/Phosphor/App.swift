@@ -1549,6 +1549,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         pump(0.15)
         NSApp.keyWindow?.makeFirstResponder(nil)
         bringFinderFront()
+        // A mouse-up left from the previous click dismisses this menu as soon as it opens.
+        discardRightMouse(until: Date().addingTimeInterval(0.2))
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
             submenuAuditNote = "Finder was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
@@ -2000,6 +2002,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         if headerOpened < 48 { return "rapid header right-clicks \(headerOpened)/48 (\(headerProblem ?? ""))" }
+        panel.contentView?.menu?.cancelTracking()
+        menuTracking = false
+        discardRightMouse(until: Date().addingTimeInterval(0.2))
         return nil
     }
 
