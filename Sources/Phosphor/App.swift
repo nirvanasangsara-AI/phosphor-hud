@@ -2571,9 +2571,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A provider row has its own menu. The header, and the rest of the chrome, does not.
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
-        // A second press while this menu is tracking must not dismiss it. The release
-        // and a hover into a submenu both arrive before the press that opened it returns.
-        if menuTracking { return true }
+        // A second press while this menu is tracking has to reach the menu.
+        // Cancelling here, or swallowing the event, closes it before a submenu can open.
+        if menuTracking { return false }
         menuTracking = true
         defer { menuTracking = false }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
