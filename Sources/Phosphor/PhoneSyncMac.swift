@@ -238,17 +238,20 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         for window in NSApp.windows where window !== phone && window.parent === phone {
             window.orderOut(nil)
         }
-        // The field editor can outlive the phone window as its own titled window.
-        // Its content rect is the 300 by 200 default, so the frame measures about 306 by 226.
-        for window in NSApp.windows {
-            guard let editor = window.firstResponder as? NSText, editor.isFieldEditor else { continue }
-            window.makeFirstResponder(nil)
-        }
-        // Command-W used to leave that window on screen. Drop anything that is not the HUD or a menu.
+        // Ordering out every other window also takes down the status item. The next
+        // context menu then gets a process notification and closes immediately.
+        // The leftover is the field editor's own titled window: content 300 by 200,
+        // frame about 306 by 226.
         guard NSApp.modalWindow == nil else { return }
-        for window in NSApp.windows where window.isVisible && !Self.keep(window) {
-            window.makeFirstResponder(nil)
-            window.orderOut(nil)
+        for window in NSApp.windows where window.isVisible && window !== phone && !Self.keep(window) {
+            let editor = (window.firstResponder as? NSText)?.isFieldEditor == true
+            let w = window.frame.width
+            let h = window.frame.height
+            let strayFrame = abs(w - 306) < 8 && abs(h - 226) < 8 && window.styleMask.contains(.titled)
+            if editor || strayFrame {
+                window.makeFirstResponder(nil)
+                window.orderOut(nil)
+            }
         }
     }
 
