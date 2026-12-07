@@ -1989,13 +1989,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
         moveCursorHID(to: header, panel: panel)
         frontOtherApp()
+        panel.orderFrontRegardless()
         var headerOpened = 0
+        var headerProblem: String?
         for index in 1...48 {
-            if hidRightClick(at: header, named: "rapid header \(index)", panel: panel, hold: 0.05, move: false) == nil {
+            if let problem = hidRightClick(at: header, named: "rapid header \(index)", panel: panel, hold: 0.05, move: false) {
+                headerProblem = headerProblem ?? problem
+            } else {
                 headerOpened += 1
             }
         }
-        if headerOpened < 48 { return "rapid header right-clicks \(headerOpened)/48" }
+        if headerOpened < 48 { return "rapid header right-clicks \(headerOpened)/48 (\(headerProblem ?? ""))" }
         return nil
     }
 
