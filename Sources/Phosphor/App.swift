@@ -1545,6 +1545,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
+        NSApp.keyWindow?.makeFirstResponder(nil)
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {

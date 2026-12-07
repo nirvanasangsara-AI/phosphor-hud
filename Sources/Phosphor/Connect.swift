@@ -133,6 +133,8 @@ enum Connect {
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
         stillUp.open = false
+        // End editing before the window goes away. A leftover field editor swallows the next menu.
+        alert.window.makeFirstResponder(nil)
         retire(alert, seen: seen)
         textGates[ObjectIdentifier(alert)] = nil
         return response
