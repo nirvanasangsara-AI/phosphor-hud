@@ -122,20 +122,50 @@ pub fn window_label(seconds: Option<f64>) -> String {
     format!("{}M", (s / 60.0).round() as i64)
 }
 
-/// Claude Code `api/oauth/usage` body.
-pub fn claude_usage(obj: &Value) -> ParsedQuota {
+/// `default_claude_max_20x` is Ultra. `default_claude_max_5x` is Max.
+pub fn claude_plan(subscription_type: Option<&str>, rate_limit_tier: Option<&str>) -> Option<String> {
+    let tier = rate_limit_tier.unwrap_or("").to_ascii_lowercase().replace('-', "_");
+    if tier.contains("max_20x") || tier.contains("max20x") {
+        return Some("Ultra".into());
+    }
+    if tier.contains("max_5x") || tier.contains("max5x") {
+        return Some("Max".into());
+    }
+    let kind = subscription_type
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .replace('-', "_")
+        .replace("claude_", "");
+    match kind.as_str() {
+        "" => None,
+        "ultra" => Some("Ultra".into()),
+        "max" => Some("Max".into()),
+        "pro" => Some("Pro".into()),
+        "team" => Some("Team".into()),
+        "enterprise" => Some("Enterprise".into()),
+        other => Some(capitalized(other)),
+    }
+}
+
+/// Claude Code `api/oauth/usage` body. Ultra with no 5-hour window shows the week only.
+pub fn claude_usage(obj: &Value, plan: Option<&str>) -> ParsedQuota {
     let mut out = Vec::new();
     let five = obj.get("five_hour").filter(|v| v.is_object());
-    out.push(ParsedWindow::quota(
-        "5H",
-        five.and_then(|w| w.get("utilization"))
-            .and_then(json_f64)
-            .unwrap_or(0.0),
-        five.and_then(|w| w.get("resets_at"))
-            .and_then(epoch_from_value),
-        Some(18000.0),
-        five.is_some(),
-    ));
+    let ultra = plan
+        .map(|p| p.eq_ignore_ascii_case("Ultra"))
+        .unwrap_or(false);
+    if five.is_some() || !ultra {
+        out.push(ParsedWindow::quota(
+            "5H",
+            five.and_then(|w| w.get("utilization"))
+                .and_then(json_f64)
+                .unwrap_or(0.0),
+            five.and_then(|w| w.get("resets_at"))
+                .and_then(epoch_from_value),
+            Some(18000.0),
+            five.is_some(),
+        ));
+    }
     if let Some(w) = obj.get("seven_day").filter(|v| v.is_object()) {
         if let Some(u) = w.get("utilization").and_then(json_f64) {
             out.push(ParsedWindow::quota(
@@ -299,14 +329,33 @@ pub fn copilot_usage(obj: &Value) -> ParsedQuota {
         Some("Free".into())
     } else {
         obj.get("copilot_plan").and_then(Value::as_str).map(|s| {
-            if s == "individual" {
-                "Individual".into()
+            if s == "individual" || s == "pro" {
+                "Pro".into()
+            } else if s == "pro_plus" || s == "pro+" {
+                "Pro+".into()
             } else {
                 capitalized(s)
             }
         })
     };
     ParsedQuota { windows, plan }
+}
+
+fn grok_plan(tier: Option<&str>) -> Option<String> {
+    let raw = tier?.trim();
+    if raw.is_empty() {
+        return None;
+    }
+    let key = raw
+        .to_ascii_lowercase()
+        .replace('-', "")
+        .replace(' ', "")
+        .replace('_', "");
+    Some(match key.as_str() {
+        "supergrok" => "SuperGrok".into(),
+        "supergrokheavy" => "SuperGrok Heavy".into(),
+        _ => raw.to_string(),
+    })
 }
 
 /// Grok CLI billing body (`format=credits`).
@@ -354,11 +403,11 @@ pub fn grok_usage(obj: &Value, now: f64) -> ParsedQuota {
         (Some(s), Some(e)) => Some(e - s),
         _ => None,
     };
-    let plan = obj
-        .get("subscription_tier")
-        .and_then(Value::as_str)
-        .or_else(|| cfg.get("subscriptionTier").and_then(Value::as_str))
-        .map(capitalized);
+    let plan = grok_plan(
+        obj.get("subscription_tier")
+            .and_then(Value::as_str)
+            .or_else(|| cfg.get("subscriptionTier").and_then(Value::as_str)),
+    );
     ParsedQuota {
         windows: vec![ParsedWindow::quota(
             window_label(secs),

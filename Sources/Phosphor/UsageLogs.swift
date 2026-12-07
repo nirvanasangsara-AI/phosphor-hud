@@ -15,6 +15,17 @@ final class UsageLogs: ObservableObject {
     }
 
     @Published private(set) var daily: [UsageLedger.DayTotal] = []
+    /// Chart bars for the current day and cost mode. A redraw reads this instead of rebuilding it.
+    struct ChartPicture {
+        var day: String
+        var cost: Bool
+        var slots: [String]
+        var bars: [ChartBar]
+    }
+    private var chartCache: [Bool: ChartPicture] = [:]
+    private var chartDay = ""
+    /// How many times the bars were built. A hidden HUD must not add to this.
+    static var chartBuilds = 0
     /// True when the chart is adding every Mac's ledger, not only this one.
     @Published private(set) var allMacs = false
     /// One line per Mac for the chart window. Empty unless more than this Mac is included.
@@ -154,6 +165,43 @@ final class UsageLogs: ObservableObject {
         Task { await updatePricesIfStale(force: true) }
     }
 
+    /// Bars for the chart. Built again only when the day, the cost mode, or the ledger changes.
+    func chart(cost: Bool, now: Date = Date()) -> ChartPicture {
+        let day = DayKey.of(now)
+        if chartDay == day, let hit = chartCache[cost] { return hit }
+        if chartDay != day {
+            chartCache.removeAll()
+            chartDay = day
+        }
+        Self.chartBuilds += 1
+        let slots = UsageChartModel.slots(now: now, tz: .current)
+        let bars = UsageChartModel.bars(slots: slots, totals: daily, cost: cost)
+        let picture = ChartPicture(day: day, cost: cost, slots: slots, bars: bars)
+        chartCache[cost] = picture
+        return picture
+    }
+
+    private func publishDaily(_ rows: [UsageLedger.DayTotal]) {
+        daily = rows
+        chartCache.removeAll()
+        chartDay = ""
+    }
+
+    private var lineCache: [String: String?] = [:]
+    private var lineStamp = ""
+
+    /// The line for one row. Rebuilt only when the stamp (ledger, language) changes.
+    func cachedLine(id: String, stamp: String, compute: () -> String?) -> String? {
+        if lineStamp != stamp {
+            lineStamp = stamp
+            lineCache.removeAll()
+        }
+        if let hit = lineCache[id] { return hit }
+        let value = compute()
+        lineCache[id] = value
+        return value
+    }
+
     func services(on day: String) -> [UsageLedger.DayServiceUse] {
         shown.services(on: day, prices: prices)
     }
@@ -196,7 +244,7 @@ final class UsageLogs: ObservableObject {
             : ledger.days
         shown = view
         if demoDaily == nil {
-            daily = view.dailyTotals(prices: prices)
+            publishDaily(view.dailyTotals(prices: prices))
             let keys = Set(UsageChartModel.slots(now: Date(), tz: .current))
             let shares = combined
                 ? HostLedgers.shares(local: ledger, localHost: localHost, localName: localName, peers: peers, dayKeys: keys, prices: prices, now: Date())
@@ -240,7 +288,7 @@ final class UsageLogs: ObservableObject {
             }
         }
         demoDaily = out
-        daily = out
+        publishDaily(out)
         priced = 1
         priceOrigin = "demo"
         priceError = nil
