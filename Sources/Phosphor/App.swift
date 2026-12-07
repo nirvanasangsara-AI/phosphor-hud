@@ -2084,6 +2084,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         up.invalidate()
         check.invalidate()
         menu?.cancelTracking()
+        // A leftover mouse-up would dismiss the next menu as soon as it opened.
+        _ = deliverMouse(until: Date().addingTimeInterval(0.05), matching: [.rightMouseUp, .rightMouseDown])
         if !openAfterRelease { return "\(name) menu did not stay open after release" }
         return nil
     }
