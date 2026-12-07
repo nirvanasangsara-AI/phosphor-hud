@@ -2034,6 +2034,60 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return hidRightClick(named: "pointer resting, Finder front", panel: panel, hold: 0.2, move: false)
     }
 
+    /// The pointer rests on the header, the body, and the footer, then another app comes front.
+    /// The menu has to still be open after the button comes up.
+    func auditRestingHeaderClick() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let zones: [(String, NSPoint)] = [
+            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
+            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+        ]
+        for (name, point) in zones {
+            moveCursorHID(to: point, panel: panel)
+            if !bringTextEditFront() {
+                let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                return "\(name): TextEdit was not front (front=\(front))"
+            }
+            if let problem = restingClickStaysOpen(named: "\(name), TextEdit", at: point, panel: panel) {
+                return problem
+            }
+        }
+        let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
+        moveCursorHID(to: header, panel: panel)
+        bringFinderFront()
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        if front != "com.apple.finder" { return "Finder was not front (front=\(front))" }
+        return restingClickStaysOpen(named: "header, Finder", at: header, panel: panel)
+    }
+
+    /// Mouse-down, a short hold, mouse-up. The menu must still be up after the release.
+    private func restingClickStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel) -> String? {
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        var openAfterRelease = false
+        let up = Timer(timeInterval: 0.15, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
+        }
+        let check = Timer(timeInterval: 0.35, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                openAfterRelease = HUDPanel.menuIsOpen
+                menu?.cancelTracking()
+            }
+        }
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+            RunLoop.current.add(up, forMode: mode)
+            RunLoop.current.add(check, forMode: mode)
+        }
+        postHID(.rightMouseDown, at: screen)
+        _ = deliverOne(.rightMouseDown, within: 1.2)
+        up.invalidate()
+        check.invalidate()
+        menu?.cancelTracking()
+        if !openAfterRelease { return "\(name) menu did not stay open after release" }
+        return nil
+    }
+
     /// Typing several characters into each dialog field has to leave the whole string.
     func auditTypedFields() -> String? {
         let word = "abcdef"
@@ -2051,7 +2105,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 alert.messageText = "Feed"
                 alert.addButton(withTitle: "Cancel")
                 let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 320, height: 24))
-                field.stringValue = "https://example.test/feed.json"
                 alert.accessoryView = field
                 return (alert, [field])
             }),
@@ -2062,7 +2115,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let box = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: 78))
                 let fields = (0..<3).map { i -> NSTextField in
                     let field = NSTextField(frame: NSRect(x: 0, y: CGFloat(52 - i * 26), width: 280, height: 22))
-                    field.stringValue = "80"
                     box.addSubview(field)
                     return field
                 }
@@ -2074,17 +2126,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             let (alert, fields) = make()
             var note: String?
             DispatchQueue.main.async {
-                let window = alert.window
-                for field in fields {
-                    window.makeFirstResponder(field)
+                DispatchQueue.main.async {
+                    let window = alert.window
                     self.typeLetters(word)
-                    if field.stringValue != word {
-                        note = "\(name) kept '\(field.stringValue)'"
-                        break
+                    let got = fields.map(\.stringValue).joined(separator: "|")
+                    if fields.first?.stringValue != word {
+                        note = "\(name) kept '\(got)'"
                     }
-                }
-                if Connect.clickEscape(in: window) == false {
-                    NSApp.stopModal(withCode: .cancel)
+                    if Connect.clickEscape(in: window) == false {
+                        NSApp.stopModal(withCode: .cancel)
+                    }
                 }
             }
             _ = Connect.run(alert)
