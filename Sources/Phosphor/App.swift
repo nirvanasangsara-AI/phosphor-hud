@@ -2116,19 +2116,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    /// The header must not be its own hit target. The host is the view that accepts the
-    /// first click while another app is front. The shield claiming it turns that click
-    /// into activation and no menu.
+    /// The view under the header has to accept the first click while another app is front.
+    /// A SwiftUI child returns false, and the window server then drops the right-click.
     private func headerClaimsFirstClick(_ panel: HUDPanel) -> String? {
         panel.layoutIfNeeded()
         guard let chrome = panel.contentView else { return "no chrome" }
         let local = NSPoint(x: chrome.bounds.midX, y: chrome.bounds.maxY - 12)
         let hit = chrome.hitTest(chrome.convert(local, to: chrome.superview))
-        let host = (chrome as? HUDChrome)?.host
         let name = hit.map { String(describing: type(of: $0)) } ?? "nil"
-        if hit !== host {
-            return "header hit \(name), want the host that accepts the first click"
-        }
         if hit?.acceptsFirstMouse(for: nil) != true {
             return "header hit \(name) does not accept the first click"
         }

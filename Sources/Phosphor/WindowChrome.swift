@@ -129,10 +129,8 @@ final class HeaderShield: NSView {
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
-        // The shield only paints the header. Claiming the click makes the first
-        // right-click activate the app and drop the menu. The host underneath
-        // accepts that click, the same way the body does.
-        return nil
+        let local = convert(point, from: superview)
+        return bounds.contains(local) ? self : nil
     }
 
     override func rightMouseDown(with event: NSEvent) {
