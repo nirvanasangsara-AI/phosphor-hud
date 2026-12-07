@@ -366,14 +366,17 @@ enum Connect {
         guard let field = firstTextField(in: window.contentView) else { return false }
         window.initialFirstResponder = field
         if field.currentEditor() != nil { return true }
-        // The app may not be front. The field only keeps focus after activation and
-        // after the window is key. Stop once the field is editing so a later call
+        // The app may not be front. Focus sticks only after it is active and the
+        // window is key. Activating again once that is true notifies the status item
+        // and closes a later menu. Stop once the field is editing so a later call
         // does not select the whole string.
-        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
-        NSApp.activate(ignoringOtherApps: true)
-        if #available(macOS 14, *) { NSApp.activate() }
+        if !NSApp.isActive {
+            if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
+            NSApp.activate(ignoringOtherApps: true)
+            if #available(macOS 14, *) { NSApp.activate() }
+        }
         window.orderFrontRegardless()
-        if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        if window.canBecomeKey, !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
         window.makeFirstResponder(field)
         return field.currentEditor() != nil
     }

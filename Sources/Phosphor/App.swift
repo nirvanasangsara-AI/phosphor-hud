@@ -2087,9 +2087,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: 0.15, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
-        let check = Timer(timeInterval: 0.35, repeats: false) { _ in
+        let check = Timer(timeInterval: 0.35, repeats: true) { _ in
             MainActor.assumeIsolated {
-                openAfterRelease = HUDPanel.menuIsOpen
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
                 menu?.cancelTracking()
             }
         }
@@ -2258,9 +2258,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: 0.55, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: point) }
         }
-        let check = Timer(timeInterval: 0.85, repeats: false) { _ in
+        let check = Timer(timeInterval: 0.85, repeats: true) { _ in
             MainActor.assumeIsolated {
-                openAfterRelease = HUDPanel.menuIsOpen
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
                 menu?.cancelTracking()
             }
         }
