@@ -118,6 +118,7 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         window.orderFrontRegardless()
         if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        _ = focusFirstField(in: window)
         let stillUp = ShowGate()
         DispatchQueue.main.async {
             guard stillUp.open else { return }
@@ -365,10 +366,16 @@ enum Connect {
         guard let field = firstTextField(in: window.contentView) else { return false }
         window.initialFirstResponder = field
         if field.currentEditor() != nil { return true }
-        // Activating on each retry notifies the status item, and that notification
-        // closes the next context menu while another app is front.
-        if window.canBecomeKey, !window.isKeyWindow { window.makeKey() }
-        return window.makeFirstResponder(field)
+        // The app may not be front. The field only keeps focus after activation and
+        // after the window is key. Stop once the field is editing so a later call
+        // does not select the whole string.
+        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
+        NSApp.activate(ignoringOtherApps: true)
+        if #available(macOS 14, *) { NSApp.activate() }
+        window.orderFrontRegardless()
+        if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        window.makeFirstResponder(field)
+        return field.currentEditor() != nil
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons

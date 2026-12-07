@@ -1,3 +1,9 @@
+Phosphor 0.4.51
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+A short right-click opens the menu and leaves it open, including the first click after another app is in front. A long press does the same on the header, the body, and the footer. A dialog that opens while another app is front focuses its first text field, so typing immediately enters the whole string.
+
 Phosphor 0.4.50
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.

@@ -2237,11 +2237,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         menu?.cancelTracking()
         postHID(.rightMouseUp, at: screen)
         discardRightMouse(until: Date().addingTimeInterval(0.15))
-        if singleMenu && sessions > 1 {
-            return "\(name) short press opened \(sessions) menus"
-        }
         if !openAfterRelease {
-            return "\(name) menu did not stay open after release (sessions=\(sessions))"
+            let extra = singleMenu && sessions > 1 ? " and opened \(sessions) menus" : ""
+            return "\(name) menu did not stay open after release (sessions=\(sessions)\(extra))"
         }
         return nil
     }
@@ -2880,12 +2878,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
         keepMenuBar()
-        if !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // The pointer may already be inside when another app becomes front, so mouseEntered
-        // never runs. Activating on this same turn then drops the menu. Open it during the
-        // press, and become active on the next tracking turn so a submenu still follows.
+        // makeKey activates on this same turn. While another app is front that activation
+        // closes the menu before a short press can finish, so the click is missed. Open
+        // during the press, and become active on the next tracking turn.
         if NSApp.isActive {
+            if !panel.isKeyWindow { panel.makeKey() }
             NSApp.activate(ignoringOtherApps: true)
         } else {
             DispatchQueue.main.async { [weak self] in
@@ -2908,7 +2906,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             // empty space closes it too. Show the menu again from a fresh mouse-down.
             let notification = up?.type.rawValue == 21
             let early = notification && dt < 0.35 && !menuChoseItem
-            let released = !menuChoseItem && (up?.type == .rightMouseUp || (notification && dt >= 0.4 && dt < 1.2))
+            // A short click's mouse-up is part of showing the menu. Opening another menu
+            // on that release replaces it, and the press never appears. Only a long hold
+            // closes the menu when the button comes up, and that one is shown again.
+            let released = !menuChoseItem && up?.type == .rightMouseUp && dt >= 0.45 && dt < 1.2
             if DialogAudit.enabled && hops == 1 {
                 let kind = up.map { String(describing: $0.type) } ?? "none"
                 print(String(format: "menu pop %.2fs early=%d released=%d event=%@",
@@ -2936,10 +2937,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.
     private func discardQueuedRightMouseUp() {
         let mask: NSEvent.EventTypeMask = [.rightMouseUp]
-        let until = Date().addingTimeInterval(0.01)
-        var dropped = 0
-        while dropped < 8, NSApp.nextEvent(matching: mask, until: until, inMode: .default, dequeue: true) != nil {
-            dropped += 1
+        for mode in [RunLoop.Mode.eventTracking, .default] {
+            let until = Date().addingTimeInterval(0.02)
+            var dropped = 0
+            while dropped < 8, NSApp.nextEvent(matching: mask, until: until, inMode: mode, dequeue: true) != nil {
+                dropped += 1
+            }
         }
     }
 
