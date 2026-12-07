@@ -1548,10 +1548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
         NSApp.keyWindow?.makeFirstResponder(nil)
-        menuTracking = false
-        panel.contentView?.menu?.cancelTracking()
         bringFinderFront()
-        discardRightMouse(until: Date().addingTimeInterval(0.15))
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
             submenuAuditNote = "Finder was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
@@ -1989,9 +1986,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05, move: index == 1) == nil { opened += 1 }
         }
         if opened < 48 { return "rapid right-clicks \(opened)/48" }
-        panel.contentView?.menu?.cancelTracking()
-        menuTracking = false
-        discardRightMouse(until: Date().addingTimeInterval(0.15))
         return nil
     }
 
