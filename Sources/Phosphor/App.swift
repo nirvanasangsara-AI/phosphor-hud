@@ -1565,9 +1565,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
-        // A field editor left over from a dialog swallows the next menu. It has to be gone
-        // before Finder is front and the click starts.
-        endStrayFieldEditor()
+        // Any first responder left over from a dialog, not only the field editor, swallows
+        // the next menu once another app is front. Clear it before Finder activates.
+        NSApp.keyWindow?.makeFirstResponder(nil)
         menuTracking = false
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
@@ -2698,11 +2698,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         defer {
             if menuGeneration == generation { menuTracking = false }
         }
-        // The dialog focus timer can leave the shared field editor in the key window.
-        // While that editor is first responder, popUpContextMenu returns without a menu.
-        endStrayFieldEditor()
-        // A mouse-up left in the queue from the previous click ends this menu immediately.
-        discardQueuedRightMouseUp()
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
@@ -2742,14 +2737,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             NSMenu.popUpContextMenu(menu, with: again, for: view)
         }
         return true
-    }
-
-    /// The shared field editor stays first responder after a dialog closes and swallows the next menu.
-    private func endStrayFieldEditor() {
-        for window in NSApp.windows {
-            guard let editor = window.firstResponder as? NSText, editor.isFieldEditor else { continue }
-            window.makeFirstResponder(nil)
-        }
     }
 
     /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.
