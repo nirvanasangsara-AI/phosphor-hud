@@ -223,8 +223,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var wallSince: Date?
     private var hoverInside = false
     private var menuTracking = false
-    /// Bumped on every menu open. A menu that is closing must not clear a newer one.
-    private var menuGeneration = 0
     /// A header double-click folded the panel while the pointer was still on it.
     /// Hover must not open it again until the pointer leaves.
     private var headerFoldPinned = false
@@ -1547,7 +1545,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
-        NSApp.keyWindow?.makeFirstResponder(nil)
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
@@ -2608,16 +2605,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         // A click that arrives while a menu is already up closes that menu and opens this one.
-        // The closing menu's defer must not clear the session this click is about to start.
-        menuGeneration += 1
-        let generation = menuGeneration
         if menuTracking {
             menu.cancelTracking()
+            menuTracking = false
         }
         menuTracking = true
-        defer {
-            if menuGeneration == generation { menuTracking = false }
-        }
+        defer { menuTracking = false }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
         // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.

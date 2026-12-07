@@ -329,9 +329,10 @@ enum Connect {
 
     static func beginFieldFocus(in window: NSWindow) {
         focusTimer?.invalidate()
+        let deadline = Date().addingTimeInterval(1.5)
         let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
             MainActor.assumeIsolated {
-                guard window.isVisible, NSApp.modalWindow === window || front?.window === window else {
+                if !window.isVisible || Date() > deadline || (NSApp.modalWindow !== window && front?.window !== window) {
                     focusTimer?.invalidate()
                     focusTimer = nil
                     return
