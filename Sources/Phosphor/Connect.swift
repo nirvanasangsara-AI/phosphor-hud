@@ -365,11 +365,9 @@ enum Connect {
         guard let field = firstTextField(in: window.contentView) else { return false }
         window.initialFirstResponder = field
         if field.currentEditor() != nil { return true }
-        if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
-        NSApp.activate(ignoringOtherApps: true)
-        window.level = .statusBar
-        window.orderFrontRegardless()
-        if window.canBecomeKey, !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
+        // Activating on each retry notifies the status item, and that notification
+        // closes the next context menu while another app is front.
+        if window.canBecomeKey, !window.isKeyWindow { window.makeKey() }
         return window.makeFirstResponder(field)
     }
 
