@@ -1,0 +1,62 @@
+name: Phosphor
+options:
+  bundleIdPrefix: com.phosphor.hud.ios
+  deploymentTarget:
+    iOS: "17.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "0.4.51"
+    CURRENT_PROJECT_VERSION: "326"
+    PHOSPHOR_BUNDLE_ID: com.phosphor.hud.ios
+    PHOSPHOR_APP_GROUP: group.$(PHOSPHOR_BUNDLE_ID)
+    CODE_SIGN_STYLE: Automatic
+    TARGETED_DEVICE_FAMILY: "1"
+targets:
+  Phosphor:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - Shared
+      - path: ../Sources/PhosphorCore/PhoneSync.swift
+        type: file
+    dependencies:
+      - target: PhosphorWidget
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PHOSPHOR_BUNDLE_ID)
+        INFOPLIST_FILE: Config/App.plist
+        CODE_SIGN_ENTITLEMENTS: Config/PhoneSync.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  PhosphorWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Widget
+      - Shared
+      - path: ../Sources/PhosphorCore/PhoneSync.swift
+        type: file
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(PHOSPHOR_BUNDLE_ID).widget
+        INFOPLIST_FILE: Config/Widget.plist
+        CODE_SIGN_ENTITLEMENTS: Config/PhoneSync.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+  PhosphorTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies:
+      - target: Phosphor
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Phosphor:
+    build:
+      targets:
+        Phosphor: all
+    test:
+      targets: [PhosphorTests]
