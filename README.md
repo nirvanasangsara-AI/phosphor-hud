@@ -26,7 +26,7 @@ Finder에서 Phosphor를 마우스 오른쪽 단추로 클릭하고 **열기**�
 
 macOS 15 이상에서는 시스템 설정 > 개인정보 보호 및 보안으로 가서 **그래도 열기**를 눌러도 됩니다.
 
-한 번 이렇게 열면 다음부터는 그대로 실행됩니다. 메뉴 맨 위와 사용량 패널 아래의 `Φ · Phosphor · 0.4.10`에서 설치한 버전을 확인할 수 있습니다. 이 브랜치의 `VERSION`은 0.4.10입니다. 0.4.0에는 업데이트 메뉴가 없습니다. 0.4.10은 테스트 빌드입니다. Phosphor.dmg 또는 Phosphor.zip으로 한 번 설치합니다. 공개 최신 릴리스는 0.4.1이라서 메뉴의 **업데이트**는 이 초안을 받지 않습니다.
+한 번 이렇게 열면 다음부터는 그대로 실행됩니다. 메뉴 맨 위와 사용량 패널 아래의 `Φ · Phosphor · 0.4.48`에서 설치한 버전을 확인할 수 있습니다. 이 브랜치의 `VERSION`은 0.4.48입니다. 0.4.0에는 업데이트 메뉴가 없습니다. 0.4.48은 테스트 빌드입니다. Phosphor.dmg 또는 Phosphor.zip으로 한 번 설치합니다. 공개 최신 릴리스는 0.4.37이라서 메뉴의 **업데이트**는 이 초안을 받지 않습니다.
 
 ---
 
@@ -50,7 +50,7 @@ In Finder, right-click Phosphor and choose **Open**. When the dialog appears, cl
 
 On macOS 15 and later you can also open System Settings, go to Privacy & Security, and click **Open Anyway**.
 
-After that first launch it opens normally. The top line of the menu and the bottom of the usage panel read `Φ · Phosphor · 0.4.10`. This branch's `VERSION` file is 0.4.10. 0.4.0 has no Update item. 0.4.10 is a test build. Install it once from Phosphor.dmg or Phosphor.zip. The public latest release is still 0.4.1, so **Update** does not offer this draft.
+After that first launch it opens normally. Right-click the HUD background, or press Command-Shift-M, to open the full menu when the menu-bar icon is hidden in the overflow. The top line of the menu and the bottom of the usage panel read `Φ · Phosphor · 0.4.48`. This branch's `VERSION` file is 0.4.48. 0.4.0 has no Update item. 0.4.48 is a test build. Install it once from Phosphor.dmg or Phosphor.zip. The public latest release is 0.4.37, so **Update** does not offer this draft.
 
 ---
 
@@ -118,7 +118,7 @@ npm install
 npm run build
 ```
 
-`npm run build` reads the repo [`VERSION`](VERSION) file and stamps it on the installer and the window. On this branch the title and the tray menu say `Phosphor 0.4.10`. A new `VERSION` shows up on the next build. The Windows HUD uses the same three fold modes, with the Korean names on the pin and the menu, and keeps the top-left corner when the window height changes.
+`npm run build` reads the repo [`VERSION`](VERSION) file and stamps it on the installer and the window. On this branch the title and the tray menu say `Phosphor 0.4.48`. A new `VERSION` shows up on the next build. The Windows HUD uses the same three fold modes. The language menu switches the pin, fold menu, rank, and update line. English is the default. The window keeps the top-left corner when its height changes.
 
 The NSIS installer is under `windows/phosphor-hud/src-tauri/target/release/bundle/nsis/`. A portable `Phosphor.exe` is next to it in `target/release/`. GitHub Actions on `windows-latest` builds the same thing and uploads it as an artifact. Rust and Node are only needed if you build it yourself.
 
@@ -157,6 +157,154 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 - Themes, Korean UI, menu-bar percent, calendar export, and local git commit counts are still Mac-only.
 - Alerts show inside the HUD. There is no Windows toast yet.
 - The window is translucent, but WebView2 does not match the Mac material, and some machines draw a thin light edge.
+
+## 0.4.48
+
+Release candidate. A header drag no longer overflows the stack, including a press that does not move the window. The first right-click still opens the menu when the pointer was already over the HUD as another app came forward. Typing into a dialog field keeps the whole string, and Escape closes the dialog.
+
+## 0.4.47
+
+Release candidate. The first right-click opens the menu during the press, including just after launch, after another app is front, after Settings closes, and when right-clicks follow each other immediately. Submenu hover still works while Finder is in front, including when the pointer crosses another row. Phosphor stays a menu-bar app the whole time: there is no Dock icon while Settings or a connect dialog is open, or after one closes.
+
+## 0.4.46
+
+Release candidate. The first right-click after launch opens the menu, and submenu hover still works while Finder is in front. Phosphor stays a menu-bar app: there is no Dock icon after a right-click, Command-Shift-M, or Hide. Reset window size keeps the default width on the right edge, and a panel taller than the screen scrolls so the header and footer stay reachable. The build records the branch commit.
+
+## 0.4.45
+
+Release candidate. Context-menu submenus open on hover while another app is in front, including when the pointer crosses another row on the way. The menu that just opened is in the accessibility tree. The app icon is a Phosphor mark filling the macOS icon. Reset window size returns to the default width and keeps a window that was on the right edge there after relaunch. A scroll wheel or trackpad moves the HUD when the content is taller than the window.
+
+## 0.4.44
+
+Release candidate. The first right-click opens the menu while Phosphor is inactive, including just after launch and while another app is in front. Walking the accessibility tree does not show a hidden HUD or close the hide note. A visible idle HUD does not keep redrawing. Connect dialogs draw a logo or a monogram. The app has an icon. The menu and the footer read `Φ · Phosphor · 0.4.44`, and the build records its commit.
+
+## 0.4.43
+
+Release candidate. The first right-click opens the menu. Connect dialogs draw the service logo, or a monogram when no logo is installed. Hiding the HUD stops the usage redraws. The sound checkbox follows the menu. Return on an empty GitHub account or feed field keeps the current value. Save and open panels open in the centre. An accessibility client cannot show a hidden HUD or close the hide note.
+
+## 0.4.42
+
+Release candidate. Choosing Automatic from the menu does not tuck a panel that is sitting on an edge, and a restored window does not tuck on launch. A menu also dismisses the row tooltip, so it cannot cover the first rows.
+
+## 0.4.41
+
+Release candidate. The hide note closes without crashing, and its background is readable. Answering a Connect dialog removes that window. Settings opens above the HUD, activates Phosphor, and its title follows the language. The sound checkbox updates when clicked. The panel does not poll while the pointer is still. The first right-click opens the menu. The top item says Show HUD. The folder picker says Choose and opens in the centre.
+
+## 0.4.40
+
+Release candidate. Command-Shift-M is a system hotkey and ignores Caps Lock. CI checks that the hotkey is registered. Carbon does not deliver a session-posted chord, so a MacBook confirms it: TextEdit in front, Caps Lock on, press Command-Shift-M. The HUD shows and the hide note closes. The first Hide shows a note, not a dialog. Show, the menu bar, the Dock, OK, Return, and Escape all close that note. Escape and Command-W close only windows that have a close button. An update zip is kept only when its SHA-256 matches the GitHub digest.
+
+## 0.4.39
+
+Test build only. Command-Shift-M is a system hotkey, so Caps Lock does not block it and no Input Monitoring prompt is required. The first Hide shows a note with OK. The note is not a dialog: OK, Return, Escape, a few seconds, or showing the HUD all close it, and the window is gone afterward. Update downloads the GitHub zip only after its SHA-256 matches the digest on the release. The phone stores its pairing token in encrypted preferences. GitHub Actions are pinned, and the build jobs do not get write access to the repository.
+
+## 0.4.38
+
+Test build only. Command-Shift-M is a system hotkey, so it shows the HUD while another app is front. The first Hide shows a note that names that hotkey. The note closes on its own, and showing the HUD closes it too. It is not a dialog.
+
+## 0.4.37
+
+Test build only. A double-click on the header folds the panel. The first press waits, so the second press is not lost inside the drag. A press that moves still drags.
+
+## 0.4.36
+
+Test build only. The whole header accepts a drag, including the center and the right side while another app window sits underneath. A clear pixel there no longer passes the click through. Flush top-right matches the other corners.
+
+## 0.4.35
+
+Test build only. The header always drags, including flush with a wall and just under the menu bar. A drop on the left display edge stays there instead of being pushed in by the Dock inset.
+
+## 0.4.34
+
+Test build only. A double-click that does not collapse the window no longer leaves a tuck waiting. The next drop on a wall stays open after the pointer leaves. Hide and Show still go through the menu actions.
+
+## 0.4.33
+
+Test build only. A drop no longer hides the HUD. The strip, including the resize band and the left row grip, drags the window. Diagonal drags land on the corner they were released on.
+
+## 0.4.32
+
+Test build only. Edge snap is 10 points, only when the pointer is released, and it eases into place. The panel hides only after it is parked on an edge and the pointer leaves. Pulling a hidden edge out continues as a free drag. Option turns snapping off.
+
+## 0.4.31
+
+Test build only. Replit is a subscription row. You type Core or Pro and a renewal date. The row opens the usage page, and billing is a second link. Credits are the plan's monthly allowance from the pricing page, not a live balance.
+
+## 0.4.30
+
+Test build only. The launch prompt activates Phosphor while another app is front. The hide hint OK button takes one click. Empty Return is silent. Settings and Phone sync hand the keyboard back to the HUD. A cursor jump onto a tucked edge opens it. A tall panel released at 35 percent of the screen stays there.
+
+## 0.4.29
+
+Test build only. The receipt save panel uses the same path as export, so Cancel clicks register. Return writes the file. Dialogs activate the app and hand the keyboard back to the HUD. The first hover opens the right edge. A blank account, feed, or plan does not replace the saved value. Vertical drags move freely and snap only on release. Claude Max 20x is labeled Ultra.
+
+## 0.4.28
+
+Test build only. Thresholds, key confirmation, and the receipt save panel are key when they open. The HUD does not take the keyboard back. The first hover on a left or bottom-left edge opens the panel.
+
+## 0.4.27
+
+Test build only. Thresholds and key confirmation no longer crash. The Hide HUD hint is a one-button dialog, and the panel hides after it closes. The receipt save panel takes the keyboard. Tooltips appear at about 0.3 seconds.
+
+## 0.4.26
+
+Test build only. The packaged app includes its logo bundle and no longer crashes a few seconds after launch. Tooltips wait 0.3 seconds. Dialogs opened from the menu are key, so Return and Escape work. Korean 2-Set still triggers Command-W, Command-Shift-M, Command-Shift-J, and Command-Q. Hide HUD shows how to bring the panel back.
+
+## 0.4.25
+
+Test build only. A refresh no longer plays the system alert sound. Hover cards and tooltips open at about 0.3 seconds, and a card uses the same Today figure as its row. Logos are inside the app. Settings is a window. Command-W hides the panel, and Command-Shift-M or the Dock icon brings it back. Saving a receipt asks where to put the file. A panel on the bottom-left edge tucks after the pointer leaves.
+
+## 0.4.24
+
+Test build only. Launch and refresh no longer play the system alert sound.
+
+## 0.4.23
+
+Test build only. The menu shows each shortcut on the right. Command-comma opens the menu, Command-W closes the panel or a dialog, and Command-Q quits. Cancel stays the default on connect confirmations. About Phosphor shows the version.
+
+## 0.4.22
+
+Test build only. Compact view (간단히 보기) draws each service as one line: logo, name, remaining percent or balance, a thin bar, and the reset countdown. The usage chart, monthly total, and GitHub strip stay. Command-Shift-J toggles it. The full view stays the default. A top-edge strip sits just under the menu bar. A docked panel can be dragged onto another edge. A service with no install, key, or env var stays in the unused fold, and a company group follows its best row.
+
+## 0.4.21
+
+Test build only. Dragging the panel to a screen edge, including a corner or the edge under the menu bar, tucks it. The pointer on that edge opens it, a click keeps it open, and a drag moves it. Services with no evidence of use sit in one folded line. Rows with usage come before plan-only rows, then rows that need connecting.
+
+## 0.4.20
+
+Test build only. OpenAI, Claude, and Google rows that share a company sit in one group. An API row is inside that group. A company with only one row stays a single row. Subscription and API labels stay on the rows.
+
+## 0.4.19
+
+Test build only. Connect's Cancel button is the Return key. Accounts, alert thresholds, themes, and calendar export use in-app dialogs and do not create files until you confirm. Reading Claude reset credits shows what it found.
+
+## 0.4.18
+
+Test build only. Connect asks before it opens Terminal or a sign-in page, and it never installs a CLI. Korean mode keeps product names and environment variables and translates the words around them. Double-click collapse opens on hover, and a panel on a screen edge tucks into that edge.
+
+## 0.4.17
+
+Test build only. Korean mode covers the HUD strings that were still English. The menu uses one word for services and one word for collapse. Notification toggles are saved. Command-Shift-M, or a right-click on the HUD background, opens the full menu when the menu-bar icon is hidden.
+
+## 0.4.16
+
+Test build only. The menu is a short list: Show or hide, Refresh, then Services, Display, Activity, and About. Quit stays at the bottom. English and Korean use the same tree.
+
+## 0.4.15
+
+Test build only. Google AI is one group. Dragging the reorder handle saves the row order and does not move the window. A saved Suno or Perplexity plan replaces the renewal line immediately. The chart legend stays within two lines.
+
+## 0.4.14
+
+Test build only. Clicking an unconnected row opens that service's own key page, CLI login, or plan fields. A saved Suno or Perplexity plan shows immediately. The service list and HUD start in alphabetical order. Chart legend names stay on one line. Quit cancels in-flight Keychain lookups.
+
+## 0.4.13
+
+Test build only. A saved Perplexity Pro or Suno plan shows a row with the plan name, the renewal date and countdown when the date parses, and live usage marked unavailable. Services without a key show an API-key-needed row when Show unavailable or Always show is on. English mode no longer uses the Korean fold and service-list strings. The Windows language menu follows the same split.
+
+## 0.4.12
+
+Test build only. Devin, ElevenLabs, Manus, DeepSeek, HeyGen, LiveAvatar, and Higgsfield read the documented usage endpoints when a key is saved. Perplexity Pro and Suno are subscription rows with a plan and renewal date you type. Numbers the API does not return stay unavailable.
 
 ## 0.4.10
 
@@ -335,11 +483,11 @@ cd phosphor-hud
 
 로그인 없이 화면만 보려면 `dist/Phosphor.app/Contents/MacOS/Phosphor --demo`를 실행합니다. 이 데모에는 실제 계정 데이터가 없습니다.
 
-버전은 저장소 루트의 [`VERSION`](VERSION) 파일 하나입니다. 로컬 빌드와 CI가 같은 파일을 읽고, 메뉴와 사용량 패널에는 `Phosphor 0.4.10`처럼 표시됩니다. 빌드 번호(`CFBundleVersion`)는 git 커밋 수라서 커밋마다 올라갑니다. 릴리스할 때는 `VERSION`을 올린 다음, 그 값과 같은 태그(`v0.4.10`)를 푸시합니다. Actions가 DMG와 zip을 그 릴리스에 붙입니다. 자세한 절차는 [docs/RELEASE.md](docs/RELEASE.md)에 있습니다. 이 브랜치는 테스트 빌드라서 태그를 푸시하지 않습니다.
+버전은 저장소 루트의 [`VERSION`](VERSION) 파일 하나입니다. 로컬 빌드와 CI가 같은 파일을 읽고, 메뉴와 사용량 패널에는 `Φ · Phosphor · 0.4.48`처럼 표시됩니다. 빌드 번호(`CFBundleVersion`)는 git 커밋 수라서 커밋마다 올라갑니다. 릴리스할 때는 `VERSION`을 올린 다음, 그 값과 같은 태그(`v0.4.48`)를 푸시합니다. Actions가 DMG와 zip을 그 릴리스에 붙입니다. 자세한 절차는 [docs/RELEASE.md](docs/RELEASE.md)에 있습니다. 이 브랜치는 테스트 빌드라서 태그를 푸시하지 않습니다.
 
 ## Developers
 
-The commands above build the app locally. `./scripts/build-app.sh` reads [`VERSION`](VERSION) and writes it into the app, so a local build of this branch shows `Phosphor 0.4.10` in the menu and on the usage panel. To publish, bump `VERSION`, merge to `main`, and push a matching tag such as `v0.4.10`. This branch is a test build, so it is not merged and no version tag is pushed. A Homebrew cask template is in [`packaging/homebrew`](packaging/homebrew/phosphor.rb).
+The commands above build the app locally. `./scripts/build-app.sh` reads [`VERSION`](VERSION) and writes it into the app, so a local build of this branch shows `Φ · Phosphor · 0.4.48` in the menu and on the usage panel. To publish, bump `VERSION`, merge to `main`, and push a matching tag such as `v0.4.48`. This branch is a test build, so it is not merged and no version tag is pushed. A Homebrew cask template is in [`packaging/homebrew`](packaging/homebrew/phosphor.rb).
 
 ## 한국어
 

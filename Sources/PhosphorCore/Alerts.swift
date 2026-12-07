@@ -12,6 +12,8 @@ public struct AlertSettings: Codable, Sendable, Hashable {
     public var billDaysBefore = 1
     public var creditEnabled = true
     public var creditDaysBefore = 3
+    /// Off until the user asks. Launch and refresh stay silent.
+    public var soundEnabled = false
     public init() {}
 
     public static let file = "alerts.json"
@@ -20,7 +22,10 @@ public struct AlertSettings: Codable, Sendable, Hashable {
     public static func decode(_ data: Data) -> AlertSettings {
         var s = AlertSettings()
         guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return s }
-        func b(_ k: String, _ v: inout Bool) { if let x = o[k] as? Bool { v = x } }
+        func b(_ k: String, _ v: inout Bool) {
+            if let x = o[k] as? Bool { v = x }
+            else if let n = o[k] as? NSNumber { v = n.boolValue }
+        }
         func d(_ k: String, _ v: inout Double) { if let x = (o[k] as? NSNumber)?.doubleValue { v = x } }
         func i(_ k: String, _ v: inout Int) { if let x = (o[k] as? NSNumber)?.intValue { v = x } }
         b("warnEnabled", &s.warnEnabled); d("warnAt", &s.warnAt)
@@ -28,8 +33,21 @@ public struct AlertSettings: Codable, Sendable, Hashable {
         b("resetEnabled", &s.resetEnabled); d("resetFrom", &s.resetFrom)
         b("billEnabled", &s.billEnabled); i("billDaysBefore", &s.billDaysBefore)
         b("creditEnabled", &s.creditEnabled); i("creditDaysBefore", &s.creditDaysBefore)
+        b("soundEnabled", &s.soundEnabled)
         return s
     }
+}
+
+/// Whether a delivered notification may play the system alert (sound 4096).
+/// Off by default. The system alert is attached only after the user turns sound on, once per alert.
+public enum AlertDelivery {
+    /// Bundled silence. Assigning this stops macOS from substituting the default alert when sound is unset.
+    public static let silentSoundName = "silence.wav"
+
+    public static func requestsSound(userEnabled: Bool) -> Bool { userEnabled }
+
+    /// True only for the opted-in sound. The silent path must not use the default alert.
+    public static func playsSystemAlert(userEnabled: Bool) -> Bool { userEnabled }
 }
 
 public struct QuotaReading: Sendable, Hashable, Codable {
@@ -80,7 +98,8 @@ public enum AlertEngine {
     static func bucket(_ d: Date?) -> String { d.map { String(Int($0.timeIntervalSince1970 / 3600)) } ?? "x" }
 
     public static func evaluate(quotas: [QuotaReading], bills: [BillingReading], settings s: AlertSettings,
-                                memory: inout AlertMemory, now: Date = Date(), tz: TimeZone = .current) -> [UsageAlert] {
+                                memory: inout AlertMemory, now: Date = Date(), tz: TimeZone = .current,
+                                language: AppLanguage = .english) -> [UsageAlert] {
         var out: [UsageAlert] = []
         func fire(_ a: UsageAlert) {
             guard memory.sent[a.key] == nil else { return }
@@ -90,24 +109,25 @@ public enum AlertEngine {
         for q in quotas {
             let prev = memory.last[q.key]
             let cycle = bucket(q.resetsAt)
-            let resetIn = q.resetsAt.map { " Resets in \(countdown($0, now))." } ?? ""
+            let resetIn = q.resetsAt.map { " " + L10n.text("alert.resetsIn", language: language, countdown($0, now, language)) } ?? ""
+            let at = L10n.text("alert.at", language: language, q.providerName, q.window, "\(Int(q.used))")
             if s.criticalEnabled, q.used >= s.criticalAt {
                 fire(UsageAlert(kind: .critical, key: "crit.\(q.key).\(cycle)",
-                           title: "\(q.providerName) \(q.window) at \(Int(q.used))%",
-                           body: "Critical (≥\(Int(s.criticalAt))%).\(resetIn)"))
+                           title: at,
+                           body: L10n.text("alert.critical", language: language, "\(Int(s.criticalAt))") + resetIn))
                 memory.sent["warn.\(q.key).\(cycle)"] = memory.sent["warn.\(q.key).\(cycle)"] ?? now  // don't also warn
             } else if s.warnEnabled, q.used >= s.warnAt {
                 fire(UsageAlert(kind: .warning, key: "warn.\(q.key).\(cycle)",
-                           title: "\(q.providerName) \(q.window) at \(Int(q.used))%",
-                           body: "Passed \(Int(s.warnAt))%.\(resetIn)"))
+                           title: at,
+                           body: L10n.text("alert.passed", language: language, "\(Int(s.warnAt))") + resetIn))
             }
             if s.resetEnabled, let p = prev, p.used >= s.resetFrom, q.used < p.used {
                 let passedReset = p.resetsAt.map { now >= $0 } ?? false
                 let bigDrop = p.used - q.used >= 40 && q.used <= 10
                 if passedReset || bigDrop {
                     fire(UsageAlert(kind: .reset, key: "reset.\(q.key).\(bucket(p.resetsAt)).\(Int(p.used))",
-                               title: "\(q.providerName) \(q.window) reset",
-                               body: "Back to \(Int(q.used))% used (was \(Int(p.used))%)."))
+                               title: L10n.text("alert.resetTitle", language: language, q.providerName, q.window),
+                               body: L10n.text("alert.resetBody", language: language, "\(Int(q.used))", "\(Int(p.used))")))
                 }
             }
             memory.last[q.key] = q
@@ -117,8 +137,8 @@ public enum AlertEngine {
                 let left = bill.timeIntervalSince(now)
                 if left > 0, left <= Double(s.billDaysBefore) * 86_400 {
                     fire(UsageAlert(kind: .bill, key: "bill.\(b.provider).\(DayKey.of(bill, in: tz))",
-                               title: "\(b.providerName) bills \(relativeDay(bill, now, tz))",
-                               body: b.price.map { "Renews at \($0)." } ?? "Subscription renews."))
+                               title: L10n.text("alert.billTitle", language: language, b.providerName, relativeDay(bill, now, tz, language)),
+                               body: b.price.map { L10n.text("alert.renewsAt", language: language, $0) } ?? L10n.text("alert.renews", language: language)))
                 }
             }
             guard s.creditEnabled else { continue }
@@ -126,8 +146,8 @@ public enum AlertEngine {
                 let left = c.expires.timeIntervalSince(now)
                 if left > 0, left <= Double(s.creditDaysBefore) * 86_400 {
                     fire(UsageAlert(kind: .creditExpiry, key: "credit.\(b.provider).\(c.title).\(DayKey.of(c.expires, in: tz))",
-                               title: "\(b.providerName): \(c.title)\(c.amount.map { " \($0)" } ?? "") expires \(relativeDay(c.expires, now, tz))",
-                               body: "Use it before \(countdown(c.expires, now)) runs out."))
+                               title: L10n.text("alert.creditTitle", language: language, b.providerName, c.title, c.amount.map { " \($0)" } ?? "", relativeDay(c.expires, now, tz, language)),
+                               body: L10n.text("alert.creditBody", language: language, countdown(c.expires, now, language))))
                 }
             }
         }
@@ -136,21 +156,17 @@ public enum AlertEngine {
         return out
     }
 
-    static func countdown(_ d: Date, _ now: Date) -> String {
-        let s = max(0, Int(d.timeIntervalSince(now)))
-        let days = s / 86_400, h = (s % 86_400) / 3600, m = (s % 3600) / 60
-        if days > 0 { return "\(days)d \(h)h" }
-        if h > 0 { return "\(h)h \(m)m" }
-        return "\(m)m"
+    static func countdown(_ d: Date, _ now: Date, _ language: AppLanguage) -> String {
+        L10n.countdown(to: d, now: now, language: language)
     }
 
-    static func relativeDay(_ d: Date, _ now: Date, _ tz: TimeZone) -> String {
+    static func relativeDay(_ d: Date, _ now: Date, _ tz: TimeZone, _ language: AppLanguage) -> String {
         var cal = Calendar(identifier: .gregorian); cal.timeZone = tz
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 0
         switch days {
-        case 0: return "today"
-        case 1: return "tomorrow"
-        default: return "in \(days) days"
+        case 0: return L10n.text("alert.today", language: language)
+        case 1: return L10n.text("alert.tomorrow", language: language)
+        default: return L10n.text("alert.inDays", language: language, "\(days)")
         }
     }
 }

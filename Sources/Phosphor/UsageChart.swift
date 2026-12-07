@@ -8,16 +8,19 @@ struct UsageChartView: View {
     @ObservedObject var logs: UsageLogs
     @ObservedObject var prefs = Prefs.shared
     let theme: Theme
+    var extraLegend: [String] = []
     @State private var hoverDay: String?
     @State private var pinnedDay: String?
     @State private var hoverSource: String?
     @State private var hoverFrames: [String: CGRect] = [:]
     @State private var chartInside = false
     @State private var cardInside = false
+    @StateObject private var explain = HoverState()
 
     private let chartHeight: CGFloat = 96
-    private var slots: [String] { UsageChartModel.slots(now: Date(), tz: .current) }
-    private var bars: [ChartBar] { UsageChartModel.bars(slots: slots, totals: logs.daily, cost: showCost) }
+    private var picture: UsageLogs.ChartPicture { logs.chart(cost: showCost) }
+    private var slots: [String] { picture.slots }
+    private var bars: [ChartBar] { picture.bars }
     private var showCost: Bool { prefs.chartCost && logs.pricesReady }
     /// Hover wins so the bar under the pointer is the one on screen. A click keeps that day after the pointer leaves.
     private var shownDay: String? { hoverDay ?? pinnedDay }
@@ -32,15 +35,23 @@ struct UsageChartView: View {
             plotOrStatus
             totals
         }
+        .onHover { explain.hover($0) }
+        .popover(isPresented: explain.presented, arrowEdge: .leading) {
+            ExplainCard(lines: DetailFacts.chart(cost: showCost, scanned: logs.ledgerScannedAt, now: Date()), theme: theme) {
+                explain.cardHover($0)
+            }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
+        }
     }
 
     private var header: some View {
         HStack(spacing: 6) {
-            Text(theme.name(showCost ? "API-equivalent cost · 14 days" : "Tokens · 14 days"))
+            Text(theme.name(showCost ? T.t("hud.chartCost") : T.t("hud.chartTokens")))
                 .font(theme.font(10, .semibold)).foregroundStyle(theme.dim)
             Spacer(minLength: 4)
-            scopeButton(title: showCost ? "tokens" : "cost",
-                        help: "Switch between tokens and estimated API-equivalent cost") {
+            scopeButton(title: T.surface(showCost ? "tokens" : "cost"),
+                        help: T.t("hud.chartToggle")) {
                 prefs.chartCost.toggle()
             }
             scopeButton(title: T.t(logs.allMacs ? "chart.allMacs" : "chart.thisMac"),
@@ -65,7 +76,7 @@ struct UsageChartView: View {
 
     @ViewBuilder private var plotOrStatus: some View {
         if logs.scanning && bars.allSatisfy({ $0.actual == 0 }) {
-            Text(theme.name("Reading local logs… (first scan can take a few minutes)"))
+            Text(theme.name(T.t("hud.readingLogs")))
                 .font(theme.font(9)).foregroundStyle(theme.dim)
         } else {
             plot
@@ -151,7 +162,7 @@ struct UsageChartView: View {
                 }
             }
             if services.isEmpty {
-                Text(theme.name("No usage")).font(theme.font(12)).foregroundStyle(theme.dim)
+                Text(theme.name(T.t("hud.noUsage"))).font(theme.font(12)).foregroundStyle(theme.dim)
             }
             ForEach(services, id: \.source) { service in
                 serviceBlock(service)
@@ -198,7 +209,7 @@ struct UsageChartView: View {
     }
 
     private func dayNotes(day: String, detail: UsageChartModel.DayDetail, services: [UsageLedger.DayServiceUse]) -> [DayCardNotes.Row] {
-        let slots = UsageChartModel.slots(now: Date(), tz: .current)
+        let slots = self.slots
         let sum = slots.reduce(0) { acc, key in
             acc + logs.daily.filter { $0.day == key }.reduce(0) { $0 + $1.tokens }
         }
@@ -254,7 +265,7 @@ struct UsageChartView: View {
     private var weekdayRow: some View {
         HStack(spacing: 0) {
             ForEach(slots, id: \.self) { key in
-                Text(UsageChartModel.weekdayLetter(key, tz: .current))
+                Text(UsageChartModel.weekdayLetter(key, tz: .current, korean: T.language.resolve() == .korean))
                     .font(theme.font(8))
                     .foregroundStyle(key == slots.last ? theme.fg : theme.dim)
                     .frame(maxWidth: .infinity)
@@ -290,14 +301,48 @@ struct UsageChartView: View {
         }
     }
 
+    private func legendChip(_ id: String) -> some View {
+        let name = ProviderInfo.lookup(id).name
+        return HStack(spacing: 2) {
+            Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 4, height: 4)
+            Text(theme.name(name))
+                .font(theme.font(7))
+                .foregroundStyle(theme.dim)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: 72, alignment: .leading)
+        }
+        .fixedSize(horizontal: true, vertical: true)
+        .help(name)
+    }
+
+    private var legendIDs: [String] {
+        var seen = Set<String>()
+        return (sourcesShown + extraLegend).filter { seen.insert($0).inserted }
+    }
+
+    private var legendPack: (shown: [String], overflow: [String]) {
+        let widths = legendIDs.map { id -> CGFloat in
+            let count = min(ProviderInfo.lookup(id).name.count, 12)
+            return CGFloat(count) * 4.2 + 8
+        }
+        let fit = LegendRows.pack(widths: widths, maxWidth: 330, maxLines: 2, spacing: 4, overflowWidth: 28)
+        return (Array(legendIDs.prefix(fit.shown)), Array(legendIDs.dropFirst(fit.shown)))
+    }
+
     private var legend: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 8) {
-                ForEach(sourcesShown, id: \.self) { id in
-                    HStack(spacing: 3) {
-                        Circle().fill(theme.tint(ProviderInfo.lookup(id))).frame(width: 6, height: 6)
-                        Text(theme.name(ProviderInfo.lookup(id).name)).font(theme.font(8)).foregroundStyle(theme.dim)
-                    }
+        let pack = legendPack
+        return VStack(alignment: .leading, spacing: 2) {
+            ChipWrap(spacing: 4, lineSpacing: 2) {
+                ForEach(pack.shown, id: \.self) { id in
+                    legendChip(id)
+                }
+                if !pack.overflow.isEmpty {
+                    Text("+\(pack.overflow.count)")
+                        .font(theme.font(7, .semibold))
+                        .foregroundStyle(theme.dim)
+                        .lineLimit(1)
+                        .help(pack.overflow.map { ProviderInfo.lookup($0).name }.joined(separator: ", "))
                 }
             }
             if logs.hostShares.count > 1 {
@@ -314,9 +359,9 @@ struct UsageChartView: View {
                     .font(theme.font(9, .semibold)).foregroundStyle(theme.warn).lineLimit(1)
             } else {
                 HStack(spacing: 8) {
-                    summary("Today", logs.total(days: 1))
-                    summary("7D", logs.total(days: 7))
-                    summary("30D", logs.total(days: 30))
+                    summary(T.t("hud.today"), logs.total(days: 1))
+                    summary(T.t("hud.seven"), logs.total(days: 7))
+                    summary(T.t("hud.thirty"), logs.total(days: 30))
                 }
             }
         }
@@ -324,14 +369,8 @@ struct UsageChartView: View {
     }
 
     private var helpText: String {
-        let whereFrom = logs.allMacs
-            ? "Combined from each Mac that has published a ledger. "
-            : "This Mac only. "
-        return whereFrom
-            + "Tokens counted from Claude Code / Codex / Gemini CLI / Cline / Roo Code logs, priced at "
-            + "API list rates (LiteLLM's public price table). Subscriptions don't bill this way: it shows what the same "
-            + "use would cost on the API. Models without a list price are counted but not priced. "
-            + "A tiny today bar is drawn taller so it stays visible; the Today number is the real amount."
+        let whereFrom = logs.allMacs ? T.t("hud.chartWhereAll") : T.t("hud.chartWhereOne")
+        return whereFrom + T.t("hud.chartTip")
     }
 
     private func color(for bar: ChartBar) -> Color {
@@ -359,6 +398,50 @@ private struct HoverFrameKey: PreferenceKey {
     static var defaultValue: [String: CGRect] = [:]
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
+/// Legend chips wrap as whole items. A name stays on one line and truncates instead of breaking.
+struct ChipWrap: SwiftUI.Layout {
+    var spacing: CGFloat = 8
+    var lineSpacing: CGFloat = 3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: SwiftUI.Layout.Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .greatestFiniteMagnitude
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var rowHeight: CGFloat = 0
+        var used: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > 0, x + size.width > maxWidth {
+                used = max(used, x - spacing)
+                x = 0
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
+        used = max(used, max(0, x - spacing))
+        return CGSize(width: min(used, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: SwiftUI.Layout.Subviews, cache: inout ()) {
+        var x = bounds.minX
+        var y = bounds.minY
+        var rowHeight: CGFloat = 0
+        for subview in subviews {
+            let size = subview.sizeThatFits(.unspecified)
+            if x > bounds.minX, x + size.width > bounds.maxX {
+                x = bounds.minX
+                y += rowHeight + lineSpacing
+                rowHeight = 0
+            }
+            subview.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: size.width, height: size.height))
+            rowHeight = max(rowHeight, size.height)
+            x += size.width + spacing
+        }
     }
 }
 

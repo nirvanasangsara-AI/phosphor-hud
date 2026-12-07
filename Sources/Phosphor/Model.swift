@@ -51,9 +51,12 @@ struct UsageWindow: Identifiable, Hashable {
         switch measure {
         case .quota: return nil
         case .balance(let left, let total, let unit):
-            if let total, total > 0 { return "\(Fmt.amount(left, unit, bare: true)) of \(Fmt.amount(total, unit)) left" }
-            return "\(Fmt.amount(left, unit)) left"
-        case .meter(let used, let unit): return Fmt.amount(used, unit)
+            if let total, total > 0 { return T.t("amount.ofLeft", Fmt.amount(left, unit, bare: true), Fmt.amount(total, unit)) }
+            return T.t("amount.left", Fmt.amount(left, unit))
+        case .meter(let used, let unit):
+            if unit == "models" { return T.t("row.models", Fmt.compact(used)) }
+            if unit == "in RAM" { return T.t("row.inRam", Fmt.compact(used)) }
+            return Fmt.amount(used, unit)
         }
     }
 
@@ -99,7 +102,7 @@ struct ProviderInfo: Hashable {
             .init(id: "copilot", name: "Copilot", monogram: "Co", colorHex: "#8B5CF6"),
             .init(id: "grok", name: "Grok CLI", monogram: "X", colorHex: "#E5E7EB"),
             .init(id: "grokbot", name: "Grok Bot", monogram: "GB", colorHex: "#7DD3FC"),
-            .init(id: "perplexity", name: "Perplexity", monogram: "P", colorHex: "#20B8CD"),
+            .init(id: "perplexity", name: "Perplexity Pro", monogram: "Px", colorHex: "#20B8CD"),
             .init(id: "muse", name: "Muse Code", monogram: "M", colorHex: "#0866FF"),
             .init(id: "kimi", name: "Kimi", monogram: "K", colorHex: "#6366F1"),
             .init(id: "z.ai", name: "z.ai", monogram: "Z", colorHex: "#3B82F6"),
@@ -195,6 +198,40 @@ struct ProviderSnapshot: Identifiable {
     var maxUsed: Double { gauges.map(\.usedPercent).max() ?? 0 }
 }
 
+/// The one number a compact service line shows: remaining quota, or the balance when that is the reading.
+struct SimpleReading: Equatable {
+    var text: String
+    /// Remaining share of a known limit, 0...100. Nil when there is nothing to draw a bar against.
+    var bar: Double?
+    var resetsAt: Date?
+
+    static func of(windows: [UsageWindow]) -> SimpleReading {
+        let real = windows.filter { $0.label != "LIVE" && $0.label != "RENEW" }
+        let pool = real.isEmpty ? windows : real
+        if let gauge = pool.filter(\.gauged).min(by: sooner) {
+            let text: String
+            if case .balance = gauge.measure, let amount = gauge.amountText {
+                text = amount
+            } else {
+                text = "\(Int(gauge.remainingPercent.rounded()))%"
+            }
+            return SimpleReading(text: text, bar: gauge.remainingPercent, resetsAt: gauge.resetsAt)
+        }
+        if let reading = pool.first(where: { $0.amountText != nil }) {
+            return SimpleReading(text: reading.amountText ?? "—", bar: nil, resetsAt: reading.resetsAt)
+        }
+        let renewal = windows.first { $0.label == "RENEW" && $0.resetsAt != nil }
+        return SimpleReading(text: "—", bar: nil, resetsAt: renewal?.resetsAt ?? pool.first?.resetsAt)
+    }
+
+    private static func sooner(_ a: UsageWindow, _ b: UsageWindow) -> Bool {
+        let left = a.resetsAt ?? .distantFuture
+        let right = b.resetsAt ?? .distantFuture
+        if left != right { return left < right }
+        return a.usedPercent > b.usedPercent
+    }
+}
+
 enum ProviderError: LocalizedError {
     case notConfigured(String)
     case expired(String)
@@ -261,7 +298,8 @@ enum Fmt {
             return String(format: "$%.2f", v)
         }
         let n = compact(v)
-        return bare || u.isEmpty ? n : "\(n) \(u)"
+        let unitName = T.surface(u)
+        return bare || u.isEmpty ? n : "\(n) \(unitName)"
     }
 
     static func compact(_ v: Double) -> String {
@@ -339,6 +377,8 @@ final class Prefs: ObservableObject {
 
     @Published var theme: String { didSet { d.set(theme, forKey: "theme") } }
     @Published var compact: Bool { didSet { d.set(compact, forKey: "compact") } }
+    /// One line per service. Off until the user turns it on, and remembered after that.
+    @Published var simpleView: Bool { didSet { d.set(simpleView, forKey: Self.simpleViewKey) } }
     @Published var opacity: Double { didSet { d.set(opacity, forKey: "opacity") } }
     @Published var clickThrough: Bool { didSet { d.set(clickThrough, forKey: "clickThrough") } }
     @Published var showUnavailable: Bool { didSet { d.set(showUnavailable, forKey: "showUnavailable") } }
@@ -389,12 +429,15 @@ final class Prefs: ObservableObject {
     @Published var collapse: CollapseState { didSet { persistCollapse() } }
     /// Per-service 자동 / 항상 표시 / 숨김. Missing keys are 자동.
     @Published var serviceDisplay: [String: String] { didSet { d.set(serviceDisplay, forKey: "serviceDisplay") } }
+    /// Plan name and renewal date for services with no balance API. Value is "plan\\nrenewal".
+    @Published var subscriptionNotes: [String: String] { didSet { d.set(subscriptionNotes, forKey: "subscriptionNotes") } }
 
     var appLanguage: AppLanguage { AppLanguage(rawValue: language) ?? .english }
 
     private init() {
         theme = d.string(forKey: "theme") ?? "clean"
         compact = d.bool(forKey: "compact")
+        simpleView = Self.restoredSimpleView(d)
         opacity = d.object(forKey: "opacity") as? Double ?? 1.0
         clickThrough = d.bool(forKey: "clickThrough")
         showUnavailable = d.bool(forKey: "showUnavailable")
@@ -426,6 +469,28 @@ final class Prefs: ObservableObject {
                                           remembered: d.string(forKey: "collapseRemembered"),
                                           expanded: d.object(forKey: "collapseExpanded") as? Bool)
         serviceDisplay = (d.dictionary(forKey: "serviceDisplay") as? [String: String]) ?? [:]
+        subscriptionNotes = (d.dictionary(forKey: "subscriptionNotes") as? [String: String]) ?? [:]
+    }
+
+    static let simpleViewKey = "simpleView"
+
+    /// Missing key stays off, so the full view is what a new install shows.
+    static func restoredSimpleView(_ defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: simpleViewKey) as? Bool ?? false
+    }
+
+    func subscription(for id: String) -> (plan: String, renewal: String) {
+        let parts = (subscriptionNotes[id] ?? "").split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        return (parts.first ?? "", parts.dropFirst().joined(separator: "\n"))
+    }
+
+    func setSubscription(id: String, plan: String, renewal: String) {
+        var notes = subscriptionNotes
+        let plan = plan.trimmingCharacters(in: .whitespacesAndNewlines)
+        let renewal = renewal.trimmingCharacters(in: .whitespacesAndNewlines)
+        if plan.isEmpty && renewal.isEmpty { notes.removeValue(forKey: id) }
+        else { notes[id] = plan + "\n" + renewal }
+        subscriptionNotes = notes
     }
 
     func applyCollapse(_ event: CollapseEvent) {
@@ -481,7 +546,8 @@ final class Prefs: ObservableObject {
             samples = []
         }
         return ServiceUse.shown(display: display(for: snap.id),
-                                recentUse: ServiceUse.recentUse(samples, localServer: localServer))
+                                recentUse: ServiceUse.recentUse(samples, localServer: localServer),
+                                showUnavailable: showUnavailable)
     }
 
     func hideProvider(_ id: String) {

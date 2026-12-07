@@ -14,18 +14,19 @@ enum HUDSegment: Identifiable {
         }
     }
 
-    /// Items arrive already sorted (family members adjacent), so consecutive members form a group.
+    /// One group per family, even when alphabetical order splits Gemini, Antigravity, and Vertex.
+    /// A repeated provider id is drawn once.
     static func build(_ items: [ProviderSnapshot]) -> [HUDSegment] {
-        var out: [HUDSegment] = []
-        for s in items {
-            if let f = ProviderFamilies.family(of: s.id) {
-                if case .group(let g, let members)? = out.last, g == f { out[out.count - 1] = .group(f, members + [s]) }
-                else { out.append(.group(f, [s])) }
-            } else {
-                out.append(.single(s))
+        let byID = Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { _, latest in latest })
+        return FamilyLayout.units(items.map(\.id)).compactMap { unit in
+            switch unit {
+            case .single(let id):
+                return byID[id].map { .single($0) }
+            case .family(let family, let ids):
+                let members = ids.compactMap { byID[$0] }
+                return members.isEmpty ? nil : .group(family, members)
             }
         }
-        return out
     }
 }
 
@@ -41,7 +42,14 @@ final class ReorderModel: ObservableObject {
     @Published var dragging: String?
     @Published var offset: CGFloat = 0
 
-    func isGrip(_ p: CGPoint) -> Bool { grips.values.contains { $0.insetBy(dx: -3, dy: -3).contains(p) } }
+    var scopes: [String: [String]] = [:]
+
+    /// `point` is top-left window coordinates, the same space as `frame(in: .named("phosphor-hud"))`.
+    func gripKey(at point: CGPoint) -> String? {
+        grips.first { _, rect in rect.insetBy(dx: -8, dy: -6).contains(point) }?.key
+    }
+
+    func isGrip(_ p: CGPoint) -> Bool { gripKey(at: p) != nil }
 
     func finish(_ key: String, scope: [String], store: UsageStore) {
         defer { dragging = nil; offset = 0 }
@@ -70,27 +78,24 @@ struct Reorderable: ViewModifier {
         let gripOpacity = active ? 0.9 : (hover.on && model.dragging == nil ? 0.45 : 0)
         content
             .onHover { hover.on = $0 }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.frames[key] = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phosphor-hud")) } action: { model.frames[key] = $0 }
             .overlay(alignment: .topLeading) {
                 Image(systemName: "line.3.horizontal")
-                    .font(.system(size: 7, weight: .bold))
+                    .font(.system(size: 8, weight: .bold))
                     .foregroundStyle(theme.dim.opacity(gripOpacity))
-                    .animation(.easeOut(duration: 0.15), value: gripOpacity)
-                    .frame(width: 10, height: 16)
+                    .frame(width: 18, height: 18)
                     .contentShape(Rectangle())
-                    // Sit in the left margin. An alignment guide (not .offset) so the reported frame,
-                    // which the panel hit-tests, matches where the grip is drawn.
-                    .alignmentGuide(.leading) { _ in 12 }
-                    .alignmentGuide(.top) { _ in -1 }
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { model.grips[key] = $0 }
-                    .onDisappear { model.grips[key] = nil }
-                    .gesture(
-                        DragGesture(minimumDistance: 2, coordinateSpace: .global)
-                            .onChanged { v in model.dragging = key; model.offset = v.translation.height }
-                            .onEnded { _ in model.finish(key, scope: scope, store: store) }
-                    )
-                    .help("Drag to reorder")
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("phosphor-hud")) } action: { rect in
+                        model.grips[key] = rect
+                        model.scopes[key] = scope
+                    }
+                    .onDisappear {
+                        model.grips[key] = nil
+                        model.scopes[key] = nil
+                    }
+                    .help(T.t("row.drag"))
             }
+            .onAppear { model.scopes[key] = scope }
             .offset(y: active ? model.offset : 0)
             .zIndex(active ? 1 : 0)
             .shadow(color: .black.opacity(active ? 0.5 : 0), radius: 6)
@@ -116,11 +121,22 @@ struct FamilyGroupView: View {
     let labelWidth: CGFloat
     @ObservedObject var store: UsageStore
     @ObservedObject var prefs = Prefs.shared
+    @StateObject private var hover = HoverState()
 
     private var collapsed: Bool { prefs.collapsedGroups.contains(family.id) }
     private var account: AccountInfo? { store.accounts[family.billingProvider] }
 
     var body: some View {
+        if prefs.simpleView {
+            VStack(alignment: .leading, spacing: 3) {
+                memberRows
+            }
+        } else {
+            detailed
+        }
+    }
+
+    private var detailed: some View {
         VStack(alignment: .leading, spacing: compact ? 5 : 8) {
             header
             if collapsed {
@@ -128,20 +144,24 @@ struct FamilyGroupView: View {
                     .font(theme.font(9)).foregroundStyle(theme.dim).lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                let scope = members.map(\.id)
-                ForEach(members) { s in
-                    ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
-                                connect: Connect.supported.contains(s.id) ? { store.connect(s.id) } : nil,
-                                note: store.connectNotes[s.id], account: store.accounts[s.id],
-                                health: store.status.health[s.id], logged: nil,
-                                logSnapshot: store.logs.snapshot)
-                        .reorderable(s.id, scope: scope, store: store, theme: theme)
-                }
-                .padding(.leading, 12)
-                .overlay(alignment: .leading) {
-                    Rectangle().fill(theme.dim.opacity(0.25)).frame(width: 1)
-                }
+                memberRows
+                    .padding(.leading, 12)
+                    .overlay(alignment: .leading) {
+                        Rectangle().fill(theme.dim.opacity(0.25)).frame(width: 1)
+                    }
             }
+        }
+    }
+
+    private var memberRows: some View {
+        let scope = members.map(\.id)
+        return ForEach(members) { s in
+            ProviderRow(snap: s, theme: theme, compact: compact, now: now, labelWidth: labelWidth,
+                        connect: connectAction(s, store: store),
+                        note: store.connectNotes[s.id], account: store.accounts[s.id],
+                        health: store.status.health[s.id], logged: nil,
+                        logSnapshot: store.logs.snapshot)
+                .reorderable(s.id, scope: scope, store: store, theme: theme)
         }
     }
 
@@ -155,18 +175,26 @@ struct FamilyGroupView: View {
                     .frame(width: 12, height: 14).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(collapsed ? "Expand Google AI" : "Collapse Google AI")
+            .help(collapsed ? T.t("group.expand", family.name) : T.t("group.collapse", family.name))
             Text(theme.name(family.name)).font(theme.font(compact ? 11 : 13, .bold)).foregroundStyle(theme.fg)
             if let plan = account?.plan {
                 Text(theme.name(plan)).font(theme.font(10)).foregroundStyle(theme.dim).lineLimit(1)
             }
             Spacer(minLength: 4)
             if let a = account, let p = a.monthlyPrice {
-                Text(Fmt.money(p, a.currency) + theme.name("/mo")).font(theme.font(10, .semibold)).monospacedDigit()
+                Text(Fmt.money(p, a.currency) + theme.name(T.t("hud.perMonth"))).font(theme.font(10, .semibold)).monospacedDigit()
                     .foregroundStyle(theme.fg)
-                    .help("One Google AI subscription for every surface below; counted once in the monthly total. "
-                          + "Each surface still has its own separate meter at Google.")
+                    .help(family.id == "google" ? T.t("group.googleHelp", family.name) : T.t("group.sharedHelp", family.name))
             }
+        }
+        .contentShape(Rectangle())
+        .onHover { hover.hover($0) }
+        .popover(isPresented: hover.presented, arrowEdge: .leading) {
+            ExplainCard(lines: DetailFacts.group(family, members: members, account: account), theme: theme) {
+                hover.cardHover($0)
+            }
+            .environment(\.colorScheme, .dark)
+            .presentationBackground(Color(white: 0.11))
         }
     }
 
