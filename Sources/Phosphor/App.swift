@@ -1984,6 +1984,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05, move: index == 1) == nil { opened += 1 }
         }
         if opened < 48 { return "rapid right-clicks \(opened)/48" }
+        let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
+        moveCursorHID(to: header, panel: panel)
+        frontOtherApp()
+        var headerOpened = 0
+        for index in 1...48 {
+            if hidRightClick(at: header, named: "rapid header \(index)", panel: panel, hold: 0.05, move: false) == nil {
+                headerOpened += 1
+            }
+        }
+        if headerOpened < 48 { return "rapid header right-clicks \(headerOpened)/48" }
         return nil
     }
 
@@ -2042,6 +2052,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         defer {
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
         }
+        if let problem = headerClaimsFirstClick(panel) { return problem }
         prepareHUDForClicks(panel)
         let zones: [(String, NSPoint)] = [
             ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
@@ -2095,6 +2106,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// The header must not be its own hit target. The host is the view that accepts the
+    /// first click while another app is front. The shield claiming it turns that click
+    /// into activation and no menu.
+    private func headerClaimsFirstClick(_ panel: HUDPanel) -> String? {
+        panel.layoutIfNeeded()
+        guard let chrome = panel.contentView else { return "no chrome" }
+        let local = NSPoint(x: chrome.bounds.midX, y: chrome.bounds.maxY - 12)
+        let hit = chrome.hitTest(chrome.convert(local, to: chrome.superview))
+        let host = (chrome as? HUDChrome)?.host
+        let name = hit.map { String(describing: type(of: $0)) } ?? "nil"
+        if hit !== host {
+            return "header hit \(name), want the host that accepts the first click"
+        }
+        if hit?.acceptsFirstMouse(for: nil) != true {
+            return "header hit \(name) does not accept the first click"
+        }
+        return nil
+    }
+
     /// Typing several characters into each dialog field has to leave the whole string.
     func auditTypedFields() -> String? {
         let word = "abcdef"
@@ -2135,6 +2165,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             DispatchQueue.main.async {
                 DispatchQueue.main.async {
                     let window = alert.window
+                    // The alert puts the default button back in front after show. Typing
+                    // has to land in the field anyway, without a click on it.
+                    if let button = alert.buttons.first {
+                        window.makeFirstResponder(button)
+                    }
+                    let until = Date().addingTimeInterval(0.6)
+                    while Date() < until {
+                        RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
+                    }
                     self.typeLetters(word)
                     let got = fields.map(\.stringValue).joined(separator: "|")
                     if fields.first?.stringValue != word {
@@ -2251,11 +2290,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// A hardware-style right-click: the cursor moves, the button stays down, then it comes up.
     /// The menu has to open before this returns from the mouse-down, which is during the press.
     private func hidRightClick(named name: String, panel: HUDPanel, hold: TimeInterval, readAX: Bool = false, move: Bool = true) -> String? {
+        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        return hidRightClick(at: point, named: name, panel: panel, hold: hold, readAX: readAX, move: move)
+    }
+
+    private func hidRightClick(at point: NSPoint, named name: String, panel: HUDPanel, hold: TimeInterval, readAX: Bool = false, move: Bool = true) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
         let before = HUDPanel.menuSessions
         let snap = MenuTrackProbe()
-        let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
-        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
         if move { moveCursorHID(to: point, panel: panel) }
         // Arm the cancel only after the pointer is in place. A timer that fires during
         // the move leaves the menu tracking with nothing to close it.
