@@ -1545,8 +1545,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
-        // An earlier click can leave a mouse-up queued. Menu tracking treats that as the release.
-        discardRightMouse(until: Date().addingTimeInterval(0.15))
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
@@ -1572,12 +1570,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         RunLoop.current.add(cancel, forMode: .common)
         RunLoop.current.add(cancel, forMode: .eventTracking)
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
+        let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        // The button stays down for the whole hover. A drag with the button up dismisses the menu.
+        postHID(.rightMouseDown, at: screen)
         if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: panel.windowNumber, context: nil,
                                           eventNumber: 7, clickCount: 1, pressure: 1) {
             host.rightMouseDown(with: event)
         }
+        postHID(.rightMouseUp, at: screen)
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
         if !probe.ran { pump(3.0) }
         menu?.cancelTracking()
         probe.sawActive = probe.sawActive || NSApp.isActive
@@ -2573,11 +2576,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         // A provider row has its own menu. The header, and the rest of the chrome, does not.
         if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
-        // A click that arrives while a menu is already up closes that menu and opens this one.
-        if menuTracking {
-            menu.cancelTracking()
-            menuTracking = false
-        }
+        // A second press while this menu is tracking must not dismiss it. The release
+        // and a hover into a submenu both arrive before the press that opened it returns.
+        if menuTracking { return true }
         menuTracking = true
         defer { menuTracking = false }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
