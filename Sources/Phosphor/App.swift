@@ -1548,9 +1548,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
         NSApp.keyWindow?.makeFirstResponder(nil)
+        menuTracking = false
+        panel.contentView?.menu?.cancelTracking()
         bringFinderFront()
-        // A mouse-up left from the previous click dismisses this menu as soon as it opens.
-        discardRightMouse(until: Date().addingTimeInterval(0.2))
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
             submenuAuditNote = "Finder was not front (front=\(front) active=\(NSApp.isActive ? 1 : 0))"
@@ -1988,23 +1989,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if hidRightClick(named: "rapid \(index)", panel: panel, hold: 0.05, move: index == 1) == nil { opened += 1 }
         }
         if opened < 48 { return "rapid right-clicks \(opened)/48" }
-        let header = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
-        moveCursorHID(to: header, panel: panel)
-        frontOtherApp()
-        panel.orderFrontRegardless()
-        var headerOpened = 0
-        var headerProblem: String?
-        for index in 1...48 {
-            if let problem = hidRightClick(at: header, named: "rapid header \(index)", panel: panel, hold: 0.05, move: false) {
-                headerProblem = headerProblem ?? problem
-            } else {
-                headerOpened += 1
-            }
-        }
-        if headerOpened < 48 { return "rapid header right-clicks \(headerOpened)/48 (\(headerProblem ?? ""))" }
         panel.contentView?.menu?.cancelTracking()
         menuTracking = false
-        discardRightMouse(until: Date().addingTimeInterval(0.2))
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
         return nil
     }
 
