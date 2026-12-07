@@ -6,12 +6,15 @@ extension PhoneSnapshot {
 
 extension PhoneWindow {
     var usageText: String {
-        let percent = (usedPercent / 100).formatted(.percent.precision(.fractionLength(0)))
-        if kind == "meter", let amount { return amount }
-        return percent
+        if progress == nil, let amount { return amount }
+        return (usedPercent / 100).formatted(.percent.precision(.fractionLength(0)))
     }
 
-    var progress: Double { min(max(usedPercent, 0), 100) / 100 }
+    var progress: Double? {
+        // Snapshot v1 uses zero for balances without a total and doesn't send the total separately.
+        guard kind != "meter", !(kind == "balance" && usedPercent == 0) else { return nil }
+        return min(max(usedPercent, 0), 100) / 100
+    }
 }
 
 extension PhoneRow {

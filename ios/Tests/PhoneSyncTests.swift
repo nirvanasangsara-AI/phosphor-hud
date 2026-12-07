@@ -2,6 +2,21 @@ import XCTest
 @testable import Phosphor
 
 final class PhoneSyncTests: XCTestCase {
+    func testBalanceWithoutTotalShowsAmountInsteadOfZeroPercent() throws {
+        let window = try JSONDecoder().decode(PhoneWindow.self, from: Data(
+            #"{"label":"BAL","kind":"balance","usedPercent":0,"amount":"$4.20 left","warns":false}"#.utf8
+        ))
+        XCTAssertEqual(window.usageText, "$4.20 left")
+        XCTAssertNil(window.progress)
+    }
+
+    func testMeasuredBalanceAndZeroQuotaStillHaveProgress() {
+        let balance = PhoneWindow(label: "BAL", usedPercent: 50, kind: "balance", amount: "$5 of $10 left")
+        XCTAssertEqual(balance.progress, 0.5)
+        XCTAssertNotEqual(balance.usageText, balance.amount)
+        XCTAssertEqual(PhoneWindow(label: "5H", usedPercent: 0, kind: "quota").progress, 0)
+    }
+
     func testDesktopLinkUsesAdvertisedPortAndPreservesLeadingZeros() throws {
         let link = try XCTUnwrap(URL(string: PhoneSyncProtocol.pairLink(host: "192.168.1.20", port: 47330, code: "004293")))
         let request = try PairingRequest(link: link)

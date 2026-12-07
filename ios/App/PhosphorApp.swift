@@ -215,12 +215,12 @@ private struct UsageRowView: View {
                     } label: {
                         Text(window.label)
                     }
-                    if window.kind != "meter" {
-                        ProgressView(value: window.progress).tint(row.tint)
+                    if let progress = window.progress {
+                        ProgressView(value: progress).tint(row.tint)
                     }
                     if let reset = window.resetsIn { Text("Resets in \(reset)") }
                     if let forecast = window.forecastText { Text(forecast) }
-                    if window.kind != "meter", let amount = window.amount { Text(amount) }
+                    if window.progress != nil, let amount = window.amount { Text(amount) }
                 }
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
