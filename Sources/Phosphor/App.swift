@@ -1565,6 +1565,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DockModel.shared.open = false
         if !prefs.collapse.expanded { CollapseInput.send(.doubleClick) }
         pump(0.15)
+        menuTracking = false
         bringFinderFront()
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         if front != "com.apple.finder" {
@@ -2713,7 +2714,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         NSMenu.popUpContextMenu(menu, with: tracked, for: view)
         // A long press that ends on empty space closes popUpContextMenu. The menu stays
         // open instead, unless the release chose an item.
-        let stick = stickMenu && !menuChoseItem && menuGeneration == generation
+        let released = stickMenu || NSApp.currentEvent?.type == .rightMouseUp
+        let stick = released && !menuChoseItem && menuGeneration == generation
         stickMenu = false
         menuChoseItem = false
         if stick {
