@@ -2069,9 +2069,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let up = Timer(timeInterval: 0.15, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
-        let check = Timer(timeInterval: 0.35, repeats: true) { _ in
+        let check = Timer(timeInterval: 0.35, repeats: false) { _ in
             MainActor.assumeIsolated {
-                if !openAfterRelease { openAfterRelease = HUDPanel.menuIsOpen }
+                openAfterRelease = HUDPanel.menuIsOpen
                 menu?.cancelTracking()
             }
         }
