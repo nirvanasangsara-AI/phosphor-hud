@@ -1570,17 +1570,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         RunLoop.current.add(cancel, forMode: .common)
         RunLoop.current.add(cancel, forMode: .eventTracking)
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height * 0.35))
-        let screen = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
-        // The button stays down for the whole hover. A drag with the button up dismisses the menu.
-        postHID(.rightMouseDown, at: screen)
         if let event = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: panel.windowNumber, context: nil,
                                           eventNumber: 7, clickCount: 1, pressure: 1) {
             host.rightMouseDown(with: event)
         }
-        postHID(.rightMouseUp, at: screen)
-        discardRightMouse(until: Date().addingTimeInterval(0.15))
         if !probe.ran { pump(3.0) }
         menu?.cancelTracking()
         probe.sawActive = probe.sawActive || NSApp.isActive
