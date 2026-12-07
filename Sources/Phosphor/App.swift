@@ -2695,32 +2695,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 NSApp.activate(ignoringOtherApps: true)
             }
         }
-        let tracked = contextMenuEvent(event, local: local, panel: panel)
+        var tracked = contextMenuEvent(event, local: local, panel: panel)
+        var eventNumber = tracked.eventNumber
         let started = Date()
-        NSMenu.popUpContextMenu(menu, with: tracked, for: view)
-        // The button coming up closes this menu, including a long press on empty space.
-        // Show it again from a fresh mouse-down so it stays. The down has to be the current
-        // event; a leftover mouse-up makes the second menu close at once.
-        let up = NSApp.currentEvent
-        let released = up?.type == .rightMouseUp && !menuChoseItem
-        menuChoseItem = false
-        if released, let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local,
-                                                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                    windowNumber: panel.windowNumber, context: nil,
-                                                    eventNumber: tracked.eventNumber &+ 1, clickCount: 1, pressure: 1) {
-            discardQueuedRightMouseUp()
-            NSApp.postEvent(again, atStart: true)
-            if let down = NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
-                                          inMode: .eventTracking, dequeue: true)
-                ?? NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
-                                   inMode: .default, dequeue: true) {
-                NSMenu.popUpContextMenu(menu, with: down, for: view)
+        var hops = 0
+        while hops < 3 {
+            let hop = Date()
+            NSMenu.popUpContextMenu(menu, with: tracked, for: view)
+            hops += 1
+            let up = NSApp.currentEvent
+            let dt = Date().timeIntervalSince(hop)
+            // 21 is the private process notification the status item posts when the app
+            // becomes active. It closes the menu a moment after it opens. A mouse-up on
+            // empty space closes it too. Show the menu again from a fresh mouse-down.
+            let notification = up?.type.rawValue == 21
+            let early = notification && dt < 0.35 && !menuChoseItem
+            let released = !menuChoseItem && (up?.type == .rightMouseUp || (notification && dt >= 0.4 && dt < 1.2))
+            if DialogAudit.enabled && hops == 1 {
+                let kind = up.map { String(describing: $0.type) } ?? "none"
+                print(String(format: "menu pop %.2fs early=%d released=%d event=%@",
+                             Date().timeIntervalSince(started), early ? 1 : 0, released ? 1 : 0, kind))
             }
+            guard early || released else { break }
+            discardQueuedRightMouseUp()
+            eventNumber &+= 1
+            guard let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
+                                                 timestamp: ProcessInfo.processInfo.systemUptime,
+                                                 windowNumber: panel.windowNumber, context: nil,
+                                                 eventNumber: eventNumber, clickCount: 1, pressure: 1) else { break }
+            NSApp.postEvent(again, atStart: true)
+            guard let down = NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
+                                             inMode: .eventTracking, dequeue: true)
+                ?? NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
+                                   inMode: .default, dequeue: true) else { break }
+            tracked = down
+            menuChoseItem = false
         }
-        if DialogAudit.enabled {
-            let kind = NSApp.currentEvent.map { String(describing: $0.type) } ?? "none"
-            print(String(format: "menu pop %.2fs released=%d event=%@", Date().timeIntervalSince(started), released ? 1 : 0, kind))
-        }
+        menuChoseItem = false
         return true
     }
 
