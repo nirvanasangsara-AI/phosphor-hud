@@ -108,6 +108,9 @@ enum Connect {
         front = alert
         defer { front = nil; releaseHUDKey() }
         let window = alert.window
+        let field = firstTextField(in: alert.accessoryView)
+        let inputMonitor = field.map { watchInitialFocus(of: $0, in: window) } ?? nil
+        defer { if let inputMonitor { NSEvent.removeMonitor(inputMonitor) } }
         assignDefaultButton(alert, focusField: true)
         repairLiveButtons(alert)
         // Above the floating HUD. The modal session shows the window; ordering it front
@@ -118,7 +121,6 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         window.orderFrontRegardless()
         if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
-        _ = focusFirstField(in: window)
         let stillUp = ShowGate()
         DispatchQueue.main.async {
             guard stillUp.open else { return }
@@ -129,14 +131,14 @@ enum Connect {
             if shown.canBecomeKey { shown.makeKeyAndOrderFront(nil) }
             let key = shown.isKeyWindow || NSApp.keyWindow === shown
             shownWhileActive = NSApp.isActive && key
-            beginFieldFocus(in: shown)
+            if let field, !(shown.firstResponder is NSTextView) {
+                shown.makeFirstResponder(field)
+            }
         }
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
         stillUp.open = false
         // End editing before the window goes away. A leftover field editor swallows the next menu.
-        focusTimer?.invalidate()
-        focusTimer = nil
         alert.window.makeFirstResponder(nil)
         retire(alert, seen: seen)
         textGates[ObjectIdentifier(alert)] = nil
@@ -326,59 +328,26 @@ enum Connect {
         if !editing { window.makeFirstResponder(initial) }
     }
 
-    /// Retries until the first field is actually editing. One makeFirstResponder loses to
-    /// the alert button, and calling it again while the user is typing selects the whole string.
-    private static var focusTimer: Timer?
-
-    static func stopFieldFocus() {
-        focusTimer?.invalidate()
-        focusTimer = nil
-    }
-
-    static func beginFieldFocus(in window: NSWindow) {
-        focusTimer?.invalidate()
-        let timer = Timer(timeInterval: 0.05, repeats: true) { _ in
-            MainActor.assumeIsolated {
-                let live = window.isVisible && (NSApp.modalWindow === window || front?.window === window)
-                if !live {
-                    focusTimer?.invalidate()
-                    focusTimer = nil
-                    return
-                }
-                _ = focusFirstField(in: window)
-                // Stop once the field is editing. A later makeFirstResponder selects the whole string.
-                if firstTextField(in: window.contentView)?.currentEditor() != nil {
-                    focusTimer?.invalidate()
-                    focusTimer = nil
-                }
+    /// AppKit can give the button focus again when the alert enters its modal loop.
+    private static func watchInitialFocus(of field: NSTextField, in window: NSWindow) -> Any? {
+        var awaitingInput = true
+        return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
+            guard awaitingInput, NSApp.modalWindow === window else { return event }
+            if event.type == .leftMouseDown {
+                if event.window === window { awaitingInput = false }
+                return event
             }
+            if event.keyCode == 48 { // Tab / Shift-Tab
+                awaitingInput = false
+                return event
+            }
+            guard event.modifierFlags.intersection([.command, .control, .function]).isEmpty,
+                  let text = event.characters, !text.isEmpty,
+                  !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
+            awaitingInput = false
+            if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
+            return event
         }
-        for mode in [RunLoop.Mode.common, .modalPanel, .eventTracking] {
-            RunLoop.current.add(timer, forMode: mode)
-        }
-        focusTimer = timer
-        _ = focusFirstField(in: window)
-    }
-
-    /// Activate, make the window key, and focus the first field. No-op once that field is editing.
-    @discardableResult
-    static func focusFirstField(in window: NSWindow) -> Bool {
-        guard let field = firstTextField(in: window.contentView) else { return false }
-        window.initialFirstResponder = field
-        if field.currentEditor() != nil { return true }
-        // The app may not be front. Focus sticks only after it is active and the
-        // window is key. Activating again once that is true notifies the status item
-        // and closes a later menu. Stop once the field is editing so a later call
-        // does not select the whole string.
-        if !NSApp.isActive {
-            if NSApp.activationPolicy() != .accessory { NSApp.setActivationPolicy(.accessory) }
-            NSApp.activate(ignoringOtherApps: true)
-            if #available(macOS 14, *) { NSApp.activate() }
-        }
-        window.orderFrontRegardless()
-        if window.canBecomeKey, !window.isKeyWindow { window.makeKeyAndOrderFront(nil) }
-        window.makeFirstResponder(field)
-        return field.currentEditor() != nil
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons
