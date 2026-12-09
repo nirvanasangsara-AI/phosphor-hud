@@ -136,23 +136,46 @@ struct DevStatsView: View {
                 Spacer(minLength: 0)
             }
             .font(theme.font(9)).opacity(stale ? 0.45 : 1)
-            HStack(spacing: 6) {
-                Text(theme.name(T.t("dev.commits"))).foregroundStyle(theme.dim)
-                Text("\(c.commits7.formatted())/\(c.commits30.formatted())").foregroundStyle(theme.fg)
-                    .help(T.t("dev.commitsHelp"))
-                Spacer(minLength: 2)
-                if e.roi != nil || e.costPerPR != nil || e.tokensPerPR != nil {
-                    Text(theme.name(T.t("dev.window", "\(e.days)"))).foregroundStyle(theme.dim)
-                        .help(T.t("dev.windowHelp", "\(e.days)"))
+            // The efficiency values move to their own line before any of them is cut off.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    commitCounts(c)
+                    Spacer(minLength: 2)
+                    efficiency(e)
                 }
-                if let r = e.roi {
-                    Text(theme.name(T.t("dev.roi", String(format: r >= 10 ? "%.0f" : "%.1f", r)))).foregroundStyle(theme.fg).fontWeight(.semibold)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(spacing: 6) {
+                        commitCounts(c)
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 6) {
+                        Spacer(minLength: 0)
+                        efficiency(e)
+                    }
                 }
-                if let p = e.costPerPR { Text(theme.name(T.t("dev.perPR", e.money(p, store: store)))).foregroundStyle(theme.dim) }
-                if let tp = e.tokensPerPR { Text(theme.name(T.t("dev.tokPerPR", Fmt.compact(tp)))).foregroundStyle(theme.dim) }
             }
             .font(theme.font(10)).monospacedDigit().lineLimit(1)
         }
+    }
+
+    @ViewBuilder
+    private func commitCounts(_ c: DevCounts) -> some View {
+        Text(theme.name(T.t("dev.commits"))).foregroundStyle(theme.dim)
+        Text("\(c.commits7.formatted())/\(c.commits30.formatted())").foregroundStyle(theme.fg)
+            .help(T.t("dev.commitsHelp"))
+    }
+
+    @ViewBuilder
+    private func efficiency(_ e: Efficiency) -> some View {
+        if e.roi != nil || e.costPerPR != nil || e.tokensPerPR != nil {
+            Text(theme.name(T.t("dev.window", "\(e.days)"))).foregroundStyle(theme.dim)
+                .help(T.t("dev.windowHelp", "\(e.days)"))
+        }
+        if let r = e.roi {
+            Text(theme.name(T.t("dev.roi", String(format: r >= 10 ? "%.0f" : "%.1f", r)))).foregroundStyle(theme.fg).fontWeight(.semibold)
+        }
+        if let p = e.costPerPR { Text(theme.name(T.t("dev.perPR", e.money(p, store: store)))).foregroundStyle(theme.dim) }
+        if let tp = e.tokensPerPR { Text(theme.name(T.t("dev.tokPerPR", Fmt.compact(tp)))).foregroundStyle(theme.dim) }
     }
 
     /// Korean mode uses the Korean sentence. English mode uses the English sentence. Zeros are not
