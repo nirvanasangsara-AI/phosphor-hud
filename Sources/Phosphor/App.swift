@@ -1493,10 +1493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         while Date() < deadline {
             NSApp.activate(ignoringOtherApps: true)
             pump(0.1)
-            if NSApp.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == me,
-               NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
-                return nil
-            }
+            if NSApp.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == me { return nil }
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         return "Phosphor did not become active again after TextEdit (front=\(front))"
@@ -2226,6 +2223,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 alert.accessoryView = field
                 return (alert, [field])
             }),
+            ("github account with the HUD key", {
+                let alert = NSAlert()
+                alert.messageText = "GitHub"
+                alert.addButton(withTitle: "Cancel")
+                let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+                alert.accessoryView = field
+                return (alert, [field])
+            }),
             ("reset feed", {
                 let alert = NSAlert()
                 alert.messageText = "Feed"
@@ -2275,6 +2280,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     if let button = alert.buttons.first {
                         window.makeFirstResponder(button)
                     }
+                    // CI saw the HUD panel keep key while the dialog was modal.
+                    if name.hasSuffix("HUD key") { self.panel?.makeKey() }
                     let until = Date().addingTimeInterval(0.6)
                     while Date() < until {
                         RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))

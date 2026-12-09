@@ -346,14 +346,26 @@ enum Connect {
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
             awaitingInput = false
             if !isEditing(field, in: window), !window.makeFirstResponder(field) { return event }
+            // The HUD panel can still be key while the dialog is modal. Its keys would be lost,
+            // so the dialog takes key and the first key is addressed to it.
+            var key = event
+            if !window.isKeyWindow || event.window !== window {
+                window.makeKey()
+                guard let moved = NSEvent.keyEvent(with: event.type, location: .zero, modifierFlags: event.modifierFlags,
+                                                   timestamp: event.timestamp, windowNumber: window.windowNumber,
+                                                   context: nil, characters: event.characters ?? "",
+                                                   charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
+                                                   isARepeat: event.isARepeat, keyCode: event.keyCode) else { return event }
+                key = moved
+            }
             // The first key can reach the editor before its input context is active, or while the
             // keyboard layout still reads ABC right after activation. Korean 2-Set then lets it
             // through as a Latin letter ("a" for ㅁ). Activate the editor's context, wait for the
             // input method's layout, and send the same key again so it composes like the rest.
-            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return event }
+            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return key }
             context.activate()
             awaitInputMethodLayout()
-            NSApp.postEvent(event, atStart: true)
+            NSApp.postEvent(key, atStart: true)
             return nil
         }
     }
