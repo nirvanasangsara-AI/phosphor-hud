@@ -2792,7 +2792,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     /// Right after a switch from another app NSApp.isActive can still read true, so the
     /// frontmost app decides too. Wait for the activation notification and handle it here, then
-    /// put back the events that arrived meanwhile, such as the release of a short click.
+    /// put back the input that arrived meanwhile, such as the release of a short click.
+    private static let userInput: NSEvent.EventTypeMask = [
+        .leftMouseDown, .leftMouseUp, .leftMouseDragged, .rightMouseDown, .rightMouseUp, .rightMouseDragged,
+        .otherMouseDown, .otherMouseUp, .otherMouseDragged, .mouseMoved, .scrollWheel, .keyDown, .keyUp, .flagsChanged,
+    ]
+
     private func activateBeforeMenu() {
         let me = ProcessInfo.processInfo.processIdentifier
         guard !NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier != me else { return }
@@ -2804,6 +2809,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if next.type.rawValue == 21 || (next.type == .appKitDefined && next.subtype == .applicationActivated) {
                 NSApp.sendEvent(next)
                 break
+            }
+            // Window and app notifications belong to activation. Queued for the menu, they close it.
+            guard NSEvent.EventTypeMask(rawValue: 1 << next.type.rawValue).isSubset(of: Self.userInput) else {
+                NSApp.sendEvent(next)
+                continue
             }
             held.append(next)
         }

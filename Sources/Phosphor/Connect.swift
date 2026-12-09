@@ -345,12 +345,13 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
             awaitingInput = false
-            guard !isEditing(field, in: window), window.makeFirstResponder(field) else { return event }
-            // AppKit routed this key while the button was first responder, before the editor's
-            // input context was active. An input method such as Korean 2-Set then lets it through
-            // as a Latin letter ("a" for ㅁ). Activate the editor's context and send the same key
-            // again on the next turn, so it goes through the input method like the keys after it.
-            (window.firstResponder as? NSTextView)?.inputContext?.activate()
+            if !isEditing(field, in: window), !window.makeFirstResponder(field) { return event }
+            // The first key can reach the editor before its input context is active, or while the
+            // keyboard layout still reads ABC right after activation. Korean 2-Set then lets it
+            // through as a Latin letter ("a" for ㅁ). Activate the editor's context and send the
+            // same key again on the next turn, so it goes through the input method like the rest.
+            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return event }
+            context.activate()
             NSApp.postEvent(event, atStart: true)
             return nil
         }
