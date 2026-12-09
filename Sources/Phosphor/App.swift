@@ -1480,10 +1480,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return "TextEdit did not leave Phosphor inactive (front=\(front))"
         }
         if let problem = sessionRightClick(named: "TextEdit front", panel: panel) { return problem }
-        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").first?.terminate()
         NSApp.setActivationPolicy(.accessory)
-        NSApp.activate(ignoringOtherApps: true)
-        return nil
+        return takeFrontBackFromTextEdit()
+    }
+
+    /// Later checks type into Phosphor. TextEdit quits asynchronously, so activation is
+    /// retried until Phosphor is really frontmost instead of being asked for once.
+    private func takeFrontBackFromTextEdit() -> String? {
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let deadline = Date().addingTimeInterval(5)
+        while Date() < deadline {
+            NSApp.activate(ignoringOtherApps: true)
+            pump(0.1)
+            if NSApp.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == me,
+               NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").isEmpty {
+                return nil
+            }
+        }
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+        return "Phosphor did not become active again after TextEdit (front=\(front))"
     }
 
     /// The view under the pointer must take the first click while Phosphor is inactive.
