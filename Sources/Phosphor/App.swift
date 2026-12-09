@@ -1501,9 +1501,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let before = HUDPanel.menuSessions
         let local = NSPoint(x: panel.frame.width / 2, y: max(36, panel.frame.height / 2))
         let fallback = statusItem?.menu
-        let timer = Timer(timeInterval: 0.3, repeats: false) { _ in fallback?.cancelTracking() }
+        // Repeats: a menu that opens after the first fire would otherwise track forever.
+        let timer = Timer(timeInterval: 0.3, repeats: true) { _ in
+            MainActor.assumeIsolated { (HUDPanel.trackingMenu ?? fallback)?.cancelTracking() }
+        }
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
+        defer { timer.invalidate() }
         if let probe = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
                                           timestamp: ProcessInfo.processInfo.systemUptime,
                                           windowNumber: panel.windowNumber, context: nil,
@@ -1527,9 +1531,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let local = NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)
         let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
         let menu = panel.contentView?.menu ?? statusItem?.menu
-        let timer = Timer(timeInterval: 0.35, repeats: false) { _ in menu?.cancelTracking() }
+        let timer = Timer(timeInterval: 0.35, repeats: true) { _ in
+            MainActor.assumeIsolated { (HUDPanel.trackingMenu ?? menu)?.cancelTracking() }
+        }
         RunLoop.current.add(timer, forMode: .common)
         RunLoop.current.add(timer, forMode: .eventTracking)
+        defer { timer.invalidate() }
         postSessionRightClick(at: point)
         let seen = drainRightClicks(until: Date().addingTimeInterval(1.2))
         if HUDPanel.menuSessions < 1 { pump(1.2) }
@@ -2385,7 +2392,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if move { moveCursorHID(to: point, panel: panel) }
         // Arm the cancel only after the pointer is in place. A timer that fires during
         // the move leaves the menu tracking with nothing to close it.
-        let cancel = Timer(timeInterval: max(0.25, hold), repeats: false) { _ in menu?.cancelTracking() }
+        let cancel = Timer(timeInterval: max(0.25, hold), repeats: true) { _ in
+            MainActor.assumeIsolated { (HUDPanel.trackingMenu ?? menu)?.cancelTracking() }
+        }
         let axTimer = Timer(timeInterval: 0.05, repeats: false) { _ in
             MainActor.assumeIsolated {
                 guard readAX else { return }
@@ -4040,10 +4049,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 
     func menuDidClose(_ menu: NSMenu) {
         HUDPanel.menuIsOpen = false
+        if HUDPanel.trackingMenu === menu { HUDPanel.trackingMenu = nil }
     }
 
     func menuWillOpen(_ menu: NSMenu) {
         HUDPanel.menuSessions += 1
+        if menu.supermenu == nil { HUDPanel.trackingMenu = menu }
         if menu !== statusItem?.menu, menu !== panel.contentView?.menu {
             HUDPanel.submenuOpens += 1
         }

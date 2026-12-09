@@ -404,6 +404,8 @@ final class HUDPanel: NSPanel {
     static var userHidden = false
     /// How many times a menu actually opened. The first right-click after launch must add one.
     static var menuSessions = 0
+    /// The top-level menu that is tracking now. The audit cancels it whichever view opened it.
+    static weak var trackingMenu: NSMenu?
     /// The context menu opened before this click activated the app.
     static var openedWhileInactive = false
     /// A submenu of the context menu opened. The top menu does not count.
