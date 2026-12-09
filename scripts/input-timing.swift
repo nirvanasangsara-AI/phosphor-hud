@@ -282,11 +282,13 @@ func sub() {
     let count = Int(args[5])!
     let switchFirst = args.count > 6 && args[6] == "switch"
     var opened = 0
+    var missed: [Int] = []
+    var late = 0
     func menus() -> Int { windows(pid).filter { w in layer(w) >= menuLevel && (bounds(w)?.height ?? 0) >= 20 }.count }
     for _ in 1...count {
         closeMenu(pid)
         mouse(.mouseMoved, point, button: .left); pause(0.05)
-        if switchFirst { _ = front("com.apple.finder"); pause(0.03) }
+        if switchFirst { _ = front("com.apple.finder"); pause(Double(ProcessInfo.processInfo.environment["SWITCH_PAUSE"] ?? "0.03")!) }
         mouse(.rightMouseDown, point); pause(0.12); mouse(.rightMouseUp, point); pause(0.3)
         for i in 1...10 {
             let t = Double(i) / 10
@@ -296,10 +298,15 @@ func sub() {
         let until = Date().addingTimeInterval(1.2)
         var seen = false
         while Date() < until { if menus() >= 2 { seen = true; break }; pause(0.01) }
-        if seen { opened += 1 }
+        if !seen {
+            mouse(.mouseMoved, CGPoint(x: item.x - 3, y: item.y + 1), button: .left)
+            let later = Date().addingTimeInterval(0.8)
+            while Date() < later { if menus() >= 2 { late += 1; break }; pause(0.01) }
+        }
+        if seen { opened += 1 } else { missed.append(menus()) }
         closeMenu(pid); pause(0.2)
     }
-    print("sub zone=\(args[3]) item=\(args[4]) switch=\(switchFirst ? 1 : 0) submenu=\(opened)/\(count)")
+    print("sub zone=\(args[3]) item=\(args[4]) switch=\(switchFirst ? 1 : 0) submenu=\(opened)/\(count) menusOnMiss=\(missed) openedAfterWiggle=\(late)")
 }
 
 if args.count > 1, args[1] == "rclick" { rclick() }

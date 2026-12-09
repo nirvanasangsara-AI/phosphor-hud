@@ -345,15 +345,31 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
             awaitingInput = false
-            guard !isEditing(field, in: window), window.makeFirstResponder(field) else { return event }
+            guard !isEditing(field, in: window), window.makeFirstResponder(field) else {
+                followSystemInputSource(in: window)
+                return event
+            }
             // The input method still belongs to the old responder for this key. Hand the key to
             // the new editor's context, so Korean 2-Set composes 한 instead of inserting a Latin a.
             if let editor = window.firstResponder as? NSTextView, let context = editor.inputContext {
                 context.activate()
+                followSystemInputSource(in: window)
                 if context.handleEvent(event) { return nil }
             }
             return event
         }
+    }
+
+    /// A new editor's input context can still hold the input source from before the user
+    /// switched to Korean, so the first key of a fresh dialog lands as a Latin letter.
+    private static func followSystemInputSource(in window: NSWindow) {
+        guard let context = (window.firstResponder as? NSTextView)?.inputContext,
+              let source = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return }
+        let id = Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
+        guard context.selectedKeyboardInputSource != id,
+              context.keyboardInputSources?.contains(id) == true else { return }
+        context.selectedKeyboardInputSource = id
     }
 
     /// A text field edits through the window's field editor. A text view edits itself.

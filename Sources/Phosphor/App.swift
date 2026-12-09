@@ -235,6 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var animateNextResize = false
     /// The run-loop observer that keeps a right-click menu open on release, and its menu.
     private var releaseKeeper: (menu: NSMenu, observer: CFRunLoopObserver)?
+    /// Waiting for activation moves NSApp.currentEvent off the right-mouse-down that opens the menu.
+    private var rightPressOpensMenu = false
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Accessibility clients activate the app while reading windows. That is not a Show.
@@ -2702,14 +2704,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menuTracking = false
         }
         menuTracking = true
-        defer { menuTracking = false }
+        rightPressOpensMenu = event.type == .rightMouseDown
+        defer {
+            menuTracking = false
+            rightPressOpensMenu = false
+        }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
-        // Do not activate here. Activation lands as a private notification (type 21) a few
-        // dozen milliseconds after the menu opens and closes it, and right after a switch from
-        // another app NSApp.isActive can still read true. The menu tracks, takes keys and opens
-        // submenus without activation; a chosen item activates when it opens a window.
+        // Become active before the menu opens. Activation lands as a private notification
+        // (type 21) a few dozen milliseconds later and closes a menu that is already up, while
+        // a menu that tracks with another app still front sometimes ignores submenu hover.
         keepMenuBar()
+        activateBeforeMenu()
         if NSApp.isActive, !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
         var tracked = contextMenuEvent(event, local: local, panel: panel)
@@ -2756,7 +2762,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// the queue so the menu stays open. This covers the HUD menu and the SwiftUI row menus.
     /// A release over a highlighted item, or inside a submenu, still reaches the menu and chooses.
     private func keepMenuOpenOnRelease(_ menu: NSMenu) {
-        guard releaseKeeper == nil, let down = NSApp.currentEvent, down.type == .rightMouseDown else { return }
+        guard releaseKeeper == nil, rightPressOpensMenu || NSApp.currentEvent?.type == .rightMouseDown else { return }
         let pressed = NSEvent.mouseLocation
         var taken = false
         let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeSources.rawValue
@@ -2782,6 +2788,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         guard let keeper = releaseKeeper, keeper.menu === menu else { return }
         CFRunLoopRemoveObserver(CFRunLoopGetCurrent(), keeper.observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
         releaseKeeper = nil
+    }
+
+    /// Right after a switch from another app NSApp.isActive can still read true, so the
+    /// frontmost app decides too. Wait for the activation notification and handle it here, then
+    /// put back the events that arrived meanwhile, such as the release of a short click.
+    private func activateBeforeMenu() {
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard !NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier != me else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        let until = Date().addingTimeInterval(0.15)
+        var held: [NSEvent] = []
+        while held.count < 64,
+              let next = NSApp.nextEvent(matching: .any, until: until, inMode: .eventTracking, dequeue: true) {
+            if next.type.rawValue == 21 || (next.type == .appKitDefined && next.subtype == .applicationActivated) {
+                NSApp.sendEvent(next)
+                break
+            }
+            held.append(next)
+        }
+        for event in held.reversed() { NSApp.postEvent(event, atStart: true) }
     }
 
     /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.
