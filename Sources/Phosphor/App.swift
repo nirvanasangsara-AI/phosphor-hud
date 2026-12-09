@@ -2113,15 +2113,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return restingClickStaysOpen(named: "header, Finder", at: header, panel: panel)
     }
 
-    /// The app and window that own the topmost on-screen window at a point, for failure notes.
-    private func topWindowOwner(at point: NSPoint) -> String {
+    /// The topmost on-screen window at a point.
+    private func topWindowInfo(at point: NSPoint) -> [String: Any]? {
         let height = NSScreen.screens.first?.frame.height ?? 0
         let flipped = CGPoint(x: point.x, y: height - point.y)
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
             as? [[String: Any]] ?? []
-        for info in list {
+        return list.first { info in
             guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(flipped) else { continue }
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { return false }
+            return rect.contains(flipped)
+        }
+    }
+
+    private func topWindowPID(at point: NSPoint) -> pid_t? {
+        (topWindowInfo(at: point)?[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value
+    }
+
+    /// The app and window that own the topmost on-screen window at a point, for failure notes.
+    private func topWindowOwner(at point: NSPoint) -> String {
+        for info in [topWindowInfo(at: point)].compactMap({ $0 }) {
             let owner = info[kCGWindowOwnerName as String] as? String ?? "?"
             let layer = info[kCGWindowLayer as String] as? Int ?? 0
             let name = info[kCGWindowName as String] as? String ?? ""
@@ -2146,6 +2157,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
             RunLoop.current.add(up, forMode: mode)
             RunLoop.current.add(check, forMode: mode)
+        }
+        // A Dock overlay (layer 20) can briefly cover the HUD while TextEdit launches.
+        // Click only once the HUD is the window under the pointer.
+        let clear = Date().addingTimeInterval(3)
+        while topWindowPID(at: screen) != ProcessInfo.processInfo.processIdentifier, Date() < clear {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
         let before = HUDPanel.menuSessions
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
