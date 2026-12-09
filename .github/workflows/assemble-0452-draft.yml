@@ -15,6 +15,7 @@ jobs:
       contents: write
     outputs:
       release_id: ${{ steps.draft.outputs.id }}
+      complete: ${{ steps.draft.outputs.complete }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -34,7 +35,15 @@ jobs:
           target="$(git rev-parse HEAD)"
           test "$(git ls-remote origin refs/heads/release/0.4.52 | cut -f1)" = "$target"
           releases="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
-          record="$(jq -c --arg tag "$tag" 'flatten | map(select(.tag_name == $tag)) | first // empty' <<< "$releases")"
+          jq -r 'flatten | .[] | [.id, .name, .tag_name, .draft, .target_commitish, (.assets | length)] | @tsv' <<< "$releases"
+          test "$(jq --arg tag "$tag" 'flatten | map(select((.draft | not) and (.tag_name == $tag or .name == "Phosphor 0.4.52"))) | length' <<< "$releases")" = 0
+          mine="$(jq -c --arg tag "$tag" 'flatten | map(select(.draft and .id != 473318043 and (.name == "Phosphor 0.4.52" or .tag_name == $tag))) | sort_by(.id)' <<< "$releases")"
+          record="$(jq -c 'last // empty' <<< "$mine")"
+          for extra in $(jq -r '.[:-1][] | .id' <<< "$mine"); do
+            test "$extra" != 473318043
+            echo "Deleting duplicate 0.4.52 draft $extra"
+            gh api -X DELETE "repos/$GITHUB_REPOSITORY/releases/$extra"
+          done
           if [[ -z "$record" ]]; then
             record="$(jq -n --arg tag "$tag" --arg target "$target" --rawfile body wf/packaging/github-release-0.4.52.md \
               '{tag_name:$tag, target_commitish:$target, name:"Phosphor 0.4.52", body:$body, draft:true, make_latest:"false"}' |
@@ -53,9 +62,13 @@ jobs:
           id="$(jq -er --arg target "$target" 'select(.draft and .target_commitish == $target) | .id' <<< "$record")"
           echo "Draft release ID: $id"
           echo "id=$id" >> "$GITHUB_OUTPUT"
+          complete="$(jq -r 'if ((.assets | map(.name) | sort) == ["Phosphor-Windows.zip","Phosphor.apk","Phosphor.dmg","Phosphor.zip","Phosphor_0.4.52_x64-setup.exe"]) and all(.assets[]; .state == "uploaded" and .size > 0) then "true" else "false" end' <<< "$record")"
+          echo "Assets already complete: $complete"
+          echo "complete=$complete" >> "$GITHUB_OUTPUT"
 
   macos:
     needs: prepare
+    if: needs.prepare.outputs.complete != 'true'
     runs-on: macos-15
     timeout-minutes: 45
     permissions:
@@ -253,6 +266,7 @@ jobs:
 
   windows:
     needs: prepare
+    if: needs.prepare.outputs.complete != 'true'
     runs-on: windows-latest
     timeout-minutes: 45
     permissions:
@@ -313,6 +327,7 @@ jobs:
 
   apk:
     needs: prepare
+    if: needs.prepare.outputs.complete != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -400,9 +415,10 @@ jobs:
 
   verify:
     needs: [prepare, macos, windows, apk]
+    if: ${{ !cancelled() && needs.prepare.result == 'success' && !contains(needs.*.result, 'failure') }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     steps:
       - name: Check that only the expected packages are attached, still as a draft
         env:
@@ -411,11 +427,13 @@ jobs:
         run: |
           set -euo pipefail
           record="$(gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID")"
-          jq -e --arg target e74e7069f71ad16420eb7d24dceb2e5a2b24bbd2 'select(.draft and .tag_name == "v0.4.52" and .target_commitish == $target) | .html_url' <<< "$record"
+          jq -e --arg target e74e7069f71ad16420eb7d24dceb2e5a2b24bbd2 'select(.draft and .target_commitish == $target) | .html_url' <<< "$record"
+          all="$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100")"
+          test "$(jq 'flatten | map(select(.name == "Phosphor 0.4.52")) | length' <<< "$all")" = 1
           jq -e '(.assets | map(.name) | sort) == ["Phosphor-Windows.zip","Phosphor.apk","Phosphor.dmg","Phosphor.zip","Phosphor_0.4.52_x64-setup.exe"]' <<< "$record"
           jq -e 'all(.assets[]; .state == "uploaded" and .size > 0)' <<< "$record"
           jq -r '.assets[] | [.name, .size, .digest] | @tsv' <<< "$record"
-          echo "::notice title=draft release::$(jq -r '"id=\(.id) url=\(.html_url) draft=\(.draft) prerelease=\(.prerelease) target=\(.target_commitish)"' <<< "$record")"
+          echo "::notice title=draft release::$(jq -r '"id=\(.id) url=\(.html_url) draft=\(.draft) prerelease=\(.prerelease) tag=\(.tag_name) target=\(.target_commitish)"' <<< "$record")"
           echo "::notice title=draft assets::$(jq -r '[.assets[] | "\(.name) \(.size) \(.digest)"] | join(" ; ")' <<< "$record")"
           old="$(gh api "repos/$GITHUB_REPOSITORY/releases/473318043")"
           jq -e 'select(.draft and .name == "Phosphor 0.4.51") | .target_commitish' <<< "$old"
