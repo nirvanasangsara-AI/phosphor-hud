@@ -2113,6 +2113,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return restingClickStaysOpen(named: "header, Finder", at: header, panel: panel)
     }
 
+    /// The app and window that own the topmost on-screen window at a point, for failure notes.
+    private func topWindowOwner(at point: NSPoint) -> String {
+        let height = NSScreen.screens.first?.frame.height ?? 0
+        let flipped = CGPoint(x: point.x, y: height - point.y)
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+            as? [[String: Any]] ?? []
+        for info in list {
+            guard let bounds = info[kCGWindowBounds as String] as? NSDictionary,
+                  let rect = CGRect(dictionaryRepresentation: bounds), rect.contains(flipped) else { continue }
+            let owner = info[kCGWindowOwnerName as String] as? String ?? "?"
+            let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            let name = info[kCGWindowName as String] as? String ?? ""
+            return "\(owner)/\(name)/layer \(layer)"
+        }
+        return "none"
+    }
+
     /// Mouse-down, a short hold, mouse-up. The menu must still be up after the release.
     private func restingClickStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
@@ -2142,7 +2159,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         discardRightMouse(until: Date().addingTimeInterval(0.2))
         if !openAfterRelease {
             return "\(name) menu did not stay open after release (delivered=\(delivered) "
-                + "opened=\(HUDPanel.menuSessions - before) front=\(front))"
+                + "opened=\(HUDPanel.menuSessions - before) front=\(front) top=\(topWindowOwner(at: screen)) "
+                + "level=\(panel.level.rawValue))"
         }
         return nil
     }
