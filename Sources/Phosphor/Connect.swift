@@ -348,12 +348,28 @@ enum Connect {
             if !isEditing(field, in: window), !window.makeFirstResponder(field) { return event }
             // The first key can reach the editor before its input context is active, or while the
             // keyboard layout still reads ABC right after activation. Korean 2-Set then lets it
-            // through as a Latin letter ("a" for ㅁ). Activate the editor's context and send the
-            // same key again on the next turn, so it goes through the input method like the rest.
+            // through as a Latin letter ("a" for ㅁ). Activate the editor's context, wait for the
+            // input method's layout, and send the same key again so it composes like the rest.
             guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return event }
             context.activate()
+            awaitInputMethodLayout()
             NSApp.postEvent(event, atStart: true)
             return nil
+        }
+    }
+
+    /// Right after activation an input method such as Korean 2-Set can be selected while the
+    /// keyboard layout still reads ABC. It switches to 2SetHangul a few dozen milliseconds later.
+    /// Wait for that before the first key goes again. Later keys stay queued meanwhile.
+    private static func awaitInputMethodLayout() {
+        guard TISCopyInputMethodKeyboardLayoutOverride() == nil,
+              let mode = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(mode, kTISPropertyInputSourceType),
+              (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == (kTISTypeKeyboardInputMode as String)
+        else { return }
+        let until = Date().addingTimeInterval(0.25)
+        while TISCopyInputMethodKeyboardLayoutOverride() == nil, Date() < until {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.01))
         }
     }
 
