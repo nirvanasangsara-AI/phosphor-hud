@@ -2130,15 +2130,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             RunLoop.current.add(up, forMode: mode)
             RunLoop.current.add(check, forMode: mode)
         }
+        let before = HUDPanel.menuSessions
+        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         postHID(.rightMouseDown, at: screen)
-        _ = deliverOne(.rightMouseDown, within: 1.2)
+        let delivered = deliverOne(.rightMouseDown, within: 1.2)
         up.invalidate()
         check.invalidate()
         menu?.cancelTracking()
         // The button has to end up, and that mouse-up must not be waiting for the next menu.
         postHID(.rightMouseUp, at: screen)
         discardRightMouse(until: Date().addingTimeInterval(0.2))
-        if !openAfterRelease { return "\(name) menu did not stay open after release" }
+        if !openAfterRelease {
+            return "\(name) menu did not stay open after release (delivered=\(delivered) "
+                + "opened=\(HUDPanel.menuSessions - before) front=\(front))"
+        }
         return nil
     }
 
