@@ -108,7 +108,7 @@ enum Connect {
         front = alert
         defer { front = nil; releaseHUDKey() }
         let window = alert.window
-        let field = firstTextField(in: alert.accessoryView)
+        let field = firstTextInput(in: alert.accessoryView)
         let inputMonitor = field.map { watchInitialFocus(of: $0, in: window) } ?? nil
         defer { if let inputMonitor { NSEvent.removeMonitor(inputMonitor) } }
         assignDefaultButton(alert, focusField: true)
@@ -131,7 +131,7 @@ enum Connect {
             if shown.canBecomeKey { shown.makeKeyAndOrderFront(nil) }
             let key = shown.isKeyWindow || NSApp.keyWindow === shown
             shownWhileActive = NSApp.isActive && key
-            if let field, !(shown.firstResponder is NSTextView) {
+            if let field, !isEditing(field, in: shown) {
                 shown.makeFirstResponder(field)
             }
         }
@@ -320,7 +320,7 @@ enum Connect {
             }
         }
         let button = alert.buttons.first
-        let field = firstTextField(in: window.contentView)
+        let field = firstTextInput(in: window.contentView)
         let initial: NSView? = field ?? button
         window.initialFirstResponder = initial
         guard focusField, let initial else { return }
@@ -329,7 +329,7 @@ enum Connect {
     }
 
     /// AppKit can give the button focus again when the alert enters its modal loop.
-    private static func watchInitialFocus(of field: NSTextField, in window: NSWindow) -> Any? {
+    private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
         return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
             guard awaitingInput, NSApp.modalWindow === window else { return event }
@@ -345,9 +345,21 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
             awaitingInput = false
-            if !(window.firstResponder is NSTextView) { window.makeFirstResponder(field) }
+            guard !isEditing(field, in: window), window.makeFirstResponder(field) else { return event }
+            // The input method still belongs to the old responder for this key. Hand the key to
+            // the new editor's context, so Korean 2-Set composes 한 instead of inserting a Latin a.
+            if let editor = window.firstResponder as? NSTextView, let context = editor.inputContext {
+                context.activate()
+                if context.handleEvent(event) { return nil }
+            }
             return event
         }
+    }
+
+    /// A text field edits through the window's field editor. A text view edits itself.
+    /// Typing in any field already counts, so focus never moves away from a field the user chose.
+    private static func isEditing(_ input: NSView, in window: NSWindow) -> Bool {
+        window.firstResponder is NSTextView || window.firstResponder === input
     }
 
     /// The buttons that actually dismiss the alert. The window can contain extra buttons
@@ -479,11 +491,13 @@ enum Connect {
         return found
     }
 
-    private static func firstTextField(in view: NSView?) -> NSTextField? {
+    /// The first editable single-line field or multi-line text view, such as Extra accounts' JSON.
+    static func firstTextInput(in view: NSView?) -> NSView? {
         guard let view else { return nil }
         if let field = view as? NSTextField, field.isEditable { return field }
+        if let text = view as? NSTextView, text.isEditable, !text.isFieldEditor { return text }
         for sub in view.subviews {
-            if let field = firstTextField(in: sub) { return field }
+            if let input = firstTextInput(in: sub) { return input }
         }
         return nil
     }

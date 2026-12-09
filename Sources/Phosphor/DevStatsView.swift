@@ -141,6 +141,10 @@ struct DevStatsView: View {
                 Text("\(c.commits7.formatted())/\(c.commits30.formatted())").foregroundStyle(theme.fg)
                     .help(T.t("dev.commitsHelp"))
                 Spacer(minLength: 2)
+                if e.roi != nil || e.costPerPR != nil || e.tokensPerPR != nil {
+                    Text(theme.name(T.t("dev.window", "\(e.days)"))).foregroundStyle(theme.dim)
+                        .help(T.t("dev.windowHelp", "\(e.days)"))
+                }
                 if let r = e.roi {
                     Text(theme.name(T.t("dev.roi", String(format: r >= 10 ? "%.0f" : "%.1f", r)))).foregroundStyle(theme.fg).fontWeight(.semibold)
                 }
@@ -267,7 +271,7 @@ struct DevStatsDetail: View {
             line(T.t("dev.apiValue"), Fmt.amount(e.apiValue, "usd") + " · " + T.t("dev.tokensNote", Fmt.compact(Double(e.tokens))))
             line(T.t("dev.subsMonth"), e.spendText + (e.spendUSD.map { " ≈ " + Fmt.amount($0, "usd") } ?? ""))
             if let r = e.roi { line(T.t("dev.subROI"), T.t("dev.roiNote", String(format: "%.1fx", r), "\(e.days)")) }
-            if let p = e.costPerPR { line(T.t("dev.costPR"), T.t("dev.costNote", e.money(p, store: store))) }
+            if let p = e.costPerPR { line(T.t("dev.costPR"), T.t("dev.costNote", e.money(p, store: store), "\(e.days)")) }
             if let v = e.valuePerPR { line(T.t("dev.apiPerPR"), Fmt.amount(v, "usd")) }
             if let t = e.tokensPerPR { line(T.t("dev.tokensPR"), Fmt.compact(t)) }
             Divider()

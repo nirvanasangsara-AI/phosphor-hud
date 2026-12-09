@@ -286,7 +286,8 @@ struct Efficiency {
         spendUSD = sums.isEmpty ? nil : ROI.usd(sums, unitsPerUSD: dev.fx)
         // Same period on both sides: the subscription prorated to the days the logs cover.
         roi = spendUSD.flatMap { ROI.ratio(apiValueUSD: apiValue, spendUSD: $0 * Double(days) / 30) }
-        costPerPR = spendUSD.flatMap { ROI.perPR($0, merged: c.merged30) }
+        // Cost per PR uses the same window as ROI and tokens per PR.
+        costPerPR = spendUSD.flatMap { ROI.perPR($0 * Double(days) / 30, merged: merged) }
         tokensPerPR = ROI.perPR(Double(tokens), merged: merged)
         valuePerPR = ROI.perPR(apiValue, merged: merged)
         krwPerUSD = dev.fx["KRW"]

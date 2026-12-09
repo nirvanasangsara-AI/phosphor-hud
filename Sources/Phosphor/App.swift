@@ -233,6 +233,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var expandedSize: NSSize?
     /// Animate the next content-driven resize. Set when the fold state changes.
     private var animateNextResize = false
+    /// The run-loop observer that keeps a right-click menu open on release, and its menu.
+    private var releaseKeeper: (menu: NSMenu, observer: CFRunLoopObserver)?
 
     func applicationDidBecomeActive(_ notification: Notification) {
         // Accessibility clients activate the app while reading windows. That is not a Show.
@@ -390,6 +392,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.menuChoseItem = true }
+        }
+        // queue nil: the observer has to be in place before tracking reads the release.
+        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated { self?.keepMenuOpenOnRelease(menu) }
+        }
+        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] note in
+            guard let menu = note.object as? NSMenu else { return }
+            MainActor.assumeIsolated { self?.stopKeepingMenuOpen(menu) }
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
@@ -2181,7 +2192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Typing several characters into each dialog field has to leave the whole string.
     func auditTypedFields() -> String? {
         let word = "abcdef"
-        let cases: [(String, () -> (NSAlert, [NSTextField]))] = [
+        let cases: [(String, () -> (NSAlert, [NSView]))] = [
             ("github account", {
                 let alert = NSAlert()
                 alert.messageText = "GitHub"
@@ -2211,7 +2222,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 alert.accessoryView = box
                 return (alert, fields)
             }),
+            ("extra accounts", {
+                let alert = NSAlert()
+                alert.messageText = "Extra accounts"
+                alert.addButton(withTitle: "Save")
+                alert.addButton(withTitle: "Cancel")
+                let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+                text.string = "{\n  \"profiles\": []\n}\n"
+                let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+                scroll.documentView = text
+                alert.accessoryView = scroll
+                Connect.armCancelDefault(alert)
+                return (alert, [text])
+            }),
         ]
+        func value(_ view: NSView) -> String {
+            (view as? NSTextField)?.stringValue ?? (view as? NSTextView)?.string ?? ""
+        }
         for (name, make) in cases {
             let (alert, fields) = make()
             var note: String?
@@ -2228,8 +2255,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                         RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
                     }
                     self.typeLetters(word)
-                    let got = fields.map(\.stringValue).joined(separator: "|")
-                    if fields.first?.stringValue != word {
+                    let got = fields.map(value).joined(separator: "|")
+                    let first = fields.first.map(value) ?? ""
+                    if first != word && !(fields.first is NSTextView && first.contains(word)) {
                         note = "\(name) kept '\(got)'"
                     }
                     if Connect.clickEscape(in: window) == false {
@@ -2677,37 +2705,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         defer { menuTracking = false }
         // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
         // next turn drops the first press after launch, after Settings, and a few rapid clicks.
-        // Activation happens once the menu is opening, so a submenu still tracks while Finder is front.
+        // Do not activate here. Activation lands as a private notification (type 21) a few
+        // dozen milliseconds after the menu opens and closes it, and right after a switch from
+        // another app NSApp.isActive can still read true. The menu tracks, takes keys and opens
+        // submenus without activation; a chosen item activates when it opens a window.
         keepMenuBar()
-        if !panel.isKeyWindow { panel.makeKey() }
+        if NSApp.isActive, !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        // The pointer may already be inside when another app becomes front, so mouseEntered
-        // never runs. Activating on this same turn then drops the menu. Open it during the
-        // press, and become active on the next tracking turn so a submenu still follows.
-        if NSApp.isActive {
-            NSApp.activate(ignoringOtherApps: true)
-        } else {
-            DispatchQueue.main.async { [weak self] in
-                self?.keepMenuBar()
-                NSApp.activate(ignoringOtherApps: true)
-            }
-        }
         var tracked = contextMenuEvent(event, local: local, panel: panel)
         var eventNumber = tracked.eventNumber
         let started = Date()
         var hops = 0
         while hops < 3 {
-            let hop = Date()
             NSMenu.popUpContextMenu(menu, with: tracked, for: view)
             hops += 1
             let up = NSApp.currentEvent
-            let dt = Date().timeIntervalSince(hop)
-            // 21 is the private process notification the status item posts when the app
-            // becomes active. It closes the menu a moment after it opens. A mouse-up on
-            // empty space closes it too. Show the menu again from a fresh mouse-down.
+            // 21 is the private process notification posted when the app becomes active. If
+            // something else activated Phosphor while the menu was up, it closes the menu. A
+            // mouse-up the observer missed closes it too. Either way nothing was chosen, so
+            // show the menu again from a fresh mouse-down.
             let notification = up?.type.rawValue == 21
-            let early = notification && dt < 0.35 && !menuChoseItem
-            let released = !menuChoseItem && (up?.type == .rightMouseUp || (notification && dt >= 0.4 && dt < 1.2))
+            let early = notification && !menuChoseItem
+            let released = !menuChoseItem && up?.type == .rightMouseUp
             if DialogAudit.enabled && hops == 1 {
                 let kind = up.map { String(describing: $0.type) } ?? "none"
                 print(String(format: "menu pop %.2fs early=%d released=%d event=%@",
@@ -2730,6 +2749,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         menuChoseItem = false
         return true
+    }
+
+    /// NSMenu treats the release of a long press as press-drag-release and closes when it lands
+    /// on no item. While a menu opened by a right-click tracks, take that first release out of
+    /// the queue so the menu stays open. This covers the HUD menu and the SwiftUI row menus.
+    /// A release over a highlighted item, or inside a submenu, still reaches the menu and chooses.
+    private func keepMenuOpenOnRelease(_ menu: NSMenu) {
+        guard releaseKeeper == nil, let down = NSApp.currentEvent, down.type == .rightMouseDown else { return }
+        let pressed = NSEvent.mouseLocation
+        var taken = false
+        let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeSources.rawValue
+        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, 0) { _, _ in
+            MainActor.assumeIsolated {
+                guard !taken, menu.highlightedItem == nil else { return }
+                guard let up = NSApp.nextEvent(matching: [.rightMouseUp], until: .distantPast,
+                                               inMode: .eventTracking, dequeue: true) else { return }
+                taken = true
+                // A press dragged onto an item and released there chooses it.
+                let released = NSEvent.mouseLocation
+                if hypot(released.x - pressed.x, released.y - pressed.y) > 5 {
+                    NSApp.postEvent(up, atStart: true)
+                }
+            }
+        }
+        guard let observer else { return }
+        CFRunLoopAddObserver(CFRunLoopGetCurrent(), observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
+        releaseKeeper = (menu, observer)
+    }
+
+    private func stopKeepingMenuOpen(_ menu: NSMenu) {
+        guard let keeper = releaseKeeper, keeper.menu === menu else { return }
+        CFRunLoopRemoveObserver(CFRunLoopGetCurrent(), keeper.observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
+        releaseKeeper = nil
     }
 
     /// Drop mouse-ups that are already queued. Waiting would let a cancel timer fire first.

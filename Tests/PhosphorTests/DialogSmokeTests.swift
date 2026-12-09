@@ -60,6 +60,44 @@ import Testing
         hud.orderOut(nil)
     }
 
+    @Test func firstTypingReachesAMultilineTextViewEvenWhenAppKitFocusesTheButton() {
+        _ = NSApplication.shared
+        let alert = NSAlert()
+        alert.addButton(withTitle: "Save")
+        let button = alert.addButton(withTitle: "Cancel")
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        text.string = ""
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        scroll.documentView = text
+        alert.accessoryView = scroll
+        #expect(Connect.firstTextInput(in: scroll) === text)
+        let type = Timer(timeInterval: 0.01, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                let window = alert.window
+                window.makeFirstResponder(nil)
+                window.makeFirstResponder(button)
+                #expect(window.firstResponder !== text)
+                let keys: [(String, UInt16)] = [("a", 0), ("b", 11), ("c", 8)]
+                for (letter, code) in keys {
+                    if let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil,
+                        characters: letter, charactersIgnoringModifiers: letter,
+                        isARepeat: false, keyCode: code
+                    ) {
+                        NSApp.sendEvent(event)
+                    }
+                }
+                _ = Connect.clickEscape(in: window)
+                if NSApp.modalWindow != nil { NSApp.abortModal() }
+            }
+        }
+        RunLoop.current.add(type, forMode: .modalPanel)
+        _ = Connect.run(alert)
+        #expect(text.string == "abc")
+    }
+
     @Test func firstTypingReachesTheAlertFieldEvenWhenAppKitFocusesTheButton() {
         _ = NSApplication.shared
         let alert = NSAlert()

@@ -1,4 +1,4 @@
-# Phosphor on iPhone (0.4.51)
+# Phosphor on iPhone (0.4.52)
 
 The app and Home Screen widget show usage from **one** paired Mac or Windows PC, using the [same Wi-Fi protocol as Android](android.md). They do not read your other apps, create an account, or use a hosted service. Pair only on a trusted network: the desktop serves the usage rows and bearer token over local HTTP, not HTTPS.
 

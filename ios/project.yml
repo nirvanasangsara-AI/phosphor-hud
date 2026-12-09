@@ -6,7 +6,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "0.4.51"
+    MARKETING_VERSION: "0.4.52"
     CURRENT_PROJECT_VERSION: "326"
     PHOSPHOR_BUNDLE_ID: com.phosphor.hud.ios
     PHOSPHOR_APP_GROUP: group.$(PHOSPHOR_BUNDLE_ID)
