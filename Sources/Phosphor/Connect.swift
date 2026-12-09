@@ -328,6 +328,9 @@ enum Connect {
         if !editing { window.makeFirstResponder(initial) }
     }
 
+    /// Where the first key of the last dialog went. The packaged audit prints it on failure.
+    static var firstKeyTrace = "none"
+
     /// AppKit can give the button focus again when the alert enters its modal loop.
     private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
@@ -345,6 +348,7 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
             awaitingInput = false
+            firstKeyTrace = "event.window=\(event.window.map { String(describing: type(of: $0)) } ?? "nil") key=\(window.isKeyWindow)"
             if !isEditing(field, in: window), !window.makeFirstResponder(field) { return event }
             // The HUD panel can still be key while the dialog is modal. Its keys would be lost,
             // so the dialog takes key and the first key is addressed to it.
