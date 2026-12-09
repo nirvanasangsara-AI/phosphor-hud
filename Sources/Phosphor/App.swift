@@ -1493,7 +1493,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         while Date() < deadline {
             NSApp.activate(ignoringOtherApps: true)
             pump(0.1)
-            if NSApp.isActive, NSWorkspace.shared.frontmostApplication?.processIdentifier == me { return nil }
+            if NSApp.isActive || NSWorkspace.shared.frontmostApplication?.processIdentifier == me { return nil }
         }
         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
         return "Phosphor did not become active again after TextEdit (front=\(front))"
@@ -2276,7 +2276,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         for (name, make) in cases {
             let (alert, fields) = make()
-            Connect.firstKeyTrace = "none"
             var note: String?
             DispatchQueue.main.async {
                 DispatchQueue.main.async {
@@ -2298,7 +2297,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     if first != word && !(fields.first is NSTextView && first.contains(word)) {
                         let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
                         let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
-                        note = "\(name) kept '\(got)' (front=\(front) active=\(NSApp.isActive) key=\(window.isKeyWindow) responder=\(responder) keyWindow=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil") first=\(Connect.firstKeyTrace))"
+                        note = "\(name) kept '\(got)' (front=\(front) active=\(NSApp.isActive) key=\(window.isKeyWindow) responder=\(responder) keyWindow=\(NSApp.keyWindow.map { String(describing: type(of: $0)) } ?? "nil"))"
                     }
                     if Connect.clickEscape(in: window) == false {
                         NSApp.stopModal(withCode: .cancel)

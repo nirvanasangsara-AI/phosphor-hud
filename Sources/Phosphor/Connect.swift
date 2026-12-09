@@ -328,50 +328,63 @@ enum Connect {
         if !editing { window.makeFirstResponder(initial) }
     }
 
-    /// Where the first key of the last dialog went. The packaged audit prints it on failure.
-    static var firstKeyTrace = "none"
-
     /// AppKit can give the button focus again when the alert enters its modal loop.
+    /// The HUD panel can also still be key while the dialog is modal; its keys go to the dialog.
     private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
-        return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown]) { event in
-            guard awaitingInput, NSApp.modalWindow === window else { return event }
+        return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown]) { event in
+            guard NSApp.modalWindow === window else { return event }
             if event.type == .leftMouseDown {
                 if event.window === window { awaitingInput = false }
                 return event
             }
+            let stray = !window.isKeyWindow && event.window !== window
+                && event.modifierFlags.intersection([.command, .control]).isEmpty
+            func pass(_ event: NSEvent) -> NSEvent? {
+                guard stray, let moved = addressed(event, to: window) else { return event }
+                deliver(moved, to: window)
+                return nil
+            }
+            guard awaitingInput, event.type == .keyDown else { return pass(event) }
             if event.keyCode == 48 { // Tab / Shift-Tab
                 awaitingInput = false
-                return event
+                return pass(event)
             }
             guard event.modifierFlags.intersection([.command, .control, .function]).isEmpty,
                   let text = event.characters, !text.isEmpty,
-                  !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return event }
+                  !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            firstKeyTrace = "event.window=\(event.window.map { String(describing: type(of: $0)) } ?? "nil") key=\(window.isKeyWindow)"
-            if !isEditing(field, in: window), !window.makeFirstResponder(field) { return event }
-            // The HUD panel can still be key while the dialog is modal. Its keys would be lost,
-            // so the dialog takes key and the first key is addressed to it.
-            var key = event
-            if !window.isKeyWindow || event.window !== window {
-                window.makeKey()
-                guard let moved = NSEvent.keyEvent(with: event.type, location: .zero, modifierFlags: event.modifierFlags,
-                                                   timestamp: event.timestamp, windowNumber: window.windowNumber,
-                                                   context: nil, characters: event.characters ?? "",
-                                                   charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
-                                                   isARepeat: event.isARepeat, keyCode: event.keyCode) else { return event }
-                key = moved
-            }
+            if !isEditing(field, in: window), !window.makeFirstResponder(field) { return pass(event) }
             // The first key can reach the editor before its input context is active, or while the
             // keyboard layout still reads ABC right after activation. Korean 2-Set then lets it
             // through as a Latin letter ("a" for ㅁ). Activate the editor's context, wait for the
             // input method's layout, and send the same key again so it composes like the rest.
-            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return key }
+            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return pass(event) }
             context.activate()
             awaitInputMethodLayout()
-            NSApp.postEvent(key, atStart: true)
+            if stray {
+                if let moved = addressed(event, to: window) { deliver(moved, to: window) }
+            } else {
+                NSApp.postEvent(event, atStart: true)
+            }
             return nil
         }
+    }
+
+    /// The same key, addressed to the dialog instead of the window that was key.
+    private static func addressed(_ event: NSEvent, to window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(with: event.type, location: .zero, modifierFlags: event.modifierFlags,
+                         timestamp: event.timestamp, windowNumber: window.windowNumber, context: nil,
+                         characters: event.characters ?? "", charactersIgnoringModifiers: event.charactersIgnoringModifiers ?? "",
+                         isARepeat: event.isARepeat, keyCode: event.keyCode)
+    }
+
+    /// The application sends keys to its key window. When the dialog cannot take key in time,
+    /// hand the key to the dialog itself: Return and Escape through its buttons, text to its editor.
+    private static func deliver(_ event: NSEvent, to window: NSWindow) {
+        window.makeKey()
+        if event.type == .keyDown, window.performKeyEquivalent(with: event) { return }
+        window.sendEvent(event)
     }
 
     /// Right after activation an input method such as Korean 2-Set can be selected while the
