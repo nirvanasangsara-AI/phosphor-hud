@@ -11,13 +11,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [88c2ba5e756c49a81b4139d93f75f2c5bfacc3a, 05859f1c7dcc4f19b963e3c1f9a1966058aac329]
+        ref: [release/0.4.51, release/0.4.52]
+        attempt: [1, 2]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           # Full history so CFBundleVersion (git commit count) matches a local build.
           fetch-depth: 0
           ref: ${{ matrix.ref }}
+
+      - name: Test
+        run: |
+          set -euo pipefail
+          # PhosphorTests/HUDFlowTests covers edge tuck, strip hover, pinned-card tooltips,
+          # undock width, quit timing, and a dataless ledger. A failure stops the draft build.
+          ./scripts/resource-bundles-test.sh
+          swift test
 
       - name: Build universal Release app
         env:
