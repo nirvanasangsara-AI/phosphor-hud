@@ -1,0 +1,90 @@
+name: Debug 0.4.52 audit hang
+on:
+  push:
+    branches: [devin/phosphor-0452-audit-debug]
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        ref: [88c2ba5e756c49a81b4139d93f75f2c5bfacc3a, 05859f1c7dcc4f19b963e3c1f9a1966058aac329]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          # Full history so CFBundleVersion (git commit count) matches a local build.
+          fetch-depth: 0
+          ref: ${{ matrix.ref }}
+
+      - name: Build universal Release app
+        env:
+          PHOSPHOR_COMMIT: 05859f1c7dcc4f19b963e3c1f9a1966058aac329
+        run: |
+          set -euo pipefail
+          UNIVERSAL=1 ./scripts/build-app.sh
+          SHORT="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' dist/Phosphor.app/Contents/Info.plist)"
+          BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' dist/Phosphor.app/Contents/Info.plist)"
+          echo "CFBundleShortVersionString=$SHORT"
+          echo "CFBundleVersion=$BUILD"
+          test "$SHORT" = "$(tr -d '[:space:]' < VERSION)"
+          [[ "$BUILD" =~ ^[0-9]+$ ]]
+          # Tag builds use this same step. Bundle.module looks in Contents/Resources.
+          ./scripts/resource-bundles.sh check dist/Phosphor.app
+
+      - name: Ad-hoc sign
+        run: |
+          set -euo pipefail
+          # codesign -s -  (ad-hoc). Apple Silicon will not run an unsigned binary.
+          # This replaces any identity build-app.sh may have picked on a developer machine.
+          codesign --force --deep -s - dist/Phosphor.app
+          codesign --verify --verbose=2 dist/Phosphor.app
+          codesign -dv dist/Phosphor.app 2>&1 | tee /tmp/phosphor-codesign.txt
+          grep -E -q 'Signature=adhoc|flags=0x2\(adhoc\)' /tmp/phosphor-codesign.txt
+          BIN="dist/Phosphor.app/Contents/MacOS/Phosphor"
+          lipo -info "$BIN"
+          lipo -info "$BIN" | grep -q arm64
+          lipo -info "$BIN" | grep -q x86_64
+
+      # OPTIONAL Developer ID signing. Skipped when APPLE_ID, TEAM_ID, or the
+      # cert (APPLE_CERTIFICATE) is absent. The ad-hoc signature from the
+      # previous step stays in place in that case.
+      - name: Package DMG and zip
+        run: |
+          set -euo pipefail
+          ./scripts/make-dmg.sh
+          rm -f dist/Phosphor.zip
+          ditto -c -k --keepParent dist/Phosphor.app dist/Phosphor.zip
+          ls -lh dist/Phosphor.dmg dist/Phosphor.zip
+
+      # OPTIONAL notarization. Runs only after a Developer ID signature, and
+      # only when APPLE_APP_SPECIFIC_PASSWORD is set. Otherwise the packages
+      # from the previous step are what gets uploaded.
+      - name: Launch the packaged app with a hang sample
+        env:
+          PHOSPHOR_AUDIT_TALL: "1"
+        run: |
+          set -uo pipefail
+          ./scripts/launch-packaged.sh dist/Phosphor.zip dist/Phosphor.dmg &
+          launcher=$!
+          start=""
+          for i in $(seq 1 600); do
+            kill -0 "$launcher" 2>/dev/null || break
+            p="$(pgrep -f -- '--dialog-audit' | head -1 || true)"
+            if [[ -n "$p" ]]; then
+              start="${start:-$i}"
+              if (( i - start >= 225 )); then
+                echo "=== HANG SAMPLE pid=$p"
+                sample "$p" 5 -mayDie -file /tmp/hang.txt >/dev/null 2>&1 || true
+                sed -n '/Call graph:/,/Total number in stack/p' /tmp/hang.txt | head -300
+                screencapture -x -t jpg /tmp/hang.jpg || true
+                sips -Z 800 /tmp/hang.jpg >/dev/null 2>&1 || true
+                echo "HANGJPG $(base64 -i /tmp/hang.jpg | tr -d '\n') ENDJPG"
+                break
+              fi
+            fi
+            sleep 1
+          done
+          wait "$launcher"
