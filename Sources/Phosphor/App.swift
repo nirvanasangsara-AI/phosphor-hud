@@ -2283,7 +2283,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     let got = fields.map(value).joined(separator: "|")
                     let first = fields.first.map(value) ?? ""
                     if first != word && !(fields.first is NSTextView && first.contains(word)) {
-                        note = "\(name) kept '\(got)'"
+                        let front = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "none"
+                        let responder = window.firstResponder.map { String(describing: type(of: $0)) } ?? "none"
+                        note = "\(name) kept '\(got)' (front=\(front) active=\(NSApp.isActive) key=\(window.isKeyWindow) responder=\(responder))"
                     }
                     if Connect.clickEscape(in: window) == false {
                         NSApp.stopModal(withCode: .cancel)
