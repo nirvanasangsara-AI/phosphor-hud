@@ -342,7 +342,7 @@ enum Connect {
 
     /// AppKit can give the button focus again when the alert enters its modal loop.
     /// The HUD panel can also still be key while the dialog is modal; its keys go to the dialog.
-    /// The first text key is not swallowed or resent.
+    /// Latin keys pass through. An input-mode first key is replayed after the layout is ready.
     private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
         return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown]) { event in
@@ -368,6 +368,17 @@ enum Connect {
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
             focusTextInput(field, in: window)
+            // A keyboard input mode can still be on the Latin layout for the first key.
+            // After the editor and its layout are ready, send that same key again so
+            // Korean 2-Set composes it. Latin input is left alone.
+            if inputModeNeedsReplay() {
+                if stray {
+                    if let moved = addressed(event, to: window) { deliver(moved, to: window) }
+                } else {
+                    NSApp.postEvent(event, atStart: true)
+                }
+                return nil
+            }
             return pass(event)
         }
     }
@@ -386,6 +397,13 @@ enum Connect {
         window.makeKey()
         if event.type == .keyDown, window.performKeyEquivalent(with: event) { return }
         window.sendEvent(event)
+    }
+
+    /// True when the current keyboard is an input mode such as Korean 2-Set.
+    private static func inputModeNeedsReplay() -> Bool {
+        guard let mode = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
+              let raw = TISGetInputSourceProperty(mode, kTISPropertyInputSourceType) else { return false }
+        return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == (kTISTypeKeyboardInputMode as String)
     }
 
     /// Right after activation an input method such as Korean 2-Set can be selected while the

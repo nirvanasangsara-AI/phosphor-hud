@@ -93,7 +93,7 @@ struct DevStatsView: View {
                             .lineLimit(1)
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(2)
-                        if prefs.includePrivatePRs {
+                        if privateRankIncluded {
                             Text(theme.name(T.t("dev.rankPrivateBadge")))
                                 .font(theme.font(9, .semibold))
                                 .foregroundStyle(theme.dim)
@@ -220,6 +220,12 @@ struct DevStatsView: View {
         if input.privateIncluded { return base }
         if input.privateMissing { return T.t("dev.rankPrivateUnknown", base) }
         return base
+    }
+
+    private var privateRankIncluded: Bool {
+        guard prefs.includePrivatePRs, let counts = dev.counts,
+              let input = counts.rankCount(includePrivate: true) else { return false }
+        return input.privateIncluded
     }
 
     private var rankHelp: String {

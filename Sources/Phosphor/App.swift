@@ -1638,7 +1638,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menuAuditRetried = true
             menuAuditRan = false
             submenuAuditNote = nil
-            menuAXAuditNote = nil
             runMenuTrackingAudit()
         }
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
@@ -2252,7 +2251,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if !bringTextEditFront() {
             return "switch: TextEdit was not front"
         }
-        return pressStaysOpen(named: "header 150ms after TextEdit", at: header, panel: panel, hold: 0.15)
+        if let problem = pressStaysOpen(named: "header 150ms after TextEdit", at: header, panel: panel, hold: 0.15) {
+            return problem
+        }
+        if !bringTextEditFront() {
+            return "switch: TextEdit was not front for the long hold"
+        }
+        return pressStaysOpen(named: "header 1000ms after TextEdit", at: header, panel: panel, hold: 1.00)
     }
 
     private func pressStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel, hold: TimeInterval) -> String? {
@@ -2911,11 +2916,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return event
         }
         menu.popUp(positioning: nil, at: point, in: view)
-        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
         if !menuChoseItem, !HUDPanel.menuIsOpen {
             discardQueuedRightMouseUp()
             menu.popUp(positioning: nil, at: point, in: view)
         }
+        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
         if DialogAudit.enabled {
             print(String(format: "menu pop %.2fs standing=1 chose=%d swallowed=%d",
                          Date().timeIntervalSince(started), menuChoseItem ? 1 : 0,
