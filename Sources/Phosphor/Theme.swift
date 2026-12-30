@@ -50,9 +50,8 @@ enum Phosphor {
         return trimmed.isEmpty ? "dev" : trimmed
     }
 
-    /// Product name plus marketing version, e.g. "Phosphor 0.3.1".
-    /// The menu and the usage-panel mark both use this string.
-    static var identity: String { "Phosphor \(version)" }
+    /// Menu title and the usage-panel footer. The dots are U+00B7.
+    static var identity: String { "Φ · Phosphor · \(version)" }
 }
 
 // MARK: - JSON schema

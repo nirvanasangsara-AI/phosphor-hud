@@ -145,6 +145,9 @@ public struct PRRankTable: Codable, Equatable, Sendable {
                 if FileManager.default.fileExists(atPath: file.path) { return file }
             }
         }
+        // Bundle.module traps when the bundle is missing. A packaged app has already looked
+        // in Contents/Resources. Tests and `swift run` are not .app bundles, so they may use it.
+        guard Bundle.main.bundleURL.pathExtension != "app" else { return nil }
         return Bundle.module.url(forResource: "PRRankSnapshot", withExtension: "json")
     }
 }

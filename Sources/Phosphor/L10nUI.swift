@@ -33,4 +33,11 @@ enum T {
     static func credit(_ raw: String) -> String {
         L10n.creditTitle(raw, language: language)
     }
+
+    /// Product names and `$ENV` names stay. Surrounding words follow the selected language.
+    static func surface(_ raw: String) -> String {
+        if raw.hasPrefix("bin ") { return t("menu.bin", String(raw.dropFirst(4))) }
+        if raw.hasPrefix("app ") { return t("menu.app", String(raw.dropFirst(4))) }
+        return L10n.chrome(raw, language: language)
+    }
 }

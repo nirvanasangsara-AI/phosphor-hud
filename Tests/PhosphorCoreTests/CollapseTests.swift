@@ -99,6 +99,20 @@ import Testing
         #expect(state.expanded)
     }
 
+    @Test func doubleClickHoverOpensAndLeaveFolds() {
+        var state = Collapse.reduce(.fresh, .doubleClick)
+        #expect(!state.expanded)
+        state = Collapse.reduce(state, .pointerEntered)
+        #expect(state.expanded)
+        #expect(state.hoverPeek)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(!state.expanded)
+        #expect(!state.hoverPeek)
+        state = Collapse.reduce(state, .doubleClick)
+        #expect(state.expanded)
+        #expect(Collapse.reduce(state, .pointerExited) == state)
+    }
+
     @Test func autoHoverOpensAndFoldsAfterTheDelay() {
         var state = Collapse.reduce(.fresh, .choose(.auto))
         #expect(!state.expanded)
@@ -132,11 +146,27 @@ import Testing
         #expect(!state.armed)
     }
 
-    @Test func clickOnAFoldedStripDoesNothingAndLeavingAFoldedStripDoesNothing() {
-        let folded = Collapse.reduce(.fresh, .choose(.auto))
-        #expect(Collapse.reduce(folded, .clickStrip) == folded)
-        #expect(Collapse.reduce(folded, .pointerExited) == folded)
-        #expect(Collapse.reduce(folded, .delayElapsed) == folded)
+    @Test func clickOnAFoldedStripOpensAndTheNextHoverCycleFoldsAgain() {
+        var state = Collapse.reduce(.fresh, .choose(.auto))
+        state = Collapse.reduce(state, .clickStrip)
+        #expect(state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(state.armed)
+        state = Collapse.reduce(state, .delayElapsed)
+        #expect(!state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerEntered)
+        state = Collapse.reduce(state, .clickStrip)
+        #expect(state.held)
+        state = Collapse.reduce(state, .pointerExited)
+        #expect(!state.expanded)
+        #expect(!state.held)
+        state = Collapse.reduce(state, .pointerEntered)
+        state = Collapse.reduce(state, .pointerExited)
+        state = Collapse.reduce(state, .delayElapsed)
+        #expect(!state.expanded)
+        #expect(!state.held)
     }
 
     @Test func autoCollapseDocksAPanelOnTheEdgeAndFoldsOneInTheMiddle() {
@@ -154,5 +184,44 @@ import Testing
         #expect(miniPanel.maxX == 3200)
         #expect(distances.right == 0)
         #expect(Collapse.dockEdge(of: miniPanel, on: mini) == .right)
+        let display = SnapRect(x: 0, y: 0, width: 1440, height: 900)
+        let visible = SnapRect(x: 0, y: 80, width: 1440, height: 780)
+        let corner = SnapRect(x: 1440 - 330, y: 900 - 400, width: 330, height: 400)
+        #expect(EdgeDock.attach(frame: corner, display: display, visible: visible, tolerance: 8)?.edge == .right)
+        let underBar = SnapRect(x: 400, y: 660, width: 330, height: 200)
+        #expect(EdgeDock.attach(frame: underBar, display: display, visible: visible, tolerance: 8)?.edge == .top)
+        let behindBar = SnapRect(x: 400, y: 700, width: 330, height: 200)
+        let top = EdgeDock.attach(frame: behindBar, display: display, visible: visible, tolerance: 8)
+        #expect(top?.edge == .top)
+        #expect(top?.screen.maxY == visible.maxY)
+        let strip = EdgeDock.strip(behindBar, edge: .top, screen: top!.screen)
+        #expect(strip.maxY == visible.maxY)
+        #expect(strip.height == EdgeDock.thickness)
+        #expect(EdgeDock.wantsOpen(pointerX: strip.midX, pointerY: visible.maxY - 1,
+                                   strip: strip, edge: .top, screen: visible, home: behindBar))
+        #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: false) == .top)
+        #expect(EdgeDock.edgeWhileDragging(saved: .top, moved: true) == nil)
+        #expect(EdgeDock.leaveDwell > 0)
+        #expect(EdgeDock.reopenHold > 0)
+        #expect(EdgeDock.reopenHold < 0.2)
+        let cornerScreen = SnapRect(x: 0, y: 0, width: 1440, height: 900)
+        let cornerStrip = SnapRect(x: 0, y: 0, width: 14, height: 220)
+        #expect(EdgeDock.hoverTarget(x: 20, y: 6, strip: cornerStrip, edge: .left, screen: cornerScreen, home: cornerStrip))
+        #expect(EdgeDock.inCorner(x: 8, y: 4, edge: .left, screen: cornerScreen, strip: cornerStrip))
+        #expect(!EdgeDock.hoverTarget(x: 80, y: 400, strip: cornerStrip, edge: .left, screen: cornerScreen, home: cornerStrip))
+        #expect(EdgeDock.staysOpen(onPanel: true, onDetail: false))
+        #expect(!EdgeDock.staysOpen(onPanel: false, onDetail: false))
+        let home = SnapRect(x: 0, y: 0, width: 330, height: 400)
+        let cornerWall = EdgeDock.onWall(x: 1, y: 1, edge: .left, screen: cornerScreen, span: home)
+        #expect(cornerWall)
+        #expect(!EdgeDock.staysOpen(onPanel: false, onDetail: false))
+        let reopen = EdgeReopen.ready.leaving()
+        let held = reopen.tick(wantsOpen: true)
+        #expect(!held.mayOpen)
+        let cleared = held.state.tick(wantsOpen: false)
+        #expect(cleared.state.armed)
+        #expect(!cleared.mayOpen)
+        let back = cleared.state.tick(wantsOpen: true)
+        #expect(back.mayOpen)
     }
 }

@@ -28,17 +28,39 @@ pkg = re.search(r'Package\(\s*name:\s*"([^"]+)"', text)
 if not pkg:
     raise SystemExit("error: Package.swift has no package name")
 package = pkg.group(1)
-for kind, name, body in re.findall(
-    r'\.(target|executableTarget)\(\s*name:\s*"([^"]+)"(.*?)\)\s*,',
-    text,
-    flags=re.S,
-):
-    resources = re.search(r'resources:\s*\[(.*?)\]', body, flags=re.S)
-    if not resources:
+
+def calls(source):
+    """Bodies of .target( and .executableTarget(, with nested parentheses kept."""
+    i = 0
+    while True:
+        match = re.search(r'\.(?:executableTarget|target)\(', source[i:])
+        if not match:
+            return
+        start = i + match.end()
+        depth = 1
+        j = start
+        while j < len(source) and depth:
+            if source[j] == '(':
+                depth += 1
+            elif source[j] == ')':
+                depth -= 1
+            j += 1
+        yield source[start:j - 1]
+        i = j
+
+found = False
+for body in calls(text):
+    name = re.search(r'name:\s*"([^"]+)"', body)
+    if not name:
         continue
-    if not re.search(r'\.(copy|process)\s*\(', resources.group(1)):
+    if not re.search(r'resources:\s*\[', body):
         continue
-    print(f"{package}_{name}")
+    if not re.search(r'\.(copy|process)\s*\(', body):
+        continue
+    print(f"{package}_{name.group(1)}")
+    found = True
+if not found:
+    raise SystemExit("error: Package.swift declares no resource bundles")
 PY
 }
 

@@ -19,7 +19,16 @@ enum Logos {
         "grokbot": ["Grok Bot.app"],
         "antigravity": ["Antigravity.app"],
         "copilot": ["GitHub Copilot.app"],
-        "muse": ["Muse Code.app", "Muse.app"],
+        "muse": ["Muse Code.app"],
+        "devin": ["Devin.app"],
+        "cursor": ["Cursor.app"],
+        "windsurf": ["Windsurf.app"],
+        "kiro": ["Kiro.app"],
+        "warp": ["Warp.app"],
+        "zed": ["Zed.app"],
+        "ollama": ["Ollama.app"],
+        "lmstudio": ["LM Studio.app"],
+        "jetbrains": ["IntelliJ IDEA.app", "PyCharm.app", "Android Studio.app"],
     ]
 
     /// The installed app's icon for `id`, from /Applications or ~/Applications.
@@ -53,7 +62,36 @@ enum Logos {
         "muse": Source(page: "https://dev.meta.ai/products/muse-code", direct: nil, version: 2),
         "openrouter": Source(page: "https://openrouter.ai", direct: nil),
         "mistral": Source(page: "https://mistral.ai", direct: nil),
-        "deepseek": Source(page: "https://www.deepseek.com", direct: nil),
+        "deepseek": Source(page: "https://www.deepseek.com", direct: "https://cdn.deepseek.com/logo.png"),
+        "suno": Source(page: nil, direct: "https://cdn-o.suno.com/favicon-512x512.png"),
+        "replit": Source(page: "https://replit.com", direct: "https://replit.com/public/icons/favicon-prompt-192-rebrand.png"),
+        "higgsfield": Source(page: nil, direct: "https://higgsfield.ai/apple-icon.png"),
+        "elevenlabs": Source(page: nil, direct: "https://elevenlabs.io/apple-icon.png"),
+        "devin": Source(page: nil, direct: "https://devin.ai/icon.png"),
+        "manus": Source(page: nil, direct: "https://manus.im/icon.png"),
+        "liveavatar": Source(page: "https://www.liveavatar.com", direct: "https://www.liveavatar.com/icons/favicon.svg"),
+        "heygen": Source(page: "https://www.heygen.com", direct: "https://app.heygen.com/apple-touch-icon.png", version: 2),
+        "ollama": Source(page: nil, direct: "https://ollama.com/public/ollama.png"),
+        "lmstudio": Source(page: nil, direct: "https://lmstudio.ai/assets/marketing/logo-192x192.png"),
+        "windsurf": Source(page: "https://windsurf.com", direct: "https://windsurf.com/favicon.svg"),
+        "zed": Source(page: nil, direct: "https://zed.dev/favicon_black_64.png"),
+        "kiro": Source(page: "https://kiro.dev", direct: "https://kiro.dev/apple-icon.png"),
+        "warp": Source(page: nil, direct: "https://www.warp.dev/favicon-96x96.png"),
+        "amp": Source(page: nil, direct: "https://ampcode.com/app-icon.png?v=4"),
+        "opencode": Source(page: nil, direct: "https://opencode.ai/apple-touch-icon-v3.png"),
+        "cline": Source(page: nil, direct: "https://cline.bot/assets/branding/favicons/favicon-256x256.png"),
+        "roo": Source(page: "https://roocode.com", direct: "https://raw.githubusercontent.com/RooCodeInc/Roo-Code/main/src/assets/icons/icon.png"),
+        "kimi": Source(page: "https://www.kimi.com", direct: "https://www.kimi.com/pwa-192.png"),
+        "droid": Source(page: "https://factory.ai", direct: "https://factory.ai/favicon.svg"),
+        "aider": Source(page: "https://aider.chat", direct: "https://aider.chat/assets/logo.svg"),
+        "openai-api": Source(page: "https://chatgpt.com", direct: nil, knockout: true),
+        "anthropic-api": Source(page: nil, direct: "https://claude.com/icon.png"),
+        "gemini-api": Source(page: "https://gemini.google.com", direct: nil),
+        "gemini-app": Source(page: "https://gemini.google.com", direct: nil),
+        "google-ai-credits": Source(page: "https://gemini.google.com", direct: nil),
+        "vertex": Source(page: "https://cloud.google.com", direct: nil),
+        "grokbot": Source(page: "https://grok.com", direct: nil),
+        "jetbrains": Source(page: "https://www.jetbrains.com", direct: "https://resources.jetbrains.com/storage/products/company/brand/logos/jb_beam.png"),
     ]
 
     private static let manifest = Paths.config.appendingPathComponent("icons/.downloaded")
@@ -112,33 +150,53 @@ enum Logos {
 
     // MARK: Fetching
 
-    private static func get(_ url: URL) async throws -> Data {
+    private static func get(_ url: URL) async throws -> (Data, String?) {
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.setValue(ua, forHTTPHeaderField: "User-Agent")
         let (data, resp) = try await URLSession.shared.data(for: req)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-        return data
+        let type = (resp as? HTTPURLResponse)?.value(forHTTPHeaderField: "Content-Type")
+        return (data, type)
+    }
+
+    /// SVG is saved as `<id>.png`. NSImage only decodes it when the file name ends in .svg.
+    static func isSVG(_ data: Data, contentType: String?) -> Bool {
+        if contentType?.lowercased().contains("svg") == true { return true }
+        let head = String(data: data.prefix(240), encoding: .utf8)?.lowercased() ?? ""
+        return head.contains("<svg")
     }
 
     private static func fetch(_ src: Source) async throws -> Data {
         var candidates: [URL] = []
         if let d = src.direct, let u = URL(string: d) { candidates.append(u) }
         if let p = src.page, let page = URL(string: p) {
-            if let html = String(data: try await get(page), encoding: .utf8) { candidates += iconLinks(html, base: page) }
+            if let html = String(data: try await get(page).0, encoding: .utf8) { candidates += iconLinks(html, base: page) }
             candidates.append(page.appending(path: "apple-touch-icon.png"))
         }
         for url in candidates {
-            guard let data = try? await get(url), let img = NSImage(data: data),
-                  let cg = raster(img),
-                  cg.width >= 64 else { continue }   // favicon.ico-sized marks look mushy in the HUD
+            guard let (data, type) = try? await get(url) else { continue }
+            let svg = isSVG(data, contentType: type)
+            guard let img = image(data, svg: svg), let cg = raster(img, forceLarge: svg),
+                  cg.width >= 64 else { continue }
             return try png(CIImage(cgImage: cg), knockout: src.knockout)
         }
         throw URLError(.cannotDecodeContentData)
     }
 
+    /// A downloaded logo is always written as icons/<id>.png, whatever the URL's extension was.
+    static func image(_ data: Data, svg: Bool) -> NSImage? {
+        if svg {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".svg")
+            guard (try? data.write(to: tmp)) != nil else { return nil }
+            defer { try? FileManager.default.removeItem(at: tmp) }
+            if let img = NSImage(contentsOf: tmp) { return img }
+        }
+        return NSImage(data: data)
+    }
+
     /// Bitmap of the image; vector images (SVG) are drawn at 256 px so they stay crisp.
-    private static func raster(_ img: NSImage) -> CGImage? {
-        let isVector = img.representations.contains { $0.pixelsWide == 0 || !($0 is NSBitmapImageRep) }
+    private static func raster(_ img: NSImage, forceLarge: Bool = false) -> CGImage? {
+        let isVector = forceLarge || img.representations.contains { $0.pixelsWide == 0 || !($0 is NSBitmapImageRep) }
         if isVector {
             var rect = NSRect(x: 0, y: 0, width: 256, height: 256 * img.size.height / max(img.size.width, 1))
             return img.cgImage(forProposedRect: &rect, context: nil, hints: [.ctm: AffineTransform.identity])

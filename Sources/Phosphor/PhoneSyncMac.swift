@@ -81,7 +81,12 @@ final class PhoneSyncService {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
-        addr.sin_addr.s_addr = in_addr_t(0)
+        // Listen only on the LAN address shown in the pairing window.
+        let host = hostAddress
+        if host == "127.0.0.1" || inet_pton(AF_INET, host, &addr.sin_addr) != 1 {
+            close(fd)
+            return false
+        }
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
@@ -177,13 +182,14 @@ final class PhoneSyncService {
         let obj: [String: Any] = ["tokens": Array(tokens)]
         if let data = try? JSONSerialization.data(withJSONObject: obj) {
             try? data.write(to: tokenFile, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
         }
     }
 }
 
 /// The pairing window: QR, code, and the on/off switch. Sync stays off until this is turned on.
 @MainActor
-final class PhoneSyncPanel: NSObject {
+final class PhoneSyncPanel: NSObject, NSWindowDelegate {
     static let shared = PhoneSyncPanel()
     private var window: NSWindow?
     private weak var store: UsageStore?
@@ -191,22 +197,90 @@ final class PhoneSyncPanel: NSObject {
     private let codeLabel = NSTextField(labelWithString: "")
     private let addressLabel = NSTextField(labelWithString: "")
     private let toggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let helpLabel = NSTextField(wrappingLabelWithString: "")
+    private let newerButton = NSButton(title: "", target: nil, action: nil)
+    private let forgetButton = NSButton(title: "", target: nil, action: nil)
 
     func show(store: UsageStore) {
         self.store = store
         if window == nil { build() }
         refresh()
-        window?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        Connect.holdHUDKey()
+        guard let window else { return }
+        let deadline = Date().addingTimeInterval(0.8)
+        while Date() < deadline {
+            Connect.activateFront()
+            window.makeKeyAndOrderFront(nil)
+            if window.isKeyWindow { return }
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
     }
 
     func noteSnapshots() { if window?.isVisible == true { refresh() } }
+
+    func windowWillClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
+        Connect.releaseHUDKey(closing: notification.object as? NSWindow)
+    }
+
+    func windowDidClose(_ notification: Notification) {
+        orderOutAttachments(of: notification.object as? NSWindow)
+        Connect.releaseHUDKey(closing: notification.object as? NSWindow)
+        DispatchQueue.main.async {
+            self.orderOutAttachments(of: self.window)
+            Connect.releaseHUDKey()
+        }
+        // AppKit can put the field editor back in its own titled window on the next turn.
+        // That window is the default 300 by 200 content size, which measures about 306 by 226.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            self?.orderOutAttachments(of: self?.window)
+        }
+    }
+
+    /// Cmd-W closes the phone window. A child or a panel it spawned must not stay up.
+    private func orderOutAttachments(of phone: NSWindow?) {
+        guard let phone else { return }
+        for child in phone.childWindows ?? [] {
+            phone.removeChildWindow(child)
+            child.orderOut(nil)
+        }
+        for window in NSApp.windows where window !== phone && window.parent === phone {
+            window.orderOut(nil)
+        }
+        // Ordering out every other window also takes down the status item. The next
+        // context menu then gets a process notification and closes immediately.
+        // The leftover is the field editor's own titled window: content 300 by 200,
+        // frame about 306 by 226.
+        guard NSApp.modalWindow == nil else { return }
+        for window in NSApp.windows where window.isVisible && window !== phone && !Self.keep(window) {
+            let editor = (window.firstResponder as? NSText)?.isFieldEditor == true
+            let w = window.frame.width
+            let h = window.frame.height
+            let strayFrame = abs(w - 306) < 8 && abs(h - 226) < 8 && window.styleMask.contains(.titled)
+            if editor || strayFrame {
+                window.makeFirstResponder(nil)
+                window.orderOut(nil)
+            }
+        }
+    }
+
+    private static func keep(_ window: NSWindow) -> Bool {
+        if window is HUDPanel { return true }
+        let id = window.identifier?.rawValue ?? ""
+        if id == "PhosphorSettings" || id == "PhosphorPhone" { return true }
+        let kind = String(describing: type(of: window))
+        return kind.contains("StatusBar") || kind.contains("Menu") || kind.contains("Tooltip") || kind.contains("ToolTip")
+    }
 
     private func build() {
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 360, height: 460),
                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = T.t("phone.title")
+        w.identifier = NSUserInterfaceItemIdentifier("PhosphorPhone")
         w.isReleasedWhenClosed = false
+        w.level = .statusBar
+        w.hidesOnDeactivate = false
+        w.delegate = self
         let root = NSView(frame: w.contentRect(forFrameRect: w.frame))
         toggle.title = T.t("phone.enable")
         toggle.target = self
@@ -214,6 +288,8 @@ final class PhoneSyncPanel: NSObject {
         toggle.frame = NSRect(x: 24, y: 400, width: 310, height: 24)
         image.frame = NSRect(x: 90, y: 180, width: 180, height: 180)
         image.imageScaling = .scaleProportionallyUpOrDown
+        codeLabel.refusesFirstResponder = true
+        addressLabel.refusesFirstResponder = true
         codeLabel.frame = NSRect(x: 24, y: 140, width: 312, height: 28)
         codeLabel.font = .monospacedDigitSystemFont(ofSize: 22, weight: .semibold)
         codeLabel.alignment = .center
@@ -221,27 +297,39 @@ final class PhoneSyncPanel: NSObject {
         addressLabel.font = .systemFont(ofSize: 12)
         addressLabel.alignment = .center
         addressLabel.maximumNumberOfLines = 2
-        let help = NSTextField(wrappingLabelWithString: T.t("phone.help"))
-        help.frame = NSRect(x: 24, y: 48, width: 312, height: 44)
-        help.font = .systemFont(ofSize: 11)
-        help.textColor = .secondaryLabelColor
-        let newer = NSButton(title: T.t("phone.newCode"), target: self, action: #selector(newCode))
-        newer.frame = NSRect(x: 24, y: 12, width: 150, height: 28)
-        let forget = NSButton(title: T.t("phone.forget"), target: self, action: #selector(forget))
-        forget.frame = NSRect(x: 186, y: 12, width: 150, height: 28)
+        helpLabel.refusesFirstResponder = true
+        helpLabel.frame = NSRect(x: 24, y: 42, width: 312, height: 52)
+        helpLabel.font = .systemFont(ofSize: 11)
+        helpLabel.textColor = .secondaryLabelColor
+        newerButton.target = self
+        newerButton.action = #selector(newCode)
+        newerButton.frame = NSRect(x: 24, y: 12, width: 150, height: 28)
+        forgetButton.target = self
+        forgetButton.action = #selector(forget)
+        forgetButton.frame = NSRect(x: 186, y: 12, width: 150, height: 28)
         root.addSubview(toggle)
         root.addSubview(image)
         root.addSubview(codeLabel)
         root.addSubview(addressLabel)
-        root.addSubview(help)
-        root.addSubview(newer)
-        root.addSubview(forget)
+        root.addSubview(helpLabel)
+        root.addSubview(newerButton)
+        root.addSubview(forgetButton)
+        retitle()
         w.contentView = root
         w.center()
         window = w
     }
 
+    private func retitle() {
+        window?.title = T.t("phone.title")
+        toggle.title = T.t("phone.enable")
+        helpLabel.stringValue = T.t("phone.help")
+        newerButton.title = T.t("phone.newCode")
+        forgetButton.title = T.t("phone.forget")
+    }
+
     private func refresh() {
+        retitle()
         let on = Prefs.shared.phoneSync
         toggle.state = on ? .on : .off
         publish()

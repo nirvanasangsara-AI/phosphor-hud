@@ -12,18 +12,42 @@ import Testing
         #expect(!AppUpdate.isNewer("0.4.0", than: "0.4.0"))
     }
 
-    @Test func releaseJsonPrefersTheZip() throws {
+    @Test func releaseJsonPrefersTheZipAndRequiresAGitHubDigest() throws {
+        let digest = "sha256:" + String(repeating: "ab", count: 32)
         let json = """
         {"tag_name":"v0.4.1","html_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/tag/v0.4.1","assets":[
-          {"name":"Phosphor.dmg","browser_download_url":"https://example.com/Phosphor.dmg"},
-          {"name":"Phosphor.zip","browser_download_url":"https://example.com/Phosphor.zip"}
+          {"name":"Phosphor.dmg","browser_download_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/v0.4.1/Phosphor.dmg","digest":"\(digest)"},
+          {"name":"Phosphor.zip","browser_download_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/v0.4.1/Phosphor.zip","digest":"\(digest)"}
         ]}
         """.data(using: .utf8)!
         let release = try #require(AppUpdate.parseRelease(json))
         #expect(release.version == "0.4.1")
         #expect(release.assetName == "Phosphor.zip")
-        #expect(release.assetURL.absoluteString == "https://example.com/Phosphor.zip")
+        #expect(release.assetURL.host == "github.com")
+        #expect(release.digest == digest)
         #expect(AppUpdate.parseRelease(Data("[]".utf8)) == nil)
+        let offHost = """
+        {"tag_name":"v0.4.1","html_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/tag/v0.4.1","assets":[
+          {"name":"Phosphor.zip","browser_download_url":"https://example.com/Phosphor.zip","digest":"\(digest)"}
+        ]}
+        """.data(using: .utf8)!
+        #expect(AppUpdate.parseRelease(offHost) == nil)
+        let bare = """
+        {"tag_name":"v0.4.1","html_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/tag/v0.4.1","assets":[
+          {"name":"Phosphor.zip","browser_download_url":"https://github.com/nirvanasangsara-AI/phosphor-hud/releases/download/v0.4.1/Phosphor.zip"}
+        ]}
+        """.data(using: .utf8)!
+        #expect(AppUpdate.parseRelease(bare) == nil)
+    }
+
+    @Test func sha256MatchesKnownVectors() {
+        #expect(AppUpdate.sha256Hex(Data()) == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855")
+        #expect(AppUpdate.sha256Hex(Data("abc".utf8)) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad")
+        let digest = "sha256:" + AppUpdate.sha256Hex(Data("abc".utf8))
+        #expect(AppUpdate.matches(Data("abc".utf8), digest: digest))
+        #expect(!AppUpdate.matches(Data("abd".utf8), digest: digest))
+        #expect(!AppUpdate.allowsDownload(URL(string: "http://github.com/Phosphor.zip")!))
+        #expect(AppUpdate.allowsDownload(URL(string: "https://release-assets.githubusercontent.com/file")!))
     }
 
     @Test func replacePlanFindsTheAppAndTheScriptClearsQuarantine() throws {

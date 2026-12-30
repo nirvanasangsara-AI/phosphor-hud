@@ -127,7 +127,8 @@ public enum ResetFeed {
         return needles.contains { folded.contains($0) }
     }
 
-    /// RSS titles that are not about a limit or a reset. Worker items are already chosen and are not passed here.
+    /// Keep a line only when its title is about a reset, a rate limit, or a quota.
+    /// Status RSS and worker JSON both go through this, so an outage headline is not shown as live reset news.
     public static func onlyResetNews(_ items: [Item]) -> [Item] {
         items.filter { isResetNews($0.text) }
     }

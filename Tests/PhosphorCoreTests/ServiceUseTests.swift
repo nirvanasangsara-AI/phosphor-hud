@@ -7,6 +7,8 @@ import Testing
         #expect(!ServiceUse.shown(display: .auto, recentUse: false))
         #expect(ServiceUse.shown(display: .always, recentUse: false))
         #expect(!ServiceUse.shown(display: .hidden, recentUse: true))
+        #expect(ServiceUse.shown(display: .auto, recentUse: false, showUnavailable: true))
+        #expect(!ServiceUse.shown(display: .hidden, recentUse: false, showUnavailable: true))
         #expect(ServiceUse.Display.newInstall == .auto)
     }
 

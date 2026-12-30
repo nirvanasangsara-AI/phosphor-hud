@@ -1,6 +1,9 @@
 package com.phosphor.hud
 
 import android.content.Context
+import android.content.SharedPreferences
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKeys
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -14,7 +17,26 @@ object SnapshotStore {
 
     fun demo(context: Context) = prefs(context).getBoolean("demo", false)
 
-    fun token(context: Context): String? = prefs(context).getString("token", null)?.takeIf { it.isNotEmpty() }
+    /** Pairing token. Encrypted at rest. A leftover plaintext copy is moved once, then deleted. */
+    fun token(context: Context): String? {
+        val secure = secrets(context).getString("token", null)?.takeIf { it.isNotEmpty() }
+        if (secure != null) return secure
+        val legacy = prefs(context).getString("token", null)?.takeIf { it.isNotEmpty() } ?: return null
+        secrets(context).edit().putString("token", legacy).apply()
+        prefs(context).edit().remove("token").apply()
+        return legacy
+    }
+
+    private fun secrets(context: Context): SharedPreferences {
+        val alias = MasterKeys.getOrCreate(MasterKeys.AES256_GCM_SPEC)
+        return EncryptedSharedPreferences.create(
+            "phosphor-secret",
+            alias,
+            context,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
 
     fun host(context: Context) = prefs(context).getString("host", "") ?: ""
 
@@ -48,6 +70,7 @@ object SnapshotStore {
 
     fun forget(context: Context) {
         prefs(context).edit().remove("token").remove("host").remove("snapshot").putBoolean("demo", false).apply()
+        secrets(context).edit().remove("token").apply()
     }
 
     fun pair(context: Context, host: String, port: Int, code: String) {
@@ -57,9 +80,10 @@ object SnapshotStore {
         prefs(context).edit()
             .putString("host", host.trim())
             .putInt("port", port)
-            .putString("token", token)
+            .remove("token")
             .putBoolean("demo", false)
             .apply()
+        secrets(context).edit().putString("token", token).apply()
         refresh(context)
     }
 

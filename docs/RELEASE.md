@@ -8,6 +8,7 @@ The version people see is the `VERSION` file at the repo root. `scripts/build-ap
 2. Push a tag that matches the file exactly: `git tag v0.2.2 && git push origin v0.2.2`.
 3. The release workflow (macOS 15) builds a universal app, ad-hoc signs it with `codesign -s -`, packs `Phosphor.dmg` (volume name Phosphor, app plus an Applications symlink) and `Phosphor.zip`, and attaches both to the GitHub Release for that tag.
 4. The workflow fails if the tag and `VERSION` do not match.
+5. The workflow also fails if `packaging/github-release.md` or `README.md` still say draft, release candidate, test build, or that the public latest stays on an older version. Those files ship as the public notes. Do not edit notes that already belong to a published GitHub release.
 
 Running the workflow by hand (Actions → release → Run workflow) uploads the DMG and zip as artifacts. It does not publish a Release.
 
@@ -25,7 +26,7 @@ Local `./scripts/build-app.sh` uses a stable signing identity when one is availa
   `xcrun notarytool store-credentials phosphor-notary --apple-id you@example.com --team-id TEAMID`
   (it prompts for an app-specific password), then add `PHOSPHOR_NOTARY_PROFILE=phosphor-notary`.
   The script submits the app, staples it, rebuilds the DMG and zip, then notarizes and staples the DMG.
-- Without both, the first launch is a right-click → Open, or System Settings → Privacy & Security → Open Anyway on macOS 15+.
+- Without both, macOS 14 can open the app after a right-click → Open. On macOS 15 and later, right-click → Open does not bypass Gatekeeper: open the app once, then use System Settings → Privacy & Security → Open Anyway.
 
 ### GitHub Actions secrets
 

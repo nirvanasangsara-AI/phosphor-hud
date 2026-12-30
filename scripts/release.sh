@@ -26,7 +26,7 @@ if [[ -n "${PHOSPHOR_SIGN_IDENTITY:-}" ]]; then
   codesign --force --deep --options runtime --timestamp --sign "$PHOSPHOR_SIGN_IDENTITY" "$APP"
   codesign --verify --strict --verbose=2 "$APP"
 else
-  echo "• PHOSPHOR_SIGN_IDENTITY not set: keeping the ad-hoc signature (users must right-click → Open)"
+  echo "• PHOSPHOR_SIGN_IDENTITY not set: keeping the ad-hoc signature (macOS 15+: Open Anyway in Privacy & Security)"
 fi
 
 # Notarize the app before packing it, so the staple is inside the DMG and the zip.

@@ -18,7 +18,8 @@ let package = Package(
         .executableTarget(
             name: "Phosphor",
             dependencies: ["PhosphorCore"],
-            path: "Sources/Phosphor"
+            path: "Sources/Phosphor",
+            resources: [.process("silence.wav"), .copy("BundledLogos")]
         ),
         .testTarget(
             name: "PhosphorCoreTests",

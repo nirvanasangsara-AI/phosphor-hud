@@ -307,6 +307,8 @@ fn hud_reads_local_files_and_does_not_keep_the_token() {
         show_dev: false,
         dev_counts: None,
         persist: true,
+        keys: &HashMap::new(),
+        show_unavailable: false,
     });
     assert!(*transport.hit.lock().unwrap());
     let dumped = serde_json::to_string(&model).unwrap();
@@ -353,6 +355,8 @@ fn offline_hud_does_not_panic_on_an_empty_home() {
         show_dev: false,
         dev_counts: None,
         persist: false,
+        keys: &HashMap::new(),
+        show_unavailable: false,
     });
     assert!(model
         .rows

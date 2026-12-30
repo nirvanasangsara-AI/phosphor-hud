@@ -21,8 +21,31 @@ struct FakeProbe: FileProbe {
         #expect(ProviderCatalog.all.count >= 25)
     }
 
+    @Test func replitIsATypedSubscriptionWithNoKey() {
+        let spec = ProviderCatalog.spec("replit")
+        #expect(spec?.name == "Replit")
+        #expect(spec?.category == .subscription)
+        #expect(spec?.sources == [.billingScreen])
+        #expect(spec?.apiKeyEnv == nil)
+        #expect(spec?.billingURL == "https://replit.com/settings/usage")
+        #expect(spec?.secondaryURL == "https://replit.com/settings/billing")
+        #expect(ServiceBalances.allowanceNote(id: "replit", plan: "Core") == "replit allowance core")
+        #expect(ServiceBalances.allowanceNote(id: "replit", plan: "Pro Annual") == "replit allowance pro")
+        #expect(ServiceBalances.allowanceNote(id: "replit", plan: "") == "replit allowance")
+        #expect(ServiceBalances.allowanceNote(id: "suno", plan: "Pro") == nil)
+        let reading = ServiceBalances.subscription(plan: "Core", renewal: "2026-12-01")
+        #expect(reading.windows.contains { $0.note == "live numbers unavailable" })
+        #expect(reading.windows.allSatisfy { ($0.used ?? 0) == 0 })
+        #expect(!reading.windows.contains { $0.kind == "balance" })
+        #expect(L10n.text("sub.replitAllowanceCore", language: .english).contains("Not a live balance"))
+        #expect(L10n.text("sub.replitAllowanceCore", language: .korean).contains("실시간 잔액이 아닙니다"))
+        #expect(L10n.text("menu.replitPlanHint", language: .english) == "Core, Pro")
+    }
+
     @Test func coversRequestedProviders() {
-        for id in ["cursor", "gemini", "openai-api", "anthropic-api", "openrouter", "windsurf", "cline", "roo",
+        for id in ["cursor", "gemini", "openai-api", "anthropic-api", "openrouter", "devin",
+                   "elevenlabs", "manus", "deepseek", "heygen", "liveavatar", "higgsfield", "perplexity", "suno", "replit",
+                   "windsurf", "cline", "roo",
                    "aider", "kiro", "warp", "amp", "jetbrains", "ollama",
                    "gemini-app", "google-ai-credits", "gemini-api", "vertex"] {
             #expect(ProviderCatalog.spec(id) != nil, "missing \(id)")
@@ -53,6 +76,18 @@ struct FakeProbe: FileProbe {
         #expect(found["ollama"] == "bin ollama")
         #expect(found["windsurf"] == nil)
         #expect(found["openrouter"] == nil)   // key-only providers are never "installed"
+    }
+
+    @Test func geminiSettingsAndDevinAppAreInstallEvidence() {
+        let probe = FakeProbe(
+            files: ["/Applications/Devin.app", "/Applications/Muse.app",
+                    "/Users/t/Library/Application Support/Devin"],
+            regularFiles: ["/Users/t/.gemini/settings.json"])
+        let d = Detector(home: "/Users/t", environmentPath: "/usr/bin", probe: probe)
+        #expect(d.detected()["gemini"] == "~/.gemini/settings.json")
+        #expect(d.useEvidence()["gemini"] == "~/.gemini/settings.json")
+        #expect(d.detected()["devin"] == "app Devin.app")
+        #expect(d.detected()["muse"] == nil)
     }
 
     @Test func useEvidenceIgnoresInstallAndBareConfigFolders() {

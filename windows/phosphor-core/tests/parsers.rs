@@ -112,7 +112,7 @@ fn quota_fixtures_match_provider_shapes() {
     let claude: Value =
         serde_json::from_slice(&std::fs::read(fixtures().join("quota/claude_usage.json")).unwrap())
             .unwrap();
-    let parsed = quota::claude_usage(&claude);
+    let parsed = quota::claude_usage(&claude, None);
     assert_eq!(parsed.windows[0].label, "5H");
     assert_eq!(parsed.windows[0].used_percent, 62.0);
     assert!(parsed.windows[0].active_session);
@@ -139,7 +139,7 @@ fn quota_fixtures_match_provider_shapes() {
         serde_json::from_slice(&std::fs::read(fixtures().join("quota/copilot_user.json")).unwrap())
             .unwrap();
     let parsed = quota::copilot_usage(&copilot);
-    assert_eq!(parsed.plan.as_deref(), Some("Individual"));
+    assert_eq!(parsed.plan.as_deref(), Some("Pro"));
     assert_eq!(parsed.windows.len(), 2);
     assert!((parsed.windows[0].used_percent - 54.0).abs() < 0.01);
     assert!((parsed.windows[1].used_percent - 12.0).abs() < 0.01);
@@ -148,8 +148,18 @@ fn quota_fixtures_match_provider_shapes() {
 #[test]
 fn null_five_hour_is_an_inactive_session() {
     let v = serde_json::json!({"five_hour": null, "seven_day": {"utilization": 4, "resets_at": "2026-12-01T00:00:00Z"}});
-    let parsed = quota::claude_usage(&v);
+    let parsed = quota::claude_usage(&v, None);
     assert!(!parsed.windows[0].active_session);
     assert_eq!(parsed.windows[0].used_percent, 0.0);
     assert_eq!(parsed.windows[1].label, "7D");
+}
+
+#[test]
+fn ultra_without_a_five_hour_window_shows_the_week_only() {
+    let v = serde_json::json!({"five_hour": null, "seven_day": {"utilization": 18, "resets_at": "2026-12-01T00:00:00Z"}});
+    let parsed = quota::claude_usage(&v, Some("Ultra"));
+    assert_eq!(parsed.windows.len(), 1);
+    assert_eq!(parsed.windows[0].label, "7D");
+    assert_eq!(quota::claude_plan(Some("max"), Some("default_claude_max_20x")).as_deref(), Some("Ultra"));
+    assert_eq!(quota::claude_plan(Some("max"), Some("default_claude_max_5x")).as_deref(), Some("Max"));
 }

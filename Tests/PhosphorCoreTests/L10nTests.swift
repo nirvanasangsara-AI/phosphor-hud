@@ -24,6 +24,15 @@ import Testing
         #expect(L10n.text("forecast.steady", language: .system, preferredLanguages: ["en"]) == "steady")
     }
 
+    @Test func privateRankBadgeFitsANarrowHUD() {
+        #expect(L10n.text("dev.rankPrivateBadge", language: .english) == "private · reference")
+        #expect(L10n.text("dev.rankPrivateBadge", language: .korean) == "비공개 · 참고용")
+        #expect(L10n.tablesMatch)
+        #expect(!L10n.text("menu.hideHint", language: .english).contains("Dock"))
+        #expect(!L10n.text("menu.hideHint", language: .korean).contains("Dock"))
+        #expect(L10n.text("raid.offline", language: .korean) == "오프라인")
+    }
+
     @Test func burnRateLinesLocalizePlaceholders() {
         let en = L10n.text("forecast.limit", language: .english, "15:20", "1h 21m")
         #expect(en == "▲ limit 15:20 · in 1h 21m")
@@ -37,7 +46,7 @@ import Testing
         let now = Date(timeIntervalSince1970: 1_700_000_000)
         let in90m = now.addingTimeInterval(90 * 60)
         #expect(L10n.countdown(to: in90m, now: now, language: .english) == "1h 30m")
-        #expect(L10n.countdown(to: in90m, now: now, language: .korean) == "1시간 30분")
+        #expect(L10n.countdown(to: in90m, now: now, language: .korean) == "1시 30분")
         #expect(L10n.countdown(to: now.addingTimeInterval(-10), now: now, language: .korean) == "지금")
         let tomorrow = now.addingTimeInterval(26 * 3600)
         let enClock = L10n.clock(tomorrow, now: now, language: .english)
@@ -74,17 +83,27 @@ import Testing
         #expect(L10n.text("logs.priceBanner", language: .korean).contains("가격표"))
         #expect(L10n.text("dev.thisWeek", language: .english, "18") == "This week 18 PRs")
         #expect(L10n.text("logs.unpriced", language: .english, "12") == "12 tokens unpriced")
-        #expect(L10n.text("menu.collapse", language: .english) == "접기 방식")
+        #expect(L10n.text("lang.english", language: .korean) == "영어")
+        #expect(L10n.text("theme.clean", language: .korean) == "클린")
+        #expect(L10n.text("theme.raid", language: .english) == "Raid Frames")
+        #expect(L10n.chrome("7D FABLE", language: .korean) == "7일 FABLE")
+        #expect(L10n.chrome("Pro", language: .korean) == "프로")
+        #expect(L10n.chrome("API key needed", language: .korean) == "API 키 필요")
+        #expect(L10n.text("menu.collapse", language: .english) == "Collapse")
+        #expect(L10n.text("menu.collapsePin", language: .english) == "Pin")
+        #expect(L10n.text("hidden.title", language: .english) == "Services to show")
+        #expect(L10n.text("sub.keyNeeded", language: .english) == "API key needed")
+        #expect(L10n.text("sub.keyNeeded", language: .korean) == "API 키 필요")
         #expect(L10n.text("menu.collapsePin", language: .korean) == "고정")
         #expect(L10n.text("menu.collapseDouble", language: .korean) == "더블클릭")
-        #expect(L10n.text("menu.collapseAuto", language: .korean) == "자동 접기")
+        #expect(L10n.text("menu.collapseAuto", language: .korean) == "자동")
     }
 
     @Test func englishModeNormalizesCodexUsageResetTitle() {
         #expect(L10n.creditTitle("사용량 초기화", language: .english) == "Usage Reset")
         #expect(L10n.creditTitle("  사용량 초기화  ", language: .english) == "Usage Reset")
-        #expect(L10n.creditTitle("Usage Reset", language: .korean) == "사용량 초기화")
-        #expect(L10n.creditTitle("사용량 초기화", language: .korean) == "사용량 초기화")
+        #expect(L10n.creditTitle("Usage Reset", language: .korean) == "사용량 리셋")
+        #expect(L10n.creditTitle("사용량 초기화", language: .korean) == "사용량 리셋")
         #expect(L10n.creditTitle("Guest passes", language: .english) == "Guest passes")
     }
 

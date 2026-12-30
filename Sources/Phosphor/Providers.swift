@@ -43,11 +43,29 @@ enum HTTP {
 }
 
 enum Shell {
+    private static let lock = NSLock()
+    private static var running: [Process] = []
+    /// Quit sets this so a Keychain lookup cannot keep the process alive.
+    private(set) static var cancelled = false
+
+    static func cancelAll() {
+        cancelled = true
+        lock.lock()
+        let procs = running
+        lock.unlock()
+        for p in procs where p.isRunning { p.terminate() }
+    }
+
     /// Runs a process off the main thread with a hard timeout. Returns stdout.
     static func run(_ path: String, _ args: [String], timeout: TimeInterval = 20,
                     env extra: [String: String] = [:], cwd: URL? = nil, tolerateFailure: Bool = false) async throws -> String {
-        try await withCheckedThrowingContinuation { cont in
+        if cancelled { throw ProviderError.notConfigured("quit") }
+        return try await withCheckedThrowingContinuation { (cont: CheckedContinuation<String, Error>) in
             DispatchQueue.global(qos: .utility).async {
+                if cancelled {
+                    cont.resume(throwing: ProviderError.notConfigured("quit"))
+                    return
+                }
                 let p = Process()
                 p.executableURL = URL(fileURLWithPath: path)
                 p.arguments = args
@@ -63,11 +81,23 @@ enum Shell {
                     cont.resume(throwing: ProviderError.notConfigured("cannot run \(path)"))
                     return
                 }
+                lock.lock()
+                running.append(p)
+                lock.unlock()
+                defer {
+                    lock.lock()
+                    running.removeAll { ObjectIdentifier($0) == ObjectIdentifier(p) }
+                    lock.unlock()
+                }
                 let killer = DispatchWorkItem { if p.isRunning { p.terminate() } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 let data = out.fileHandleForReading.readDataToEndOfFile()
                 p.waitUntilExit()
                 killer.cancel()
+                if cancelled {
+                    cont.resume(throwing: ProviderError.notConfigured("quit"))
+                    return
+                }
                 if p.terminationStatus == 0 || tolerateFailure {
                     cont.resume(returning: String(decoding: data, as: UTF8.self)
                         .trimmingCharacters(in: .whitespacesAndNewlines))
@@ -153,7 +183,8 @@ actor ClaudeSource: UsageSource {
             throw ProviderError.notConfigured("no Claude OAuth token")
         }
         let exp = Fmt.date(oauth["expiresAt"])
-        let plan = (oauth["subscriptionType"] as? String)?.capitalized
+        let plan = PlanNames.claude(subscriptionType: oauth["subscriptionType"] as? String,
+                                    rateLimitTier: oauth["rateLimitTier"] as? String)
         if let exp, exp < Date() {
             cached = nil
             // Claude Code's access tokens are short-lived (hours). Claude Code refreshes them itself,
@@ -218,24 +249,27 @@ actor ClaudeSource: UsageSource {
             obj = try await HTTP.json(req)
         }
 
-        let windows = Self.windows(from: obj)
+        let windows = Self.windows(from: obj, plan: plan)
         if windows.isEmpty { throw ProviderError.parse("no windows") }
         return (windows, plan)
     }
 
     /// Every window in the response, labelled.
-    /// - `five_hour` is null when no 5-hour session is running: keep the 5H row at 0 % and mark
-    ///   it inactive so the HUD shows "no active session" instead of a fake idle burn rate.
+    /// - `five_hour` is null when no 5-hour session is running. Ultra has no 5-hour limit, so
+    ///   that null is omitted. Other plans keep a 5H row at 0% marked inactive.
     /// - `seven_day` is the all-models weekly limit.
     /// - Model-scoped weekly limits arrive in `limits[]` as `weekly_scoped` with `scope.model.display_name`;
     ///   older accounts may instead have `seven_day_opus` / `seven_day_sonnet`.
-    static func windows(from obj: [String: Any]) -> [UsageWindow] {
+    static func windows(from obj: [String: Any], plan: String?) -> [UsageWindow] {
         func window(_ key: String) -> [String: Any]? { obj[key] as? [String: Any] }
         var out: [UsageWindow] = []
         let five = window("five_hour")
-        out.append(UsageWindow(label: "5H", usedPercent: five.flatMap { num($0["utilization"]) } ?? 0,
-                               resetsAt: Fmt.date(five?["resets_at"]), windowSeconds: 18000,
-                               activeSession: five != nil))
+        let ultra = plan?.caseInsensitiveCompare("Ultra") == .orderedSame
+        if five != nil || !ultra {
+            out.append(UsageWindow(label: "5H", usedPercent: five.flatMap { num($0["utilization"]) } ?? 0,
+                                   resetsAt: Fmt.date(five?["resets_at"]), windowSeconds: 18000,
+                                   activeSession: five != nil))
+        }
         if let w = window("seven_day"), let u = num(w["utilization"]) {
             out.append(UsageWindow(label: "7D", usedPercent: u, resetsAt: Fmt.date(w["resets_at"]), windowSeconds: 604800))
         }
@@ -418,7 +452,7 @@ struct GrokSource: UsageSource {
             guard let used else { throw ProviderError.parse("no credit usage in billing response") }
             let secs = (start != nil && end != nil) ? end!.timeIntervalSince(start!) : nil
             let window = UsageWindow(label: Fmt.windowLabel(seconds: secs), usedPercent: used, resetsAt: end, windowSeconds: secs)
-            let plan = (obj["subscription_tier"] as? String ?? cfg["subscriptionTier"] as? String)?.capitalized
+            let plan = PlanNames.grok(obj["subscription_tier"] as? String ?? cfg["subscriptionTier"] as? String)
             return ([window], plan)
         }
     }
@@ -531,8 +565,7 @@ struct CopilotSource: UsageSource {
                                            windowSeconds: 30 * 86400))
             }
             if windows.isEmpty { throw ProviderError.notConfigured("no Copilot plan on this GitHub account") }
-            let plan = ((obj["access_type_sku"] as? String)?.hasPrefix("free") == true) ? "Free"
-                : (obj["copilot_plan"] as? String).map { $0 == "individual" ? "Individual" : $0.capitalized }
+            let plan = PlanNames.copilot(plan: obj["copilot_plan"] as? String, sku: obj["access_type_sku"] as? String)
             return (windows, plan)
         }
     }

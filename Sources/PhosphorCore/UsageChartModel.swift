@@ -46,8 +46,9 @@ public enum UsageChartModel {
     }
 
     /// One letter, Sunday through Saturday: S M T W T F S. From the local calendar, not UTC.
-    public static func weekdayLetter(_ key: String, tz: TimeZone) -> String {
-        let names = ["S", "M", "T", "W", "T", "F", "S"]
+    /// Korean uses 일 월 화 수 목 금 토.
+    public static func weekdayLetter(_ key: String, tz: TimeZone, korean: Bool = false) -> String {
+        let names = korean ? ["일", "월", "화", "수", "목", "금", "토"] : ["S", "M", "T", "W", "T", "F", "S"]
         return names[weekdayIndex(key, tz: tz)]
     }
 

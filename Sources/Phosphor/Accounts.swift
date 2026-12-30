@@ -32,7 +32,9 @@ struct AccountInfo {
     var screenCheckedAt: Date?
     /// Why the billing-screen reading can't be trusted any more (next bill passed, > 30 days old).
     var staleReasons: [Staleness.Reason] = []
-    var staleText: String? { Staleness.summary(staleReasons) }
+    var staleText: String? {
+        Staleness.summary(staleReasons, language: AppLanguage(rawValue: Prefs.shared.language) ?? .english)
+    }
 
     init(source: String) { self.source = source }
 }
@@ -134,12 +136,9 @@ enum Accounts {
         var a = AccountInfo(source: "Claude Code's account cache (~/.claude.json)")
         let cfg = readJSONFile(Paths.home.appendingPathComponent(".claude.json")) ?? [:]
         let acct = cfg["oauthAccount"] as? [String: Any] ?? [:]
-        if let type = acct["organizationType"] as? String {
-            var plan = type.replacingOccurrences(of: "claude_", with: "").capitalized
-            if let tier = acct["organizationRateLimitTier"] as? String,
-               let m = tier.range(of: #"(\d+)x$"#, options: .regularExpression) {
-                plan += " " + tier[m]
-            }
+        let tier = acct["organizationRateLimitTier"] as? String ?? acct["rateLimitTier"] as? String
+        if let plan = PlanNames.claude(subscriptionType: acct["organizationType"] as? String ?? acct["subscriptionType"] as? String,
+                                       rateLimitTier: tier) {
             a.plan = plan
         } else {
             a.planNote = "Claude Code hasn't cached the plan"
@@ -366,8 +365,9 @@ extension Fmt {
 
     static func shortDate(_ d: Date) -> String {
         let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d HH:mm"
+        let korean = T.language == .korean || (T.language == .system && (Locale.preferredLanguages.first?.hasPrefix("ko") == true))
+        f.locale = Locale(identifier: korean ? "ko_KR" : "en_US_POSIX")
+        f.dateFormat = korean ? "M월 d일 HH:mm" : "MMM d HH:mm"
         return f.string(from: d)
     }
 }

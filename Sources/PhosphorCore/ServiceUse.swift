@@ -33,11 +33,12 @@ public enum ServiceUse {
 
     /// Under `.auto` the row needs recent non-zero use. A login file, an install, a config file,
     /// or a billing-screen reading is not enough. `.always` still forces the row on.
-    public static func shown(display: Display, recentUse: Bool) -> Bool {
+    /// `showUnavailable` draws a row that has no recent use, including a key-needed placeholder.
+    public static func shown(display: Display, recentUse: Bool, showUnavailable: Bool = false) -> Bool {
         switch display {
         case .always: return true
         case .hidden: return false
-        case .auto: return recentUse
+        case .auto: return recentUse || showUnavailable
         }
     }
 
@@ -96,6 +97,7 @@ public enum ServiceUse {
         "grok": [".grok/auth.json"],
         "muse": [".config/muse/auth.json"],
         "aider": [".aider.conf.yml"],
+        "gemini": [".gemini/settings.json"],
     ]
 
     /// Home-relative directories that count when they contain a log or a login file, not merely by existing.

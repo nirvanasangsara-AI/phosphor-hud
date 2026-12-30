@@ -1,38 +1,19 @@
-Phosphor 0.4.10
+Phosphor 0.5.0
 
-Pinned day-card notes register again after every redraw, so the date, total, and Claude rows show a tooltip. A tucked strip opens when the pointer is on it, or when it is clicked. Moving or resizing that strip off the screen edge drops the dock on that notification and keeps the new width. Quit returns without waiting on a ledger read.
+Upgrade from 0.4.37. Open **Phosphor.dmg** and drag Phosphor to Applications. **Phosphor.zip** is the same app if a disk image does not open.
 
-Ledger files are read after the window is on screen. An iCloud file that is not downloaded yet is started and skipped, then added when it arrives. Auto mode tucks a restored window that sits on a screen edge. Dragging or resizing the panel off that edge clears the dock. Main-panel hover hits are written to hover.log.
+Phosphor is not signed with an Apple Developer ID and is not notarized. On macOS 15 and later, right-click and Open does not bypass Gatekeeper. Open Phosphor once, then go to System Settings → Privacy & Security and click **Open Anyway**. On macOS 14, right-click Phosphor and choose **Open**.
 
-A pinned day card shows a note on the date, on each service, and on the total. The date note names the weekday, the Macs in the ledger, and when the ledger was read. The total note splits tokens by service and by input, output, and cache, and compares the day with the 14-day average.
+## What you get since 0.4.37
 
-Auto-collapse measures distance to the display edge, not the Dock-inset visible frame. Within 8 points it tucks into that edge. Farther away it folds to one line where it stands. Hover hits are written to hover.log. A user-sized panel uses its saved width.
+- A floating HUD for AI usage, subscription cost, and GitHub pull-request efficiency. Rows stay grouped by company. Compact view, held credits, today's usage, and unused services folded at the bottom are unchanged.
+- The usage chart includes today. Dates drop the repeated month inside the same month, for example `11/18`, `25`, `12/1`.
+- Command-Shift-M shows a hidden HUD even when another app is in front. Caps Lock does not block it. The first Hide shows a short note that names that shortcut.
+- Right-click anywhere on the HUD, including a service row, opens the same menu. A short click and a long hold both leave the menu open. Escape or a click outside closes it and leaves it closed. Hide is always on that row menu. Usage, billing, and Connect appear when that service has those actions.
+- Dialogs come to the front, focus the first text field or the Extra accounts text view, and keep the whole string you type. Return, Escape, Cancel, and Command-W close the dialog they belong to.
+- ROI, cost per pull request, and tokens per pull request use the same labeled window. The private-rank badge stays readable in English.
+- Reset news can read the public OpenAI, Claude, and xAI status feeds. Those feeds are incident history, so the ticker usually stays hidden. A line appears only when a current title is about a reset, a rate limit, or a quota. A custom https feed URL is optional.
+- An in-app update downloads Phosphor.zip only after its SHA-256 matches the digest on the GitHub release.
+- Phone sync stays off until you turn it on. The pairing window says the traffic is local HTTP on the same Wi-Fi.
 
-Test build. The public latest release stays 0.4.1, so Update in 0.4.1 says up to date.
-
-The personal percent is shown when rank.json records at least 160 of 168 hourly GH Archive files. Below that, Korean mode says 주간 자료 수집 중. The percent is the empirical share in those files, with each opened pull request counted once.
-
-0.4.1 is the first build with Update. If you are still on 0.4.0, install this release from Phosphor.dmg or Phosphor.zip once. After that, Update in the menu replaces the app.
-
-Choosing 한국 before a Korea sample exists shows the sample sentence and the measurement date, not a blank line. A Korea percent appears only after cached profiles cover 80% of that week's authors.
-
-A tucked panel opens only when the pointer stays on the screen edge itself for a moment. Hover cards for a service and for GitHub stats stay open after a click, and close on a second click or a click outside. While a card is pinned, each line has a tooltip with the extra detail Phosphor actually has.
-
-0.4.0 does not have an Update item. Install this release once: open Phosphor.dmg and drag Phosphor to Applications, or use Phosphor.zip if a disk image does not open. From 0.4.1 on, Update in the menu bar menu and on the panel checks the latest GitHub release, downloads Phosphor.zip, replaces the app, clears quarantine, and opens it again. If GitHub cannot be reached or the app folder cannot be written, Phosphor says so and opens the release page.
-
-Changes since 0.2.1:
-
-- The menu-bar icon is a small CRT. Its screen fills with the highest tracked limit.
-- The panel can fold to one line. Double-click the header, hover, or pin it open.
-- A service row appears when that service has recent use. You can force a row on or off.
-- The pull-request strip shows today's pace against your own recent average, and a rank based on public pull requests. The date next to it is `순위 기준일`, the day that table was measured, not the usage chart. The rank label is a soft lime. The rank basis menu is 전 세계 or 한국. Korea means GitHub profiles that list Korea, and the percent is hidden until cached profiles cover 80% of that week's authors. The line shows the Korea sample size.
-- A menu item can add private pull requests counted by gh on this Mac. The line then says the percent includes private pull requests and is only a reference, because the comparison sample counts public pull requests only.
-- The 14-day chart uses the Mac's own calendar. A weekday letter sits under each bar. The date labels are the first day, a middle day, and today, and they do not overlap. Hover a bar for that day's services. Hover a service for its models and token counts. Session count and time of day are shown as unavailable. Click keeps the day open. The legend sits under the chart.
-- Each service row uses that service's color for the name, the bar, the percent, the sparkline, and the countdown. A pace warning is a small mark, not a different bar color.
-- Drag the panel onto a screen edge and it tucks into a thin strip. A click does not dock it. Move the pointer near that edge and the panel slides out. Drag the strip off the edge to undock it.
-- Each Mac can publish a usage ledger to iCloud Drive. The chart can show this Mac or every Mac that has published, without counting one Mac twice. This Mac is labeled with its computer name.
-- Every row shows today's usage since local midnight when the service's logs are on this Mac, and a credit balance when the provider exposes one. Otherwise the row says the number is unavailable.
-- Chart dates always include today. A repeated month is omitted (`11/18`, `25`, `12/1`).
-- The reset ticker shows a line only when there is a current note about a reset, a rate limit, or a quota. With no such note, the ticker stays hidden. It does not invent news.
-
-This is the Mac app. Open Phosphor.dmg and drag Phosphor to Applications. Phosphor.zip is the same app if a disk image does not open.
+The menu and the bottom of the usage panel read `Φ · Phosphor · 0.5.0`.
