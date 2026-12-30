@@ -2245,10 +2245,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return "no service row under the HUD to right-click"
         }
         let zones: [(String, NSPoint)] = [
-            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
-            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("header", NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 12)),
+            ("body", NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)),
             ("row", rowLocal),
-            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+            ("footer", NSPoint(x: panel.frame.width / 2, y: 28)),
         ]
         let holds: [TimeInterval] = [0.10, 0.15, 0.25, 0.60, 1.00]
         for (zone, local) in zones {
@@ -2262,10 +2262,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         let switched: [(String, NSPoint)] = [
-            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
-            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("header", NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 12)),
+            ("body", NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)),
             ("row", rowLocal),
-            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+            ("footer", NSPoint(x: panel.frame.width / 2, y: 28)),
         ]
         for (zone, local) in switched {
             let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
@@ -2290,7 +2290,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func verifiedRowPoint(_ panel: HUDPanel) -> NSPoint? {
         var y = panel.frame.height - 56
         while y > 40 {
-            let local = NSPoint(x: panel.frame.midX, y: y)
+            let local = NSPoint(x: panel.frame.width / 2, y: y)
             if let key = panel.providerKey(at: local), !key.hasPrefix("group:") {
                 return local
             }
@@ -2358,7 +2358,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func auditMenuClickAway() -> String? {
         guard let panel else { return "no panel" }
         prepareHUDForClicks(panel)
-        let local = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
+        let local = NSPoint(x: panel.frame.width / 2, y: panel.frame.height - 12)
         let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
         moveCursorHID(to: point, panel: panel)
         if let problem = pressStaysOpen(named: "click-away setup", at: point, panel: panel, hold: 0.15) {
