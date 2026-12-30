@@ -330,14 +330,14 @@ enum Connect {
     /// Put the first text field or text view in front and activate its input method
     /// before any key arrives. The key itself is left to AppKit, so Korean 2-Set
     /// composes the first character instead of a rewritten Latin letter.
-    private static func focusTextInput(_ field: NSView?, in window: NSWindow) {
+    private static func focusTextInput(_ field: NSView?, in window: NSWindow, waitForLayout: Bool = true) {
         guard let field else { return }
         if window.canBecomeKey { window.makeKey() }
         if !isEditing(field, in: window) {
             window.makeFirstResponder(field)
         }
         (window.firstResponder as? NSTextView)?.inputContext?.activate()
-        awaitInputMethodLayout()
+        if waitForLayout { awaitInputMethodLayout() }
     }
 
     /// AppKit can give the button focus again when the alert enters its modal loop.
@@ -367,16 +367,12 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            focusTextInput(field, in: window)
-            // A keyboard input mode can still be on the Latin layout for the first key.
-            // After the editor and its layout are ready, send that same key again so
-            // Korean 2-Set composes it. Latin input is left alone.
-            if inputModeNeedsReplay() {
-                if stray {
-                    if let moved = addressed(event, to: window) { deliver(moved, to: window) }
-                } else {
-                    NSApp.postEvent(event, atStart: true)
-                }
+            // Do not spin the run loop here. Layout was already awaited when the dialog opened.
+            focusTextInput(field, in: window, waitForLayout: false)
+            // An input method composes from the key code. Replaying the original event can
+            // keep a Latin "a" that arrived before the Korean layout was ready.
+            if inputModeNeedsReplay(), let replay = inputModeKey(from: event, window: window) {
+                deliver(replay, to: window)
                 return nil
             }
             return pass(event)
@@ -397,6 +393,15 @@ enum Connect {
         window.makeKey()
         if event.type == .keyDown, window.performKeyEquivalent(with: event) { return }
         window.sendEvent(event)
+    }
+
+    /// A key-down with no characters, so Korean 2-Set composes from the key code.
+    private static func inputModeKey(from event: NSEvent, window: NSWindow) -> NSEvent? {
+        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: event.modifierFlags,
+                         timestamp: ProcessInfo.processInfo.systemUptime,
+                         windowNumber: window.windowNumber, context: nil,
+                         characters: "", charactersIgnoringModifiers: "",
+                         isARepeat: false, keyCode: event.keyCode)
     }
 
     /// True when the current keyboard is an input mode such as Korean 2-Set.
@@ -635,7 +640,7 @@ enum Connect {
         case .proceed: break
         }
         guard step.command != nil else { return .cancelled }
-        let plan = Plan(title: "Sign in to \(name)", script: script(for: step))
+        let plan = Plan(title: T.t("connect.signInTitle", name), script: script(for: step))
         let fm = FileManager.default
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         try? fm.removeItem(at: url(id, "failed"))

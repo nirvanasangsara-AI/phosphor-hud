@@ -28,6 +28,9 @@ import Testing
         #expect(L10n.text("dev.rankPrivateBadge", language: .english) == "private · reference")
         #expect(L10n.text("dev.rankPrivateBadge", language: .korean) == "비공개 · 참고용")
         #expect(L10n.tablesMatch)
+        #expect(!L10n.text("menu.hideHint", language: .english).contains("Dock"))
+        #expect(!L10n.text("menu.hideHint", language: .korean).contains("Dock"))
+        #expect(L10n.text("raid.offline", language: .korean) == "오프라인")
     }
 
     @Test func burnRateLinesLocalizePlaceholders() {

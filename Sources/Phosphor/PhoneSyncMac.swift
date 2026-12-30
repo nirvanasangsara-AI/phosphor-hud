@@ -270,6 +270,8 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         w.title = T.t("phone.title")
         w.identifier = NSUserInterfaceItemIdentifier("PhosphorPhone")
         w.isReleasedWhenClosed = false
+        w.level = .statusBar
+        w.hidesOnDeactivate = false
         w.delegate = self
         let root = NSView(frame: w.contentRect(forFrameRect: w.frame))
         toggle.title = T.t("phone.enable")

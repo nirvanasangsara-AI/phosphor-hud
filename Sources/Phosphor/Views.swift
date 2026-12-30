@@ -205,7 +205,7 @@ struct RootView: View {
         .background {
             ZStack {
                 BackdropView(theme: theme)
-                if theme.rain { MatrixRain(color: theme.fg).allowsHitTesting(false) }   // behind the text
+                if theme.rain, presence.shown { MatrixRain(color: theme.fg).allowsHitTesting(false) }
             }
         }
         .overlay(Effects(theme: theme))
@@ -547,7 +547,7 @@ struct ProviderRow: View {
                 .foregroundStyle(theme.tint(snap.info).opacity(0.85))
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                .frame(width: 58, alignment: .trailing)
+                .frame(width: 72, alignment: .trailing)
         }
         .frame(minHeight: 18)
         .accessibilityElement(children: .combine)
@@ -762,7 +762,7 @@ struct WindowLine: View {
                     .foregroundStyle(tint.opacity(0.85))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
-                    .frame(width: 58, alignment: .trailing)
+                    .frame(width: 72, alignment: .trailing)
             }
             if w.gauged, let amount = w.amountText {   // balance with a known total
                 Text(theme.name(amount)).font(theme.font(10)).monospacedDigit().foregroundStyle(theme.dim)
@@ -1119,12 +1119,12 @@ struct RaidFrame: View {
                 // Connected but nothing with a limit: show the reading, not "Offline".
                 if let w = snap.windows.first, let t = w.amountText { return ("\(w.label) \(t)", theme.dim) }
                 if case .idle = snap.state { return (T.t("raid.signedIn"), theme.dim) }
-                return ("Offline", theme.dim)
+                return (T.t("raid.offline"), theme.dim)
             }
-            if revive { return ("Resurrected", Color(hex: "#FFD966")) }
-            if snap.windows.contains(where: { $0.usedPercent >= 95 }) { return ("Exhausted", theme.danger) }
+            if revive { return (T.t("raid.resurrected"), Color(hex: "#FFD966")) }
+            if snap.windows.contains(where: { $0.usedPercent >= 95 }) { return (T.t("raid.exhausted"), theme.danger) }
             if let f = doom, let hits = f.hitsLimitAt { return (T.t("raid.outBy", T.clock(hits, now: now)), theme.warn) }
-            if snap.windows.allSatisfy({ $0.usedPercent < 10 }) { return ("Rested", theme.hpHigh) }
+            if snap.windows.allSatisfy({ $0.usedPercent < 10 }) { return (T.t("raid.rested"), theme.hpHigh) }
             return (snap.plan ?? "", theme.dim)
         }()
         return Text(text)

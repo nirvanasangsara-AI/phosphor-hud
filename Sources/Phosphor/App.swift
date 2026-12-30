@@ -3848,12 +3848,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 billing.representedObject = base
                 menu.addItem(billing)
             }
-            if case .apiKey = ServiceConnect.kind(for: base),
-               let snap = store.snapshots.first(where: { $0.id == key }),
+            if let snap = store.snapshots.first(where: { $0.id == key }),
                snap.needsSignIn || snap.windows.contains(where: { $0.notice == "l10n:sub.keyNeeded" }) {
-                let connect = item(T.t("menu.connect", name), #selector(connectProvider(_:)))
-                connect.representedObject = base
-                menu.addItem(connect)
+                switch ServiceConnect.kind(for: base) {
+                case .apiKey, .cli, .subscription:
+                    let connect = item(T.t("menu.connect", name), #selector(connectProvider(_:)))
+                    connect.representedObject = base
+                    menu.addItem(connect)
+                case nil:
+                    break
+                }
             }
             menu.addItem(.separator())
         }
@@ -4514,7 +4518,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         Connect.armConfirmDefault(alert)
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         field.stringValue = prefs.devAccount
-        field.placeholderString = "login"
+        field.placeholderString = T.t("menu.githubLoginPlaceholder")
         alert.accessoryView = field
         if let login = Connect.confirmOptional(alert, fields: [field])?.first, !login.isEmpty {
             store.dev.useAccount(login)

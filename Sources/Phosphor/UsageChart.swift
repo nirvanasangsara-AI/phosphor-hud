@@ -55,9 +55,7 @@ struct UsageChartView: View {
                 prefs.chartCost.toggle()
             }
             scopeButton(title: T.t(logs.allMacs ? "chart.allMacs" : "chart.thisMac"),
-                        help: logs.allMacs
-                        ? "Combined usage from each Mac's ledger in iCloud Drive. Click for this Mac only."
-                        : "This Mac only. Click to add the other Macs once their ledger files are in iCloud Drive.") {
+                        help: T.t(logs.allMacs ? "chart.allMacsHelp" : "chart.thisMacHelp")) {
                 logs.toggleMacScope()
             }
         }
