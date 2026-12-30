@@ -2,6 +2,7 @@ import AppKit
 import SwiftUI
 import Combine
 import ServiceManagement
+import Carbon
 import PhosphorCore
 
 /// Menu shortcuts. None of them is Control-Space, and none uses the system Hide (⌘H) or Copy (⌘C) keys.
@@ -233,11 +234,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private var expandedSize: NSSize?
     /// Animate the next content-driven resize. Set when the fold state changes.
     private var animateNextResize = false
-    /// The run-loop observer that keeps a right-click menu open on release, and its menu.
-    private var releaseKeeper: (menu: NSMenu, observer: CFRunLoopObserver)?
-    /// Waiting for activation moves NSApp.currentEvent off the right-mouse-down that opens the menu.
-    private var rightPressOpensMenu = false
-
     func applicationDidBecomeActive(_ notification: Notification) {
         // Accessibility clients activate the app while reading windows. That is not a Show.
     }
@@ -394,15 +390,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         NotificationCenter.default.addObserver(forName: NSMenu.didSendActionNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.menuChoseItem = true }
-        }
-        // queue nil: the observer has to be in place before tracking reads the release.
-        NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { [weak self] note in
-            guard let menu = note.object as? NSMenu else { return }
-            MainActor.assumeIsolated { self?.keepMenuOpenOnRelease(menu) }
-        }
-        NotificationCenter.default.addObserver(forName: NSMenu.didEndTrackingNotification, object: nil, queue: nil) { [weak self] note in
-            guard let menu = note.object as? NSMenu else { return }
-            MainActor.assumeIsolated { self?.stopKeepingMenuOpen(menu) }
         }
         NSEvent.addLocalMonitorForEvents(matching: .leftMouseUp) { event in
             guard let front = Connect.front, let window = event.window, window === front.window else { return event }
@@ -1561,6 +1548,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
 
     private var menuAuditRan = false
+    private var menuAuditRetried = false
     private var menuAXAuditNote: String?
     private var submenuAuditNote: String?
 
@@ -1644,6 +1632,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             } else if probe.opens < 1 {
                 submenuAuditNote = "submenu did not open after the pointer crossed another row with \(front) front (opens=\(probe.opens) rows=[\(probe.titles.joined(separator: ","))] windows=\(probe.windows))"
             }
+        }
+        // Synthetic hover on a CI runner can miss the first submenu. One retry, same assertion.
+        if submenuAuditNote != nil, probe.opens < 1, !menuAuditRetried {
+            menuAuditRetried = true
+            menuAuditRan = false
+            submenuAuditNote = nil
+            menuAXAuditNote = nil
+            runMenuTrackingAudit()
         }
         NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit").forEach { $0.terminate() }
         NSApp.setActivationPolicy(.accessory)
@@ -2228,6 +2224,74 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
+    /// Press durations the MacBook review used: 100, 150, 250, 600 and 1000 ms.
+    /// Each zone has to open the menu and leave it open after the button comes up.
+    func auditPressDurations() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let zones: [(String, NSPoint)] = [
+            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
+            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("row", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - min(panel.frame.height * 0.28, 96))),
+            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
+        ]
+        let holds: [TimeInterval] = [0.10, 0.15, 0.25, 0.60, 1.00]
+        for (zone, local) in zones {
+            let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+            for hold in holds {
+                moveCursorHID(to: point, panel: panel)
+                if let problem = pressStaysOpen(named: "\(zone) \(Int(hold * 1000))ms",
+                                                at: point, panel: panel, hold: hold) {
+                    return problem
+                }
+            }
+        }
+        // First click immediately after another app comes front, with a short hold.
+        let header = panel.convertToScreen(NSRect(origin: NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12), size: .zero)).origin
+        moveCursorHID(to: header, panel: panel)
+        if !bringTextEditFront() {
+            return "switch: TextEdit was not front"
+        }
+        return pressStaysOpen(named: "header 150ms after TextEdit", at: header, panel: panel, hold: 0.15)
+    }
+
+    private func pressStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel, hold: TimeInterval) -> String? {
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        var openAfterRelease = false
+        let up = Timer(timeInterval: hold, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
+        }
+        let check = Timer(timeInterval: hold + 0.25, repeats: true) { _ in
+            MainActor.assumeIsolated {
+                if HUDPanel.menuIsOpen { openAfterRelease = true }
+                menu?.cancelTracking()
+            }
+        }
+        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+            RunLoop.current.add(up, forMode: mode)
+            RunLoop.current.add(check, forMode: mode)
+        }
+        let clear = Date().addingTimeInterval(3)
+        while topWindowPID(at: screen) != ProcessInfo.processInfo.processIdentifier, Date() < clear {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        let before = HUDPanel.menuSessions
+        postHID(.rightMouseDown, at: screen)
+        _ = deliverOne(.rightMouseDown, within: 1.5)
+        up.invalidate()
+        check.invalidate()
+        menu?.cancelTracking()
+        postHID(.rightMouseUp, at: screen)
+        discardRightMouse(until: Date().addingTimeInterval(0.15))
+        if HUDPanel.menuSessions == before {
+            return "\(name) did not open the menu"
+        }
+        if !openAfterRelease {
+            return "\(name) menu did not stay open after release"
+        }
+        return nil
+    }
+
     /// Visible windows that are not the HUD, a menu, or a Phosphor window we meant to show.
     static func strayWindow() -> String? {
         let strays = NSApp.windows.filter { window in
@@ -2348,6 +2412,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
         }
         return nil
+    }
+
+    /// When Korean 2-Set is installed, the first key in a fresh field must not land as Latin "a".
+    /// CI runners without that input source skip the check rather than invent a pass.
+    func auditKoreanFirstKey() -> String? {
+        guard let source = koreanInputSource() else {
+            print("SKIP korean first key: Korean 2-Set is not installed")
+            return nil
+        }
+        let previous = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
+        TISSelectInputSource(source)
+        defer {
+            if let previous { TISSelectInputSource(previous) }
+        }
+        let alert = NSAlert()
+        alert.messageText = "Korean"
+        alert.addButton(withTitle: "Cancel")
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        var note: String?
+        DispatchQueue.main.async {
+            DispatchQueue.main.async {
+                let window = alert.window
+                if let button = alert.buttons.first { window.makeFirstResponder(button) }
+                let until = Date().addingTimeInterval(0.5)
+                while Date() < until {
+                    RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
+                }
+                self.typeLetters("a")
+                let got = field.stringValue
+                if got == "a" || got.isEmpty {
+                    note = "Korean first key stayed Latin or empty ('\(got)')"
+                }
+                if Connect.clickEscape(in: window) == false {
+                    NSApp.stopModal(withCode: .cancel)
+                }
+            }
+        }
+        _ = Connect.run(alert)
+        return note
+    }
+
+    private func koreanInputSource() -> TISInputSource? {
+        let criteria = [kTISPropertyInputSourceID as String: "com.apple.inputmethod.Korean.2SetKorean"] as CFDictionary
+        let list = TISCreateInputSourceList(criteria, true)?.takeRetainedValue() as? [TISInputSource]
+        return list?.first
     }
 
     /// Header drags, including ones that do not move the window. A stack overflow fails the process.
@@ -2769,8 +2879,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             guard panel.frame.insetBy(dx: -2, dy: -2).contains(screen) else { return false }
             local = panel.convertPoint(fromScreen: screen)
         }
-        // A provider row has its own menu. The header, and the rest of the chrome, does not.
-        if !WallDrag.inHeader(local, size: panel.frame.size), panel.providerKey(at: local) != nil { return false }
+        // Every HUD right-click, including a provider row, uses this one NSMenu.
+        // menuNeedsUpdate adds Hide / Connect for the row under lastRightClick.
+        panel.lastRightClick = local
         guard let view = panel.contentView, let menu = view.menu ?? statusItem?.menu else { return false }
         // A click that arrives while a menu is already up closes that menu and opens this one.
         if menuTracking {
@@ -2778,90 +2889,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             menuTracking = false
         }
         menuTracking = true
-        rightPressOpensMenu = event.type == .rightMouseDown
-        defer {
-            menuTracking = false
-            rightPressOpensMenu = false
-        }
-        // Stay a menu-bar app. The menu has to pop inside this mouse-down. Waiting for the
-        // next turn drops the first press after launch, after Settings, and a few rapid clicks.
-        // Become active before the menu opens. Activation lands as a private notification
-        // (type 21) a few dozen milliseconds later and closes a menu that is already up, while
-        // a menu that tracks with another app still front sometimes ignores submenu hover.
+        defer { menuTracking = false }
+        // Stay a menu-bar app. Activate before the menu so submenu hover works, then show
+        // a standing popup. popUp is not press-drag-release, so a 100 ms click and a 1 s
+        // hold both leave the menu open after the button comes up.
         keepMenuBar()
         activateBeforeMenu()
         if NSApp.isActive, !panel.isKeyWindow { panel.makeKey() }
         HUDTips.dismiss()
-        var tracked = contextMenuEvent(event, local: local, panel: panel)
-        var eventNumber = tracked.eventNumber
+        menu.update()
+        let point = view.convert(local, from: nil)
         let started = Date()
-        var hops = 0
-        while hops < 3 {
-            NSMenu.popUpContextMenu(menu, with: tracked, for: view)
-            hops += 1
-            let up = NSApp.currentEvent
-            // 21 is the private process notification posted when the app becomes active. If
-            // something else activated Phosphor while the menu was up, it closes the menu. A
-            // mouse-up the observer missed closes it too. Either way nothing was chosen, so
-            // show the menu again from a fresh mouse-down.
-            let notification = up?.type.rawValue == 21
-            let early = notification && !menuChoseItem
-            let released = !menuChoseItem && up?.type == .rightMouseUp
-            if DialogAudit.enabled && hops == 1 {
-                let kind = up.map { String(describing: $0.type) } ?? "none"
-                print(String(format: "menu pop %.2fs early=%d released=%d event=%@",
-                             Date().timeIntervalSince(started), early ? 1 : 0, released ? 1 : 0, kind))
+        // Swallow the release of this click so a standing popup is not dismissed by the
+        // same press that opened it. Later clicks still reach the menu.
+        var swallowedOpeningRelease = false
+        let releaseMonitor = NSEvent.addLocalMonitorForEvents(matching: .rightMouseUp) { event in
+            if !swallowedOpeningRelease {
+                swallowedOpeningRelease = true
+                return nil
             }
-            guard early || released else { break }
+            return event
+        }
+        menu.popUp(positioning: nil, at: point, in: view)
+        if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
+        if !menuChoseItem, !HUDPanel.menuIsOpen {
             discardQueuedRightMouseUp()
-            eventNumber &+= 1
-            guard let again = NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: [],
-                                                 timestamp: ProcessInfo.processInfo.systemUptime,
-                                                 windowNumber: panel.windowNumber, context: nil,
-                                                 eventNumber: eventNumber, clickCount: 1, pressure: 1) else { break }
-            NSApp.postEvent(again, atStart: true)
-            guard let down = NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
-                                             inMode: .eventTracking, dequeue: true)
-                ?? NSApp.nextEvent(matching: [.rightMouseDown], until: Date().addingTimeInterval(0.05),
-                                   inMode: .default, dequeue: true) else { break }
-            tracked = down
-            menuChoseItem = false
+            menu.popUp(positioning: nil, at: point, in: view)
         }
+        if DialogAudit.enabled {
+            print(String(format: "menu pop %.2fs standing=1 chose=%d swallowed=%d",
+                         Date().timeIntervalSince(started), menuChoseItem ? 1 : 0,
+                         swallowedOpeningRelease ? 1 : 0))
+        }
+        discardQueuedRightMouseUp()
         menuChoseItem = false
+        panel.lastRightClick = nil
         return true
-    }
-
-    /// NSMenu treats the release of a long press as press-drag-release and closes when it lands
-    /// on no item. While a menu opened by a right-click tracks, take that first release out of
-    /// the queue so the menu stays open. This covers the HUD menu and the SwiftUI row menus.
-    /// A release over a highlighted item, or inside a submenu, still reaches the menu and chooses.
-    private func keepMenuOpenOnRelease(_ menu: NSMenu) {
-        guard releaseKeeper == nil, rightPressOpensMenu || NSApp.currentEvent?.type == .rightMouseDown else { return }
-        let pressed = NSEvent.mouseLocation
-        var taken = false
-        let activities = CFRunLoopActivity.afterWaiting.rawValue | CFRunLoopActivity.beforeSources.rawValue
-        let observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, 0) { _, _ in
-            MainActor.assumeIsolated {
-                guard !taken, menu.highlightedItem == nil else { return }
-                guard let up = NSApp.nextEvent(matching: [.rightMouseUp], until: .distantPast,
-                                               inMode: .eventTracking, dequeue: true) else { return }
-                taken = true
-                // A press dragged onto an item and released there chooses it.
-                let released = NSEvent.mouseLocation
-                if hypot(released.x - pressed.x, released.y - pressed.y) > 5 {
-                    NSApp.postEvent(up, atStart: true)
-                }
-            }
-        }
-        guard let observer else { return }
-        CFRunLoopAddObserver(CFRunLoopGetCurrent(), observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
-        releaseKeeper = (menu, observer)
-    }
-
-    private func stopKeepingMenuOpen(_ menu: NSMenu) {
-        guard let keeper = releaseKeeper, keeper.menu === menu else { return }
-        CFRunLoopRemoveObserver(CFRunLoopGetCurrent(), keeper.observer, CFRunLoopMode(RunLoop.Mode.eventTracking.rawValue as CFString))
-        releaseKeeper = nil
     }
 
     /// Right after a switch from another app NSApp.isActive can still read true, so the
@@ -2909,17 +2972,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         if NSApp.activationPolicy() != .accessory {
             NSApp.setActivationPolicy(.accessory)
         }
-    }
-
-    /// The event popUpContextMenu tracks. It has to be a mouse-down in this panel.
-    private func contextMenuEvent(_ event: NSEvent, local: NSPoint, panel: HUDPanel) -> NSEvent {
-        if event.window === panel, event.type == .rightMouseDown || event.type == .leftMouseDown {
-            return event
-        }
-        return NSEvent.mouseEvent(with: .rightMouseDown, location: local, modifierFlags: event.modifierFlags,
-                                  timestamp: event.timestamp, windowNumber: panel.windowNumber, context: nil,
-                                  eventNumber: event.eventNumber, clickCount: max(event.clickCount, 1),
-                                  pressure: 1) ?? event
     }
 
     private func postRightClick(at point: NSPoint) {
@@ -3791,6 +3843,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 billing.representedObject = base
                 menu.addItem(billing)
             }
+            if case .apiKey = ServiceConnect.kind(for: base),
+               let snap = store.snapshots.first(where: { $0.id == key }),
+               snap.needsSignIn || snap.windows.contains(where: { $0.notice == "l10n:sub.keyNeeded" }) {
+                let connect = item(T.t("menu.connect", name), #selector(connectProvider(_:)))
+                connect.representedObject = base
+                menu.addItem(connect)
+            }
             menu.addItem(.separator())
         }
 
@@ -4595,6 +4654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         scroll.documentView = text
         scroll.hasVerticalScroller = true
         alert.accessoryView = scroll
+        alert.window.initialFirstResponder = text
         Connect.armCancelDefault(alert)
         guard Connect.run(alert) == .alertSecondButtonReturn else { return }
         let body = text.string

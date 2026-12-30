@@ -363,7 +363,7 @@ struct UnusedServices: View {
                         switch seg {
                         case .single(let snap):
                             ProviderRow(snap: snap, theme: theme, compact: true, now: now,
-                                        connect: nil, note: nil, account: store.accounts[snap.id],
+                                        connect: connectAction(snap, store: store), note: nil, account: store.accounts[snap.id],
                                         health: store.status.health[snap.id], logged: nil, logSnapshot: nil)
                         case .group(let family, let members):
                             FamilyGroupView(family: family, members: members, theme: theme, compact: true,
@@ -418,8 +418,15 @@ func billingTitle(_ id: String, _ name: String) -> String {
 
 @MainActor
 func connectAction(_ snap: ProviderSnapshot, store: UsageStore) -> (() -> Void)? {
-    if UsageStore.tier(of: snap) == .unused { return nil }
     let base = String(snap.id.split(separator: "@").first ?? Substring(snap.id))
+    // Unused rows stay folded at the bottom. A missing API key still has to open Connect.
+    if UsageStore.tier(of: snap) == .unused {
+        if case .apiKey = ServiceConnect.kind(for: base) {
+            let needsKey = snap.windows.contains { $0.notice == "l10n:sub.keyNeeded" } || snap.needsSignIn
+            return needsKey ? { store.connect(base) } : nil
+        }
+        return nil
+    }
     switch ServiceConnect.kind(for: base) {
     case .apiKey:
         let needsKey = snap.windows.contains { $0.notice == "l10n:sub.keyNeeded" } || snap.needsSignIn
@@ -480,9 +487,6 @@ struct ProviderRow: View {
             .environment(\.colorScheme, .dark)
             .presentationBackground(Color(white: 0.11))
             .onTapGesture { hover.togglePin() }
-        }
-        .contextMenu {
-            Button(T.t("hide.button")) { Prefs.shared.hideProvider(snap.id) }
         }
         .overlay(alignment: .topTrailing) {
             if hover.inside {
