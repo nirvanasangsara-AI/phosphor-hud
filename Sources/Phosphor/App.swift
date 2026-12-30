@@ -2265,6 +2265,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
             ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
             ("row", rowLocal),
+            ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
         ]
         for (zone, local) in switched {
             let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
@@ -2301,11 +2302,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     private func pressStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel, hold: TimeInterval) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
         var openAfterRelease = false
+        var escaped = false
+        var reopened = false
         let clear = Date().addingTimeInterval(3)
         while topWindowPID(at: screen) != ProcessInfo.processInfo.processIdentifier, Date() < clear {
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
         }
-        // Hold time starts when the button goes down, not while the audit waits for the HUD.
+        // menu.popUp does not return while the menu stays open, so release, the stay-open
+        // sample, and Escape all have to run from timers inside menu tracking.
         let up = Timer(timeInterval: hold, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
@@ -2314,45 +2318,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 if HUDPanel.menuIsOpen { openAfterRelease = true }
             }
         }
-        for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
-            RunLoop.current.add(up, forMode: mode)
-            RunLoop.current.add(check, forMode: mode)
+        let dismiss = Timer(timeInterval: hold + 0.45, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                self.postKeyHID(KeyChord.escape)
+                escaped = true
+            }
+        }
+        let reopen = Timer(timeInterval: hold + 0.8, repeats: false) { _ in
+            MainActor.assumeIsolated { reopened = HUDPanel.menuIsOpen }
+        }
+        // Last resort so a menu that ignored Escape cannot pin the audit inside popUp.
+        let unblock = Timer(timeInterval: hold + 1.2, repeats: false) { _ in
+            MainActor.assumeIsolated { menu?.cancelTracking() }
+        }
+        for timer in [up, check, dismiss, reopen, unblock] {
+            for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+                RunLoop.current.add(timer, forMode: mode)
+            }
         }
         let before = HUDPanel.menuSessions
         postHID(.rightMouseDown, at: screen)
-        _ = deliverOne(.rightMouseDown, within: 1.5)
-        up.invalidate()
-        check.invalidate()
-        postHID(.rightMouseUp, at: screen)
-        let settle = Date().addingTimeInterval(0.35)
-        while Date() < settle {
-            if HUDPanel.menuIsOpen { openAfterRelease = true }
-            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.05))
-        }
+        _ = deliverOne(.rightMouseDown, within: hold + 2.0)
+        for timer in [up, check, dismiss, reopen, unblock] { timer.invalidate() }
+        if HUDPanel.menuIsOpen { menu?.cancelTracking() }
+        discardRightMouse(until: Date().addingTimeInterval(0.1))
         if HUDPanel.menuSessions == before {
-            menu?.cancelTracking()
             return "\(name) did not open the menu"
         }
         if !openAfterRelease {
-            menu?.cancelTracking()
             return "\(name) menu did not stay open after release"
         }
-        // A user dismiss must close the menu and leave it closed.
-        postKeyChord(key: KeyChord.escape, flags: [])
-        let closed = Date().addingTimeInterval(0.6)
-        while HUDPanel.menuIsOpen, Date() < closed {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        if !escaped || HUDPanel.menuIsOpen || reopened {
+            return "\(name) menu did not stay closed after Escape"
         }
-        if HUDPanel.menuIsOpen {
-            menu?.cancelTracking()
-            return "\(name) menu stayed open after Escape"
-        }
-        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.25))
-        if HUDPanel.menuIsOpen {
-            menu?.cancelTracking()
-            return "\(name) menu opened again after Escape"
-        }
-        discardRightMouse(until: Date().addingTimeInterval(0.1))
         return nil
     }
 
@@ -2368,31 +2366,42 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         // pressStaysOpen already dismissed with Escape. Open once more, then click away.
         let menu = panel.contentView?.menu ?? statusItem?.menu
+        var stayedOpen = false
+        var reopened = false
         let before = HUDPanel.menuSessions
-        postHID(.rightMouseDown, at: point)
-        _ = deliverOne(.rightMouseDown, within: 1.5)
-        postHID(.rightMouseUp, at: point)
-        let opened = Date().addingTimeInterval(0.8)
-        while !HUDPanel.menuIsOpen, Date() < opened {
-            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.05))
+        let up = Timer(timeInterval: 0.15, repeats: false) { _ in
+            MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: point) }
         }
-        if HUDPanel.menuSessions == before || !HUDPanel.menuIsOpen {
-            menu?.cancelTracking()
+        let away = Timer(timeInterval: 0.45, repeats: false) { _ in
+            MainActor.assumeIsolated {
+                stayedOpen = HUDPanel.menuIsOpen
+                let outside = NSPoint(x: panel.frame.minX - 40, y: panel.frame.midY)
+                self.postScreenClick(at: outside)
+            }
+        }
+        let reopen = Timer(timeInterval: 0.9, repeats: false) { _ in
+            MainActor.assumeIsolated { reopened = HUDPanel.menuIsOpen }
+        }
+        let unblock = Timer(timeInterval: 1.3, repeats: false) { _ in
+            MainActor.assumeIsolated { menu?.cancelTracking() }
+        }
+        for timer in [up, away, reopen, unblock] {
+            for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
+                RunLoop.current.add(timer, forMode: mode)
+            }
+        }
+        postHID(.rightMouseDown, at: point)
+        _ = deliverOne(.rightMouseDown, within: 2.2)
+        for timer in [up, away, reopen, unblock] { timer.invalidate() }
+        if HUDPanel.menuIsOpen { menu?.cancelTracking() }
+        if HUDPanel.menuSessions == before {
             return "click-away: menu did not open"
         }
-        let away = NSPoint(x: panel.frame.minX - 40, y: panel.frame.midY)
-        postScreenClick(at: away)
-        let closed = Date().addingTimeInterval(0.8)
-        while HUDPanel.menuIsOpen, Date() < closed {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        if !stayedOpen {
+            return "click-away: menu did not stay open before the outside click"
         }
-        if HUDPanel.menuIsOpen {
-            menu?.cancelTracking()
-            return "click-away left the menu open"
-        }
-        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.25))
-        if HUDPanel.menuIsOpen {
-            return "menu opened again after a click outside"
+        if HUDPanel.menuIsOpen || reopened {
+            return "click-away did not leave the menu closed"
         }
         return nil
     }
@@ -2553,14 +2562,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 let window = alert.window
-                if let button = alert.buttons.first { window.makeFirstResponder(button) }
-                self.typeLetters("a")
+                // Focus the dialog and the field before the key, the same order a user gets
+                // after Connect.run. Then post a HID key and let the run loop deliver it.
+                // sendEvent would hand the key straight to the window and skip the input method.
+                if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+                window.makeFirstResponder(field)
+                (window.firstResponder as? NSTextView)?.inputContext?.activate()
+                let sourceID = Self.inputSourceID(TISCopyCurrentKeyboardInputSource()?.takeRetainedValue())
+                let layoutID = Self.inputSourceID(TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue())
+                let stamped = Self.hidKeyCharacters(0)
+                var arrived = "none"
+                let probe = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+                    arrived = event.characters ?? ""
+                    return event
+                }
+                self.typeLettersThroughInputMethod("a")
+                if let probe { NSEvent.removeMonitor(probe) }
                 let editor = window.firstResponder as? NSTextView
                 let got = (field as? NSTextField)?.stringValue ?? (field as? NSTextView)?.string ?? ""
                 let marked = editor?.hasMarkedText() == true
                 let markedText = editor?.string ?? ""
+                print("korean evidence source=\(sourceID) layout=\(layoutID) hidChars=\(stamped) arrived=\(arrived) field=\(got) marked=\(marked ? 1 : 0)")
+                fflush(stdout)
                 if got == "a" || markedText == "a" || (got.isEmpty && !marked) {
-                    note = "Korean first key stayed Latin or empty ('\(got)' marked=\(marked ? 1 : 0))"
+                    note = "Korean first key stayed Latin or empty ('\(got)' marked=\(marked ? 1 : 0) hid=\(stamped) arrived=\(arrived) source=\(sourceID))"
                 }
                 if Connect.clickEscape(in: window) == false {
                     NSApp.stopModal(withCode: .cancel)
@@ -2569,6 +2594,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         }
         _ = Connect.run(alert)
         return note
+    }
+
+    /// HID keys, delivered by the run loop. Does not call sendEvent.
+    private func typeLettersThroughInputMethod(_ text: String) {
+        let codes: [Character: CGKeyCode] = ["a": 0, "b": 11, "c": 8, "d": 2, "e": 14, "f": 3]
+        for character in text {
+            guard let code = codes[character] else { continue }
+            postKeyHID(code)
+            let until = Date().addingTimeInterval(0.12)
+            while Date() < until {
+                RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.02))
+            }
+        }
+    }
+
+    private static func hidKeyCharacters(_ code: CGKeyCode) -> String {
+        let source = CGEventSource(stateID: .hidSystemState)
+        guard let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: true) else { return "" }
+        var length = 0
+        var chars = [UniChar](repeating: 0, count: 8)
+        event.keyboardGetUnicodeString(maxStringLength: 8, actualStringLength: &length, unicodeString: &chars)
+        return String(utf16CodeUnits: chars, count: length)
+    }
+
+    private static func inputSourceID(_ source: TISInputSource?) -> String {
+        guard let source,
+              let raw = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return "none" }
+        return Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String
     }
 
     private func koreanInputSource() -> TISInputSource? {
@@ -4691,7 +4744,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         field.stringValue = prefs.resetFeedURL
         field.placeholderString = ResetFeed.feedURLPlaceholder
         alert.accessoryView = field
-        if let url = Connect.confirmOptional(alert, fields: [field])?.first, !url.isEmpty {
+        if let url = Connect.confirmOptional(alert, fields: [field])?.first {
+            // A blank Save clears a custom feed and returns to the public status feeds.
             prefs.resetFeedURL = url
             store.resetNews.refreshIfDue(force: true)
         }

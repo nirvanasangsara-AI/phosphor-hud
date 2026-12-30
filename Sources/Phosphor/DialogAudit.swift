@@ -15,6 +15,11 @@ enum DialogAudit {
     static func run(_ app: AppDelegate) -> Int32 {
         print("AUDIT start \(Phosphor.version)")
         fflush(stdout)
+        // A blocked menu or dialog must not sit until the packaging script gives up.
+        DispatchQueue.global().asyncAfter(deadline: .now() + 480) {
+            fputs("FAIL audit timeout\n", stderr)
+            exit(1)
+        }
         var failures: [String] = []
         func record(_ name: String, _ problem: String?) {
             if let problem {
@@ -63,14 +68,7 @@ enum DialogAudit {
                                                       let field = alert.accessoryView as? NSTextField ?? NSTextField()
                                                       return (alert, [field])
                                                   }))
-        record("reset feed empty return", emptyKeeps(seed: { Prefs.shared.resetFeedURL = "https://example.test/feed.json" },
-                                                      read: { Prefs.shared.resetFeedURL },
-                                                      write: { Prefs.shared.resetFeedURL = $0 },
-                                                      make: {
-                                                          let alert = resetFeed()
-                                                          let field = alert.accessoryView as? NSTextField ?? NSTextField()
-                                                          return (alert, [field])
-                                                      }))
+        record("reset feed blank clears", resetFeedBlankClears())
         record("subscription empty return", emptySubscription())
         record("receipt cancel click", exerciseClickCancel(savePanel(name: "phosphor-audit.png", png: true)))
         record("export cancel click", exerciseClickCancel(savePanel(name: "events.json", png: false)))
@@ -608,6 +606,25 @@ enum DialogAudit {
             return "Phosphor did not become the front app"
         }
         return nil
+    }
+
+    /// A blank Save on the reset-feed dialog clears a custom URL.
+    @MainActor
+    private static func resetFeedBlankClears() -> String? {
+        Prefs.shared.resetFeedURL = "https://example.test/feed.json"
+        let alert = resetFeed()
+        let field = alert.accessoryView as? NSTextField ?? NSTextField()
+        field.stringValue = ""
+        let note = Note()
+        _ = schedule(36) { note.text = keyProblem(expectingDefault: false) }
+        let values = Connect.confirmOptional(alert, fields: [field])
+        AuditClock.ticket += 1
+        drain()
+        if let problem = note.text { return problem }
+        guard let url = values?.first else { return "blank save did not confirm" }
+        Prefs.shared.resetFeedURL = url
+        if !Prefs.shared.resetFeedURL.isEmpty { return "blank save left \(Prefs.shared.resetFeedURL)" }
+        return hudKeyProblem()
     }
 
     /// Return on a blank field must not replace what was already saved.

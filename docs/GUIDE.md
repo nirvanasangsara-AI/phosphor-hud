@@ -196,7 +196,7 @@ calendar apps such as 일정.
 - Command-Shift-M shows a hidden HUD. Command-Shift-J toggles compact view. Command-W hides the HUD.
 - Drag the ≡ grip on a row to reorder. **Reset order** restores the default order.
 - **Icon color** is Pace or Usage.
-- **Show reset news** reads the public status feeds. A line appears only for a current reset, rate-limit, or quota title, so the ticker is usually hidden. **Reset feed URL…** takes an https feed. A blank field keeps the current URL.
+- **Show reset news** reads the public status feeds. A line appears only for a current reset, rate-limit, or quota title, so the ticker is usually hidden. **Reset feed URL…** takes an https feed. A blank Save clears a custom URL.
 
 ### Reset feed worker
 

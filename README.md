@@ -135,7 +135,7 @@ WSL is not searched. A Windows Phosphor does not read `\\wsl$\` or a Linux home.
 
 **Show reset news** reads the public OpenAI, Claude, and xAI status feeds. Those feeds are incident history. A line appears only when a current title is about a reset, a rate limit, or a quota. On a normal day the feeds have no such title, so the ticker stays hidden. That is expected.
 
-To show reset posts, set **Reset feed URL…** to an `https` feed. A blank field keeps the current URL. Phosphor does not ship a hosted feed and does not use a third-party reset tracker. Demo mode uses labeled sample lines.
+To show reset posts, set **Reset feed URL…** to an `https` feed. A blank Save clears a custom URL. Phosphor does not ship a hosted feed and does not use a third-party reset tracker. Demo mode uses labeled sample lines.
 
 ## iPhone
 
@@ -201,7 +201,7 @@ macOS 15 이상에서는 오른쪽 클릭 후 열기로 Gatekeeper를 건너뛸 
 - 기본 언어는 영어이며, 앱에서 영어 / 한국어 / macOS 시스템 언어를 고를 수 있습니다.
 - 로컬 로그를 API 정가로 환산해 구독 ROI를 계산하고, `gh` 로그인으로 GitHub PR·커밋 효율과 준비된 주간 표의 개인 순위를 보여 줍니다.
 - 행의 ≡ 손잡이를 끌어 순서를 바꿉니다. 메뉴 막대 아이콘 색은 속도 또는 사용률입니다.
-- 리셋 소식은 공개 상태 피드를 읽습니다. 지금 제목에 리셋·한도 문구가 없으면 줄이 숨겨집니다. 직접 받은 https 피드 주소를 넣을 수 있습니다.
+- 리셋 소식은 공개 상태 피드를 읽습니다. 지금 제목에 리셋·한도 문구가 없으면 줄이 숨겨집니다. 직접 받은 https 피드 주소를 넣을 수 있고, 빈 칸으로 저장하면 그 주소를 지웁니다.
 - 쿠키·세션 스크래핑은 하지 않습니다. 토큰은 화면에 출력하지 않습니다. Mac에서는 만료된 Codex·Grok 접근 토큰을 해당 CLI의 `auth.json`에 다시 쓸 수 있고, 붙여 넣은 API 키는 키체인에 저장합니다.
 - Windows, Android, iPhone 안내는 위 영어 절과 [docs/android.md](docs/android.md), [docs/ios.md](docs/ios.md)에 있습니다.
 

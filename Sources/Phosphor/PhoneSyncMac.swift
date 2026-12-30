@@ -81,10 +81,11 @@ final class PhoneSyncService {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
-        // Listen on the LAN address shown in the pairing window, not every interface.
+        // Listen only on the LAN address shown in the pairing window.
         let host = hostAddress
         if host == "127.0.0.1" || inet_pton(AF_INET, host, &addr.sin_addr) != 1 {
-            addr.sin_addr.s_addr = in_addr_t(0)
+            close(fd)
+            return false
         }
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
