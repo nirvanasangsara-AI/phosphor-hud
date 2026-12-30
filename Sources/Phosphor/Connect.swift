@@ -367,9 +367,13 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            // If the Korean layout is still switching, wait here once, then pass the
-            // original key. Do not synthesize a replacement key.
             focusTextInput(field, in: window, waitForLayout: true)
+            // A key created while the layout still reads ABC arrives as Latin. Once the
+            // Korean layout is active, deliver that same key code again so 2-Set composes it.
+            if let composed = composedKey(event, in: window) {
+                deliver(composed, to: window)
+                return nil
+            }
             return pass(event)
         }
     }
@@ -388,6 +392,37 @@ enum Connect {
         window.makeKey()
         if event.type == .keyDown, window.performKeyEquivalent(with: event) { return }
         window.sendEvent(event)
+    }
+
+    /// When the current input mode would type a different character than the event carries,
+    /// rebuild the key from its key code so the input method composes it.
+    private static func composedKey(_ event: NSEvent, in window: NSWindow) -> NSEvent? {
+        guard let typed = event.characters, typed.unicodeScalars.allSatisfy({ $0.isASCII && CharacterSet.letters.contains($0) }),
+              let expected = layoutCharacter(keyCode: event.keyCode),
+              expected != typed,
+              expected.unicodeScalars.contains(where: { !$0.isASCII }) else { return nil }
+        return NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: event.modifierFlags,
+                                timestamp: event.timestamp, windowNumber: window.windowNumber, context: nil,
+                                characters: expected, charactersIgnoringModifiers: expected,
+                                isARepeat: event.isARepeat, keyCode: event.keyCode)
+    }
+
+    private static func layoutCharacter(keyCode: UInt16) -> String? {
+        let source = TISCopyCurrentKeyboardLayoutInputSource()?.takeRetainedValue()
+            ?? TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
+        guard let source,
+              let raw = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+        let data = Unmanaged<CFData>.fromOpaque(raw).takeUnretainedValue() as Data
+        return data.withUnsafeBytes { buffer -> String? in
+            guard let layout = buffer.baseAddress?.assumingMemoryBound(to: UCKeyboardLayout.self) else { return nil }
+            var dead: UInt32 = 0
+            var length = 0
+            var chars = [UniChar](repeating: 0, count: 4)
+            let status = UCKeyTranslate(layout, keyCode, UInt16(kUCKeyActionDown), 0, UInt32(LMGetKbdType()),
+                                        OptionBits(kUCKeyTranslateNoDeadKeysBit), &dead, 4, &length, &chars)
+            guard status == noErr, length > 0 else { return nil }
+            return String(utf16CodeUnits: chars, count: length)
+        }
     }
 
     /// Right after activation an input method such as Korean 2-Set can be selected while the

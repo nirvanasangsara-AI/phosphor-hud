@@ -1662,6 +1662,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             if #available(macOS 14, *) { NSApp.deactivate() }
             NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first?
                 .activate(options: [.activateIgnoringOtherApps])
+            let open = Process()
+            open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+            open.arguments = ["-a", "Finder"]
+            try? open.run()
+            open.waitUntilExit()
             RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.1))
             if NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.finder" { return true }
         }
@@ -2550,9 +2555,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 let window = alert.window
                 if let button = alert.buttons.first { window.makeFirstResponder(button) }
                 self.typeLetters("a")
+                let editor = window.firstResponder as? NSTextView
                 let got = (field as? NSTextField)?.stringValue ?? (field as? NSTextView)?.string ?? ""
-                if got == "a" || got.isEmpty {
-                    note = "Korean first key stayed Latin or empty ('\(got)')"
+                let marked = editor?.hasMarkedText() == true
+                let markedText = editor?.string ?? ""
+                if got == "a" || markedText == "a" || (got.isEmpty && !marked) {
+                    note = "Korean first key stayed Latin or empty ('\(got)' marked=\(marked ? 1 : 0))"
                 }
                 if Connect.clickEscape(in: window) == false {
                     NSApp.stopModal(withCode: .cancel)
