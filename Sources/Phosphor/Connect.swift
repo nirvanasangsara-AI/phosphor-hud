@@ -121,6 +121,7 @@ enum Connect {
         if let panel = window as? NSPanel { panel.becomesKeyOnlyIfNeeded = false }
         window.orderFrontRegardless()
         if window.canBecomeKey { window.makeKeyAndOrderFront(nil) }
+        focusTextInput(field, in: window)
         let stillUp = ShowGate()
         DispatchQueue.main.async {
             guard stillUp.open else { return }
@@ -131,9 +132,7 @@ enum Connect {
             if shown.canBecomeKey { shown.makeKeyAndOrderFront(nil) }
             let key = shown.isKeyWindow || NSApp.keyWindow === shown
             shownWhileActive = NSApp.isActive && key
-            if let field, !isEditing(field, in: shown) {
-                shown.makeFirstResponder(field)
-            }
+            focusTextInput(field, in: shown)
         }
         let seen = Set(NSApp.windows.map(ObjectIdentifier.init))
         let response = alert.runModal()
@@ -328,8 +327,22 @@ enum Connect {
         if !editing { window.makeFirstResponder(initial) }
     }
 
+    /// Put the first text field or text view in front and activate its input method
+    /// before any key arrives. The key itself is left to AppKit, so Korean 2-Set
+    /// composes the first character instead of a rewritten Latin letter.
+    private static func focusTextInput(_ field: NSView?, in window: NSWindow) {
+        guard let field else { return }
+        if window.canBecomeKey { window.makeKey() }
+        if !isEditing(field, in: window) {
+            window.makeFirstResponder(field)
+        }
+        (window.firstResponder as? NSTextView)?.inputContext?.activate()
+        awaitInputMethodLayout()
+    }
+
     /// AppKit can give the button focus again when the alert enters its modal loop.
     /// The HUD panel can also still be key while the dialog is modal; its keys go to the dialog.
+    /// The first text key is not swallowed or resent.
     private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
         return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown]) { event in
@@ -354,20 +367,8 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            if !isEditing(field, in: window), !window.makeFirstResponder(field) { return pass(event) }
-            // The first key can reach the editor before its input context is active, or while the
-            // keyboard layout still reads ABC right after activation. Korean 2-Set then lets it
-            // through as a Latin letter ("a" for ㅁ). Activate the editor's context, wait for the
-            // input method's layout, and send the same key again so it composes like the rest.
-            guard let context = (window.firstResponder as? NSTextView)?.inputContext else { return pass(event) }
-            context.activate()
-            awaitInputMethodLayout()
-            if stray {
-                if let moved = addressed(event, to: window) { deliver(moved, to: window) }
-            } else {
-                NSApp.postEvent(event, atStart: true)
-            }
-            return nil
+            focusTextInput(field, in: window)
+            return pass(event)
         }
     }
 
