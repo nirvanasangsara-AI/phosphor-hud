@@ -231,9 +231,9 @@ jobs:
             if [[ "${NOTARIZED:-}" == "true" ]]; then
               echo "This build is signed with a Developer ID and notarized."
             elif [[ "${DEVELOPER_ID_SIGNED:-}" == "true" ]]; then
-              echo "This build is signed with a Developer ID. It is not notarized, so the first launch may still need a right-click and Open."
+              echo "This build is signed with a Developer ID. It is not notarized. On macOS 15 and later, open Phosphor once, then use System Settings, Privacy and Security, Open Anyway."
             else
-              echo "This build is not notarized. The first time you open it, right-click Phosphor and choose Open. On macOS 15 and later you can also use System Settings, Privacy and Security, Open Anyway."
+              echo "This build is not notarized. On macOS 15 and later, right-click and Open does not bypass Gatekeeper. Open Phosphor once, then use System Settings, Privacy and Security, Open Anyway. On macOS 14, right-click Phosphor and choose Open."
             fi
           } > dist/RELEASE_NOTES.md
 

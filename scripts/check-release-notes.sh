@@ -1,31 +1,44 @@
 #!/usr/bin/env bash
-# The tag workflow publishes whatever is at the top of packaging/github-release.md.
-# That first section must name the VERSION file and the current public latest.
+# packaging/github-release.md is copied onto a tagged GitHub Release.
+# README.md ships with the source. Both must read as the public VERSION text.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="$(tr -d '[:space:]' < VERSION)"
 NOTES="packaging/github-release.md"
-PUBLIC_LATEST="0.4.37"
+README="README.md"
 
-if [[ ! -f "$NOTES" ]]; then
-  echo "error: $NOTES is missing" >&2
+fail() {
+  echo "error: $*" >&2
+  exit 1
+}
+
+[[ -f "$NOTES" ]] || fail "$NOTES is missing"
+[[ -f "$README" ]] || fail "$README is missing"
+
+HEAD="$(awk 'NF { print; n++ } n == 6 { exit }' "$NOTES")"
+grep -q "Phosphor ${VERSION}" <<<"$HEAD" || fail "$NOTES must start with Phosphor ${VERSION}"
+
+# These files ship if this version is published. Draft and stale-latest wording does not.
+FORBIDDEN='Release candidate|Test build|Not the public latest|public latest stays|public latest release stays|draft candidate|draft build|초안|공개 최신'
+
+if grep -Eiq "$FORBIDDEN" "$NOTES"; then
+  echo "error: $NOTES still contains draft, candidate, or stale-latest wording" >&2
+  grep -Ein "$FORBIDDEN" "$NOTES" >&2 || true
+  exit 1
+fi
+if grep -Eiq "$FORBIDDEN" "$README"; then
+  echo "error: $README still contains draft, candidate, or stale-latest wording" >&2
+  grep -Ein "$FORBIDDEN" "$README" >&2 || true
   exit 1
 fi
 
-HEAD="$(awk 'NF { print; n++ } n == 8 { exit }' "$NOTES")"
-if ! grep -q "Phosphor ${VERSION}" <<<"$HEAD"; then
-  echo "error: $NOTES must start with Phosphor ${VERSION}" >&2
-  echo "$HEAD" >&2
-  exit 1
+# A published 0.5.0 README must not still present 0.4.1 or 0.4.15 as the current story.
+if grep -Eq '^## 0\.4\.(1|15|37)$' "$README"; then
+  fail "$README still carries a stale version-history heading"
 fi
-if ! grep -q "public latest stays ${PUBLIC_LATEST}" <<<"$HEAD"; then
-  echo "error: $NOTES must say the public latest stays ${PUBLIC_LATEST}" >&2
-  echo "$HEAD" >&2
-  exit 1
+if grep -Eq '0\.4\.15|0\.4\.10' "$NOTES"; then
+  fail "$NOTES still names a stale public version"
 fi
-if grep -Eq 'public latest stays 0\.4\.15|The public latest release stays 0\.4\.10' <<<"$HEAD"; then
-  echo "error: $NOTES still claims a stale public latest" >&2
-  exit 1
-fi
-echo "release notes start with Phosphor ${VERSION}; public latest stays ${PUBLIC_LATEST}"
+
+echo "release notes and README read as public Phosphor ${VERSION}"
