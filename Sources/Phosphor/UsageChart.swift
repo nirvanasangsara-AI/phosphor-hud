@@ -493,6 +493,10 @@ final class DayCardHoverSurface: NSView {
         _ = HoverLog.write("\(mark) \(regionText())", directory: logDirectory)
     }
 
+    @objc private func hideFromMenu() {
+        hide(reason: "menu")
+    }
+
     override func layout() {
         super.layout()
         installTracking()
@@ -500,9 +504,15 @@ final class DayCardHoverSurface: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        NotificationCenter.default.removeObserver(self, name: HUDTips.hideAnchors, object: nil)
         window?.acceptsMouseMovedEvents = true
         installTracking()
-        if window == nil { hide(reason: "window") }
+        if window != nil {
+            NotificationCenter.default.addObserver(self, selector: #selector(hideFromMenu),
+                                                   name: HUDTips.hideAnchors, object: nil)
+        } else {
+            hide(reason: "window")
+        }
     }
 
     func logRegionsIfNeeded() {
@@ -556,7 +566,7 @@ final class DayCardHoverSurface: NSView {
         }
 
         private func show(_ text: String, near event: NSEvent) {
-            guard let window else { return }
+            guard let window, !HUDPanel.menuIsOpen else { return }
             let panel = tipPanel ?? makeTip()
             let field = tipLabel!
             field.stringValue = text

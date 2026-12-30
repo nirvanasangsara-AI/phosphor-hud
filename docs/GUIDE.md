@@ -105,9 +105,9 @@ monogram badges. You can change your mind under **Providers → Download Officia
 You can also drop your own PNG at `~/.config/phosphor/icons/<id>.png` (e.g. `claude.png`). Phosphor never
 overwrites or removes files it didn't download. Mono themes tint icons to the theme colour.
 
-### More providers (catalog of 30)
+### More providers (catalog of 40)
 
-Beyond the native readers, Phosphor knows 30 providers in total. A row is on under **자동** only after recent non-zero use (a quota above 0%, tokens in the last 30 days, API spend, or a model loaded in Ollama). A login file, an app, a config folder, or a billing-screen reading does not draw a row. **표시할 서비스** can force **항상 표시** or **숨김** per service.
+Beyond the native readers, Phosphor knows 40 providers in total. A row is on under **자동** only after recent non-zero use (a quota above 0%, tokens in the last 30 days, API spend, or a model loaded in Ollama). A login file, an app, a config folder, or a billing-screen reading does not draw a row. **표시할 서비스** can force **항상 표시** or **숨김** per service.
 
 | Kind | Providers | What the row shows |
 |---|---|---|
@@ -178,7 +178,7 @@ Menu → **GitHub PRs & efficiency** (off by default) adds a strip under the hea
 
 - **Merged PRs** today / 7D / 30D and **GitHub commits** 7D / 30D, from `gh api search/...` with your existing `gh` login (read-only; Phosphor never reads the token). Commits in local repos under `~/Projects`, `~/Developer`, `~/code`, `~/src` (by your git email) are listed separately in the hover card. Refreshed every 30 minutes (15 search calls, under GitHub's 30/min limit).
 - **Subscription ROI** = API-equivalent value from local logs ÷ monthly subscriptions prorated to the same days (7D until the log ledger reaches 30 days). Currencies are converted with open.er-api.com, cached daily.
-- **Cost per PR** (monthly spend ÷ 30D merged PRs), **tokens per PR**, and **velocity** (PRs/week, commits/week, this week vs the 3 before).
+- **Cost per PR**, **tokens per PR**, and ROI use the same labeled window: 30 days once the log ledger reaches that far, otherwise 7 days. Velocity is PRs/week and commits/week.
 - **Tier badge**, labeled **팀 기준**, placed within the [LinearB 2026 Software Engineering Benchmarks](https://linearb.io/resources/engineering-benchmarks) merge-frequency bands. Those bands are team averages per developer per week (Elite > 2.0, the report's top 10% of teams). The chip shows the real rate (`Elite band · 18.0 PR/wk`) and shimmers gold for Elite unless Reduce Motion is on. It is not a percentile of individual GitHub authors. The strip also shows the last 30 days as a daily and weekly average, and today / this week as a multiple of that average.
 - **Save Monthly Receipt** writes a PNG card to `~/Library/Application Support/Phosphor/receipts/` and copies it (and its text) to the clipboard.
 
@@ -189,6 +189,18 @@ Burn rate (`+X.X%/h`) and the run-out time show on every quota bar. Two samples 
 After each account refresh Phosphor writes `~/.config/phosphor/events-export.json`: upcoming bill dates and
 reset-credit expiries (`kind`, `provider`, `title`, ISO `date`, `amount`, `source`, `checkedAt`, `stale`), for
 calendar apps such as 일정.
+
+## HUD controls
+
+- Right-click the HUD, including a service row, for the menu. Escape or a click outside closes it.
+- Command-Shift-M shows a hidden HUD. Command-Shift-J toggles compact view. Command-W hides the HUD.
+- Drag the ≡ grip on a row to reorder. **Reset order** restores the default order.
+- **Icon color** is Pace or Usage.
+- **Show reset news** reads the public status feeds. A line appears only for a current reset, rate-limit, or quota title, so the ticker is usually hidden. **Reset feed URL…** takes an https feed. A blank field keeps the current URL.
+
+### Reset feed worker
+
+The Worker in [`worker/reset-feed`](../worker/reset-feed) is optional and is not deployed for you. It needs a Cloudflare account and an X API bearer token if you want posts as well as status incidents. After you deploy it, paste its `/feed.json` URL into **Reset feed URL…**.
 
 ## Files
 

@@ -336,6 +336,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     return event
                 }
                 if KeyChord.isClose(flags, code) {
+                    if HideHint.isShowing {
+                        HideHint.dismiss()
+                        return nil
+                    }
                     if let key = NSApp.keyWindow, key !== self.panel, key.isVisible, key.styleMask.contains(.closable) {
                         key.performClose(nil)
                     } else {
@@ -1403,6 +1407,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         drainPostedClicks(until: Date().addingTimeInterval(0.6))
         if let stuck = hideHintStuck("Return") { return stuck }
         HideHint.present()
+        postKeyChord(key: KeyChord.w, flags: [.maskCommand])
+        drainPostedClicks(until: Date().addingTimeInterval(0.6))
+        if let stuck = hideHintStuck("Command-W") { return stuck }
+        HideHint.present()
         pump(0.3)
         guard let ok = HideHint.okPoint else { return "hide hint has no OK button" }
         let prepared = HideHint.prepareClick()
@@ -2228,10 +2236,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     func auditPressDurations() -> String? {
         guard let panel else { return "no panel" }
         prepareHUDForClicks(panel)
+        guard let rowLocal = verifiedRowPoint(panel) else {
+            return "no service row under the HUD to right-click"
+        }
         let zones: [(String, NSPoint)] = [
             ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
             ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
-            ("row", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - min(panel.frame.height * 0.28, 96))),
+            ("row", rowLocal),
             ("footer", NSPoint(x: panel.frame.midX, y: panel.frame.minY + 28)),
         ]
         let holds: [TimeInterval] = [0.10, 0.15, 0.25, 0.60, 1.00]
@@ -2245,54 +2256,138 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                 }
             }
         }
-        // First click immediately after another app comes front, with a short hold.
-        let header = panel.convertToScreen(NSRect(origin: NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12), size: .zero)).origin
-        moveCursorHID(to: header, panel: panel)
-        if !bringTextEditFront() {
-            return "switch: TextEdit was not front"
+        let switched: [(String, NSPoint)] = [
+            ("header", NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)),
+            ("body", NSPoint(x: panel.frame.midX, y: panel.frame.midY)),
+            ("row", rowLocal),
+        ]
+        for (zone, local) in switched {
+            let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+            moveCursorHID(to: point, panel: panel)
+            if !bringTextEditFront() {
+                return "switch: TextEdit was not front for \(zone)"
+            }
+            if let problem = pressStaysOpen(named: "\(zone) 150ms after TextEdit", at: point, panel: panel, hold: 0.15) {
+                return problem
+            }
+            if !bringTextEditFront() {
+                return "switch: TextEdit was not front for the \(zone) long hold"
+            }
+            if let problem = pressStaysOpen(named: "\(zone) 1000ms after TextEdit", at: point, panel: panel, hold: 1.00) {
+                return problem
+            }
         }
-        if let problem = pressStaysOpen(named: "header 150ms after TextEdit", at: header, panel: panel, hold: 0.15) {
-            return problem
+        return nil
+    }
+
+    /// A window point that `providerKey` actually reports as a service row.
+    private func verifiedRowPoint(_ panel: HUDPanel) -> NSPoint? {
+        var y = panel.frame.height - 56
+        while y > 40 {
+            let local = NSPoint(x: panel.frame.midX, y: y)
+            if let key = panel.providerKey(at: local), !key.hasPrefix("group:") {
+                return local
+            }
+            y -= 8
         }
-        if !bringTextEditFront() {
-            return "switch: TextEdit was not front for the long hold"
-        }
-        return pressStaysOpen(named: "header 1000ms after TextEdit", at: header, panel: panel, hold: 1.00)
+        return nil
     }
 
     private func pressStaysOpen(named name: String, at screen: NSPoint, panel: HUDPanel, hold: TimeInterval) -> String? {
         let menu = panel.contentView?.menu ?? statusItem?.menu
         var openAfterRelease = false
+        let clear = Date().addingTimeInterval(3)
+        while topWindowPID(at: screen) != ProcessInfo.processInfo.processIdentifier, Date() < clear {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        // Hold time starts when the button goes down, not while the audit waits for the HUD.
         let up = Timer(timeInterval: hold, repeats: false) { _ in
             MainActor.assumeIsolated { self.postHID(.rightMouseUp, at: screen) }
         }
-        let check = Timer(timeInterval: hold + 0.25, repeats: true) { _ in
+        let check = Timer(timeInterval: hold + 0.25, repeats: false) { _ in
             MainActor.assumeIsolated {
                 if HUDPanel.menuIsOpen { openAfterRelease = true }
-                menu?.cancelTracking()
             }
         }
         for mode in [RunLoop.Mode.common, .eventTracking, .modalPanel] {
             RunLoop.current.add(up, forMode: mode)
             RunLoop.current.add(check, forMode: mode)
         }
-        let clear = Date().addingTimeInterval(3)
-        while topWindowPID(at: screen) != ProcessInfo.processInfo.processIdentifier, Date() < clear {
-            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
-        }
         let before = HUDPanel.menuSessions
         postHID(.rightMouseDown, at: screen)
         _ = deliverOne(.rightMouseDown, within: 1.5)
         up.invalidate()
         check.invalidate()
-        menu?.cancelTracking()
         postHID(.rightMouseUp, at: screen)
-        discardRightMouse(until: Date().addingTimeInterval(0.15))
+        let settle = Date().addingTimeInterval(0.35)
+        while Date() < settle {
+            if HUDPanel.menuIsOpen { openAfterRelease = true }
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.05))
+        }
         if HUDPanel.menuSessions == before {
+            menu?.cancelTracking()
             return "\(name) did not open the menu"
         }
         if !openAfterRelease {
+            menu?.cancelTracking()
             return "\(name) menu did not stay open after release"
+        }
+        // A user dismiss must close the menu and leave it closed.
+        postKeyChord(key: KeyChord.escape, flags: [])
+        let closed = Date().addingTimeInterval(0.6)
+        while HUDPanel.menuIsOpen, Date() < closed {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        if HUDPanel.menuIsOpen {
+            menu?.cancelTracking()
+            return "\(name) menu stayed open after Escape"
+        }
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.25))
+        if HUDPanel.menuIsOpen {
+            menu?.cancelTracking()
+            return "\(name) menu opened again after Escape"
+        }
+        discardRightMouse(until: Date().addingTimeInterval(0.1))
+        return nil
+    }
+
+    /// Clicking outside a standing menu closes it and does not open it again.
+    func auditMenuClickAway() -> String? {
+        guard let panel else { return "no panel" }
+        prepareHUDForClicks(panel)
+        let local = NSPoint(x: panel.frame.midX, y: panel.frame.maxY - 12)
+        let point = panel.convertToScreen(NSRect(origin: local, size: .zero)).origin
+        moveCursorHID(to: point, panel: panel)
+        if let problem = pressStaysOpen(named: "click-away setup", at: point, panel: panel, hold: 0.15) {
+            return problem
+        }
+        // pressStaysOpen already dismissed with Escape. Open once more, then click away.
+        let menu = panel.contentView?.menu ?? statusItem?.menu
+        let before = HUDPanel.menuSessions
+        postHID(.rightMouseDown, at: point)
+        _ = deliverOne(.rightMouseDown, within: 1.5)
+        postHID(.rightMouseUp, at: point)
+        let opened = Date().addingTimeInterval(0.8)
+        while !HUDPanel.menuIsOpen, Date() < opened {
+            RunLoop.current.run(mode: .eventTracking, before: Date().addingTimeInterval(0.05))
+        }
+        if HUDPanel.menuSessions == before || !HUDPanel.menuIsOpen {
+            menu?.cancelTracking()
+            return "click-away: menu did not open"
+        }
+        let away = NSPoint(x: panel.frame.minX - 40, y: panel.frame.midY)
+        postScreenClick(at: away)
+        let closed = Date().addingTimeInterval(0.8)
+        while HUDPanel.menuIsOpen, Date() < closed {
+            RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.05))
+        }
+        if HUDPanel.menuIsOpen {
+            menu?.cancelTracking()
+            return "click-away left the menu open"
+        }
+        RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.25))
+        if HUDPanel.menuIsOpen {
+            return "menu opened again after a click outside"
         }
         return nil
     }
@@ -2391,10 +2486,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
                     }
                     // CI saw the HUD panel keep key while the dialog was modal.
                     if name.hasSuffix("HUD key") { self.panel?.makeKey() }
-                    let until = Date().addingTimeInterval(0.6)
-                    while Date() < until {
-                        RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
-                    }
+                    // Type immediately. The MacBook failure was the first key after the dialog opened.
                     self.typeLetters(word)
                     let got = fields.map(value).joined(separator: "|")
                     let first = fields.first.map(value) ?? ""
@@ -2419,34 +2511,46 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         return nil
     }
 
-    /// When Korean 2-Set is installed, the first key in a fresh field must not land as Latin "a".
-    /// CI runners without that input source skip the check rather than invent a pass.
+    /// The first key after a dialog opens must compose with Korean 2-Set, including Extra accounts.
+    /// A missing input source is a failure, not a skip.
     func auditKoreanFirstKey() -> String? {
         guard let source = koreanInputSource() else {
-            print("SKIP korean first key: Korean 2-Set is not installed")
-            return nil
+            return "Korean 2-Set is not installed"
         }
+        TISEnableInputSource(source)
         let previous = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue()
         TISSelectInputSource(source)
         defer {
             if let previous { TISSelectInputSource(previous) }
         }
+        if let problem = koreanType(intoTextView: false) { return problem }
+        return koreanType(intoTextView: true)
+    }
+
+    private func koreanType(intoTextView: Bool) -> String? {
         let alert = NSAlert()
-        alert.messageText = "Korean"
+        alert.messageText = intoTextView ? "Korean accounts" : "Korean"
         alert.addButton(withTitle: "Cancel")
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        alert.accessoryView = field
+        let field: NSView
+        if intoTextView {
+            let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 320, height: 80))
+            text.string = ""
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 80))
+            scroll.documentView = text
+            alert.accessoryView = scroll
+            field = text
+        } else {
+            let line = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+            alert.accessoryView = line
+            field = line
+        }
         var note: String?
         DispatchQueue.main.async {
             DispatchQueue.main.async {
                 let window = alert.window
                 if let button = alert.buttons.first { window.makeFirstResponder(button) }
-                let until = Date().addingTimeInterval(0.5)
-                while Date() < until {
-                    RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05))
-                }
                 self.typeLetters("a")
-                let got = field.stringValue
+                let got = (field as? NSTextField)?.stringValue ?? (field as? NSTextView)?.string ?? ""
                 if got == "a" || got.isEmpty {
                     note = "Korean first key stayed Latin or empty ('\(got)')"
                 }
@@ -2915,11 +3019,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             }
             return event
         }
+        // One popup. Escape, a click outside, or choosing an item all end here.
+        // Showing the menu again after that close would undo the user's dismiss.
         menu.popUp(positioning: nil, at: point, in: view)
-        if !menuChoseItem, !HUDPanel.menuIsOpen {
-            discardQueuedRightMouseUp()
-            menu.popUp(positioning: nil, at: point, in: view)
-        }
         if let releaseMonitor { NSEvent.removeMonitor(releaseMonitor) }
         if DialogAudit.enabled {
             print(String(format: "menu pop %.2fs standing=1 chose=%d swallowed=%d",
@@ -4269,6 +4371,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let showHint = !UserDefaults.standard.bool(forKey: HideHint.shownKey)
         HUDPanel.userHidden = true
         HUDPresence.shared.shown = false
+        HUDTips.dismiss()
         keepMenuBar()
         panel.orderOut(nil)
         // The menu is still tracking when Hide is chosen. Showing the hint on this
@@ -4320,10 +4423,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc private func toggleClaudeResets() {
         prefs.claudeResetCredits.toggle()
         store.refreshAccounts()
+        guard prefs.claudeResetCredits else { return }
         afterMenu { [weak self] in self?.showClaudeResetResult() }
     }
 
     private func showClaudeResetResult() {
+        guard prefs.claudeResetCredits else { return }
         Task { @MainActor in
             let alert = NSAlert()
             alert.messageText = T.t("menu.claudeResets")

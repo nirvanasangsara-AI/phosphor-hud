@@ -31,7 +31,7 @@ final class ResetFeedService: ObservableObject {
 
     private func load() async {
         let raw = Prefs.shared.resetFeedURL.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
+        if let url = URL(string: raw), url.scheme?.lowercased() == "https" {
             if let data = try? await fetch(url), let parsed = try? ResetFeed.parse(json: data) {
                 guard !Task.isCancelled else { return }
                 // Worker JSON is not trusted to be reset news. Drop outages and filler.
@@ -86,7 +86,9 @@ struct ResetTickerBar: View {
         } else {
             let item = items[index % items.count]
             Button {
-                if let url = URL(string: item.url) { NSWorkspace.shared.open(url) }
+                if let url = URL(string: item.url), url.scheme?.lowercased() == "https" {
+                    NSWorkspace.shared.open(url)
+                }
             } label: {
                 line(item)
             }

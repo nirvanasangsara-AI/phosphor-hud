@@ -121,6 +121,7 @@ enum DialogAudit {
         record("resting header click", app.auditRestingHeaderClick())
         record("long press menu", app.auditLongPressMenu())
         record("press durations", app.auditPressDurations())
+        record("menu click-away", app.auditMenuClickAway())
         record("typed fields", app.auditTypedFields())
         record("korean first key", app.auditKoreanFirstKey())
         record("menu accessibility", app.auditMenuAccessibility())
@@ -475,6 +476,11 @@ enum DialogAudit {
         alert.informativeText = "Profiles"
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Save")
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        text.string = "{\n  \"profiles\": []\n}\n"
+        let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 420, height: 140))
+        scroll.documentView = text
+        alert.accessoryView = scroll
         Connect.armCancelDefault(alert)
         return alert
     }

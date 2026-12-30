@@ -367,10 +367,9 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            // Focus and the input-method layout were prepared when the dialog opened.
-            // Pass the original key through so Korean 2-Set composes it. Do not invent
-            // a second key with empty characters: that can beep or drop the first jamo.
-            focusTextInput(field, in: window, waitForLayout: false)
+            // If the Korean layout is still switching, wait here once, then pass the
+            // original key. Do not synthesize a replacement key.
+            focusTextInput(field, in: window, waitForLayout: true)
             return pass(event)
         }
     }
@@ -637,22 +636,22 @@ enum Connect {
             # and that question shouldn't be about the user's home folder.
             mkdir -p \(q(work)) && cd \(q(work))
             clear
-            print -P "%B\(plan.title)%b  ·  started by Phosphor"
+            print -P "%B\(plan.title)%b  ·  \(T.t("connect.startedBy"))"
             echo
             (
             \(plan.script)
             )
             echo
-            echo "Checking that \(name) is really connected…"
+            echo "\(T.t("connect.checking", name))"
             for i in 1 2 3 4; do
               out="$(\(q(URL(fileURLWithPath: phosphor))) --check \(id) 2>&1)" && {
-                print -P "%B$out%b"; echo; echo "You can close this window."; exit 0; }
+                print -P "%B$out%b"; echo; echo "\(T.t("connect.closeWindow"))"; exit 0; }
               sleep 3
             done
             print -r -- "$out" > \(q(url(id, "failed")))
             print -P "%B$out%b"
             echo
-            echo "Not connected yet. Press Connect in Phosphor to try again."
+            echo "\(T.t("connect.notYet"))"
             """
         do {
             let file = url(id, "command")
@@ -735,7 +734,7 @@ enum Connect {
             do {
                 try await APIKeys.store(spec, secret: secret)
             } catch {
-                noteFailure("Could not save the key.")
+                noteFailure(T.t("connect.keySaveFailed"))
                 return
             }
             if let why = await KeyCheck.validate(id: id, token: secret) {

@@ -28,7 +28,7 @@ On **macOS 15 and later**, right-click and Open does not bypass Gatekeeper. Open
 
 On **macOS 14**, you can still right-click Phosphor in Finder and choose **Open**, then click **Open** again.
 
-After that first launch it opens normally. Right-click the HUD, or press Command-Shift-M, to open the full menu when the menu-bar icon is hidden in the overflow. The menu and the usage panel read `Φ · Phosphor · 0.5.0`.
+After that first launch it opens normally. Right-click the HUD to open the full menu. Command-Shift-M shows the HUD again after it is hidden. The menu and the usage panel read `Φ · Phosphor · 0.5.0`.
 
 <p align="center">
   <img src="docs/assets/menubar.png" width="140" alt="Phosphor menu bar item showing Φ 74% in the macOS menu bar. Demo data."><br>
@@ -59,7 +59,9 @@ If you are coming from 0.4.37:
 - **30+ providers, auto-detected.** Claude Code, Codex / ChatGPT, Antigravity, Gemini CLI, Grok CLI, GitHub Copilot, Muse Code, Cursor, Windsurf, Cline, Roo Code, Aider, Kiro, Warp, Amp, OpenRouter, Ollama, LM Studio, OpenAI and Anthropic API spend, and more. Phosphor finds installed CLIs, apps and logs and turns the right rows on. Cursor is detected from the install and from a billing-screen reading; it does not expose a live quota API that Phosphor can call.
 - **Burn rate and run-out time on every quota bar.** Two recent samples are enough to fit a slope (last hour for 5-hour windows, last 6 hours for weekly ones). You get `+3.2%/h` and the time you'll hit 100 % (in the warning colour if that comes before the reset), or `≈ 83% at reset` if you'll make it.
 - **Always on top, natively.** A SwiftUI panel with no web runtime that floats over every Space. Compact mode, opacity, click-through, and a `Φ 94%` menu bar item.
-- **Fold.** Pin stays open. Double-click (the default) folds or opens from the header. Automatic starts as a one-line strip, opens under the pointer, and folds about 0.8s after the pointer leaves.
+- **Fold.** Pin stays open. Double-click (the default) folds or opens from the header. Automatic starts as a one-line strip, opens under the pointer, and folds about 0.8s after the pointer leaves. Command-Shift-J toggles compact view.
+- **Drag to reorder.** Grab the grip that appears on hover. The order is saved. **Reset order** is in the menu.
+- **Icon colour.** Pace (the default) colours the menu-bar icon by whether usage is on track for the reset. Usage colours it by the percent alone.
 - **Only services you actually use.** A row appears after recent non-zero use. Unused services stay folded at the bottom. Always show and Hide still override that per service.
 - **Language.** English by default, with English, Korean, or the macOS system language.
 - **Subscription ROI.** Local logs are priced at API list rates and set against plan cost. A 14-day stacked chart shows tokens or dollars per tool. The chart and the GitHub strip stay off until you turn them on.
@@ -126,8 +128,18 @@ WSL is not searched. A Windows Phosphor does not read `\\wsl$\` or a Linux home.
 - Codex and Grok tokens are not refreshed on Windows. If the access token is expired, the row says so.
 - Claude Code's refresh token is not used. An expired access token with a refresh token still on disk shows "Waiting for token refresh" and keeps local logs.
 - Spend for OpenRouter, OpenAI API, and Anthropic API keys is not fetched. If the environment variable is set, the row says the key is present and stops there.
-- Themes, Korean UI, menu-bar percent, calendar export, and local git commit counts are still Mac-only.
+- Themes, menu-bar percent, calendar export, and local git commit counts are still Mac-only. The Windows window and tray can switch to Korean.
 - Alerts show inside the HUD. There is no Windows toast yet.
+
+## Reset news
+
+**Show reset news** reads the public OpenAI, Claude, and xAI status feeds. Those feeds are incident history. A line appears only when a current title is about a reset, a rate limit, or a quota. On a normal day the feeds have no such title, so the ticker stays hidden. That is expected.
+
+To show reset posts, set **Reset feed URL…** to an `https` feed. A blank field keeps the current URL. Phosphor does not ship a hosted feed and does not use a third-party reset tracker. Demo mode uses labeled sample lines.
+
+## iPhone
+
+The iPhone app and Home Screen widget show usage from one paired Mac or Windows PC. They are not on the App Store. Build and pairing notes are in [docs/ios.md](docs/ios.md).
 
 ## Android
 
@@ -168,24 +180,30 @@ To see the panel with sample numbers and no account data, run `dist/Phosphor.app
 
 ## 한국어
 
-**Phosphor**는 맥 화면 위에 항상 떠 있는 AI 구독 사용량 HUD입니다.
+**Phosphor**는 맥 화면 위에 항상 떠 있는 AI 구독 사용량 HUD입니다. 메뉴와 사용량 패널에는 `Φ · Phosphor · 0.5.0`이 보입니다.
 
-- Claude Code, Codex, Google AI(Antigravity·Gemini), Grok, Copilot 등 여러 서비스의 한도와 리셋 시각을 한 창에 모읍니다.
-- 최근 사용 속도로 **언제 한도에 닿는지**를 미리 알려 줍니다.
-- 기본 언어는 영어이며, 앱에서 영어 / 한국어 / macOS 시스템 언어를 고를 수 있습니다.
-- 로컬 로그를 API 정가로 환산해 **구독 ROI**를 계산하고, `gh` 로그인으로 **GitHub PR·커밋 효율**과 준비된 주간 표의 개인 순위를 보여 줍니다.
-- 쿠키·세션 스크래핑은 하지 않습니다. 공식 도구가 이미 저장해 둔 값만 읽습니다. 토큰은 화면에 출력하지 않습니다. Mac에서는 만료된 Codex·Grok 접근 토큰을 해당 CLI의 `auth.json`에 다시 쓸 수 있고, 붙여 넣은 API 키는 키체인에 저장합니다.
-- macOS 15 이상에서는 오른쪽 클릭 후 열기로 Gatekeeper를 건너뛸 수 없습니다. 한 번 실행한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요.
-- **접기 방식**은 고정, 더블클릭(기본값), 자동 접기입니다. 쓰지 않는 서비스는 아래쪽에 접혀 있습니다.
-- **표시할 서비스**의 기본값은 자동입니다. 최근에 실제로 쓴 경우만 행이 나옵니다.
+**[최신 릴리스에서 Phosphor.dmg 받기](https://github.com/nirvanasangsara-AI/phosphor-hud/releases/latest)**
 
-## 설치
+### 설치
 
 1. DMG를 엽니다.
 2. Phosphor를 Applications 폴더로 끌어다 놓습니다.
 3. Applications 폴더에서 Phosphor를 실행합니다.
 
-메뉴와 사용량 패널에는 `Φ · Phosphor · 0.5.0`이 보입니다.
+macOS 15 이상에서는 오른쪽 클릭 후 열기로 Gatekeeper를 건너뛸 수 없습니다. 한 번 실행한 뒤 **시스템 설정 → 개인정보 보호 및 보안 → 그래도 열기**를 누르세요. macOS 14에서는 Finder에서 Phosphor를 오른쪽 클릭하고 **열기**를 고를 수 있습니다.
+
+오른쪽 클릭하면 전체 메뉴가 열립니다. Command-Shift-M은 숨긴 HUD를 다시 보여 줍니다. Command-Shift-J는 간단히 보기를 켜고 끕니다.
+
+### 기능
+
+- Claude Code, Codex, Google AI, Grok, Copilot 등 여러 서비스의 한도와 리셋 시각을 한 창에 모읍니다. 같은 회사의 행은 한 그룹입니다.
+- 최근 사용 속도로 언제 한도에 닿는지 미리 알려 줍니다.
+- 기본 언어는 영어이며, 앱에서 영어 / 한국어 / macOS 시스템 언어를 고를 수 있습니다.
+- 로컬 로그를 API 정가로 환산해 구독 ROI를 계산하고, `gh` 로그인으로 GitHub PR·커밋 효율과 준비된 주간 표의 개인 순위를 보여 줍니다.
+- 행의 ≡ 손잡이를 끌어 순서를 바꿉니다. 메뉴 막대 아이콘 색은 속도 또는 사용률입니다.
+- 리셋 소식은 공개 상태 피드를 읽습니다. 지금 제목에 리셋·한도 문구가 없으면 줄이 숨겨집니다. 직접 받은 https 피드 주소를 넣을 수 있습니다.
+- 쿠키·세션 스크래핑은 하지 않습니다. 토큰은 화면에 출력하지 않습니다. Mac에서는 만료된 Codex·Grok 접근 토큰을 해당 CLI의 `auth.json`에 다시 쓸 수 있고, 붙여 넣은 API 키는 키체인에 저장합니다.
+- Windows, Android, iPhone 안내는 위 영어 절과 [docs/android.md](docs/android.md), [docs/ios.md](docs/ios.md)에 있습니다.
 
 ## License
 

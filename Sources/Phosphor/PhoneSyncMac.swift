@@ -81,7 +81,11 @@ final class PhoneSyncService {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = port.bigEndian
-        addr.sin_addr.s_addr = in_addr_t(0)
+        // Listen on the LAN address shown in the pairing window, not every interface.
+        let host = hostAddress
+        if host == "127.0.0.1" || inet_pton(AF_INET, host, &addr.sin_addr) != 1 {
+            addr.sin_addr.s_addr = in_addr_t(0)
+        }
         let bound = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }
@@ -192,6 +196,9 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
     private let codeLabel = NSTextField(labelWithString: "")
     private let addressLabel = NSTextField(labelWithString: "")
     private let toggle = NSButton(checkboxWithTitle: "", target: nil, action: nil)
+    private let helpLabel = NSTextField(wrappingLabelWithString: "")
+    private let newerButton = NSButton(title: "", target: nil, action: nil)
+    private let forgetButton = NSButton(title: "", target: nil, action: nil)
 
     func show(store: UsageStore) {
         self.store = store
@@ -289,28 +296,39 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         addressLabel.font = .systemFont(ofSize: 12)
         addressLabel.alignment = .center
         addressLabel.maximumNumberOfLines = 2
-        let help = NSTextField(wrappingLabelWithString: T.t("phone.help"))
-        help.refusesFirstResponder = true
-        help.frame = NSRect(x: 24, y: 42, width: 312, height: 52)
-        help.font = .systemFont(ofSize: 11)
-        help.textColor = .secondaryLabelColor
-        let newer = NSButton(title: T.t("phone.newCode"), target: self, action: #selector(newCode))
-        newer.frame = NSRect(x: 24, y: 12, width: 150, height: 28)
-        let forget = NSButton(title: T.t("phone.forget"), target: self, action: #selector(forget))
-        forget.frame = NSRect(x: 186, y: 12, width: 150, height: 28)
+        helpLabel.refusesFirstResponder = true
+        helpLabel.frame = NSRect(x: 24, y: 42, width: 312, height: 52)
+        helpLabel.font = .systemFont(ofSize: 11)
+        helpLabel.textColor = .secondaryLabelColor
+        newerButton.target = self
+        newerButton.action = #selector(newCode)
+        newerButton.frame = NSRect(x: 24, y: 12, width: 150, height: 28)
+        forgetButton.target = self
+        forgetButton.action = #selector(forget)
+        forgetButton.frame = NSRect(x: 186, y: 12, width: 150, height: 28)
         root.addSubview(toggle)
         root.addSubview(image)
         root.addSubview(codeLabel)
         root.addSubview(addressLabel)
-        root.addSubview(help)
-        root.addSubview(newer)
-        root.addSubview(forget)
+        root.addSubview(helpLabel)
+        root.addSubview(newerButton)
+        root.addSubview(forgetButton)
+        retitle()
         w.contentView = root
         w.center()
         window = w
     }
 
+    private func retitle() {
+        window?.title = T.t("phone.title")
+        toggle.title = T.t("phone.enable")
+        helpLabel.stringValue = T.t("phone.help")
+        newerButton.title = T.t("phone.newCode")
+        forgetButton.title = T.t("phone.forget")
+    }
+
     private func refresh() {
+        retitle()
         let on = Prefs.shared.phoneSync
         toggle.state = on ? .on : .off
         publish()
