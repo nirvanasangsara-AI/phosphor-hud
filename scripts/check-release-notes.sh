@@ -20,7 +20,7 @@ HEAD="$(awk 'NF { print; n++ } n == 6 { exit }' "$NOTES")"
 grep -q "Phosphor ${VERSION}" <<<"$HEAD" || fail "$NOTES must start with Phosphor ${VERSION}"
 
 # These files ship if this version is published. Draft and stale-latest wording does not.
-FORBIDDEN='Release candidate|Test build|Not the public latest|public latest stays|public latest release stays|draft candidate|draft build|초안|공개 최신'
+FORBIDDEN='Release candidate|Test build|Not the public latest|public latest stays|public latest release stays|draft|Draft|candidate|초안|공개 최신'
 
 if grep -Eiq "$FORBIDDEN" "$NOTES"; then
   echo "error: $NOTES still contains draft, candidate, or stale-latest wording" >&2

@@ -220,5 +220,5 @@ The app is split into `PhosphorCore` (Foundation-only logic: catalog, log parsin
 export; unit-tested) and the `Phosphor` app target (SwiftUI/AppKit). A Homebrew cask template is in
 `../packaging/homebrew/phosphor.rb`.
 
-Prebuilt builds are on GitHub Releases as `Phosphor.dmg` (and `Phosphor.zip` if a disk image will not open). They aren't notarized yet, so the first launch needs a right-click → **Open**, or System Settings → Privacy & Security → **Open Anyway** on macOS 15+.
+Prebuilt builds are on GitHub Releases as `Phosphor.dmg` (and `Phosphor.zip` if a disk image will not open). They aren't notarized yet. On macOS 15 and later, right-click → Open does not bypass Gatekeeper: open Phosphor once, then use System Settings → Privacy & Security → **Open Anyway**. On macOS 14, right-click → **Open** still works.
 

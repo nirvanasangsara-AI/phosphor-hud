@@ -342,7 +342,7 @@ enum Connect {
 
     /// AppKit can give the button focus again when the alert enters its modal loop.
     /// The HUD panel can also still be key while the dialog is modal; its keys go to the dialog.
-    /// Latin keys pass through. An input-mode first key is replayed after the layout is ready.
+    /// The first text key is focused, then left to AppKit and the current input method.
     private static func watchInitialFocus(of field: NSView, in window: NSWindow) -> Any? {
         var awaitingInput = true
         return NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .leftMouseDown]) { event in
@@ -367,14 +367,10 @@ enum Connect {
                   let text = event.characters, !text.isEmpty,
                   !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains) else { return pass(event) }
             awaitingInput = false
-            // Do not spin the run loop here. Layout was already awaited when the dialog opened.
+            // Focus and the input-method layout were prepared when the dialog opened.
+            // Pass the original key through so Korean 2-Set composes it. Do not invent
+            // a second key with empty characters: that can beep or drop the first jamo.
             focusTextInput(field, in: window, waitForLayout: false)
-            // An input method composes from the key code. Replaying the original event can
-            // keep a Latin "a" that arrived before the Korean layout was ready.
-            if inputModeNeedsReplay(), let replay = inputModeKey(from: event, window: window) {
-                deliver(replay, to: window)
-                return nil
-            }
             return pass(event)
         }
     }
@@ -393,22 +389,6 @@ enum Connect {
         window.makeKey()
         if event.type == .keyDown, window.performKeyEquivalent(with: event) { return }
         window.sendEvent(event)
-    }
-
-    /// A key-down with no characters, so Korean 2-Set composes from the key code.
-    private static func inputModeKey(from event: NSEvent, window: NSWindow) -> NSEvent? {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: event.modifierFlags,
-                         timestamp: ProcessInfo.processInfo.systemUptime,
-                         windowNumber: window.windowNumber, context: nil,
-                         characters: "", charactersIgnoringModifiers: "",
-                         isARepeat: false, keyCode: event.keyCode)
-    }
-
-    /// True when the current keyboard is an input mode such as Korean 2-Set.
-    private static func inputModeNeedsReplay() -> Bool {
-        guard let mode = TISCopyCurrentKeyboardInputSource()?.takeRetainedValue(),
-              let raw = TISGetInputSourceProperty(mode, kTISPropertyInputSourceType) else { return false }
-        return (Unmanaged<CFString>.fromOpaque(raw).takeUnretainedValue() as String) == (kTISTypeKeyboardInputMode as String)
     }
 
     /// Right after activation an input method such as Korean 2-Set can be selected while the
