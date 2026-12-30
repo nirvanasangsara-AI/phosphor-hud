@@ -85,26 +85,34 @@ struct DevStatsView: View {
                         .foregroundStyle(theme.dim)
                 }
             } else if dev.rankTable?.showsPersonalPercent == true, let hit = rankHit(c) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(theme.name(rankTitle(hit)))
-                        .font(theme.font(15, .semibold))
-                        .foregroundStyle(rankColor)
-                        .lineLimit(1)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .layoutPriority(2)
+                VStack(alignment: .leading, spacing: 1) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(theme.name(rankTitle(hit)))
+                            .font(theme.font(15, .semibold))
+                            .foregroundStyle(rankColor)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .layoutPriority(2)
+                        if prefs.includePrivatePRs {
+                            Text(theme.name(T.t("dev.rankPrivateBadge")))
+                                .font(theme.font(9, .semibold))
+                                .foregroundStyle(theme.dim)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                        Spacer(minLength: 4)
+                        Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(hit.builtAt))))
+                            .font(theme.font(9))
+                            .foregroundStyle(theme.dim)
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
                     if let percent = hit.nextPercent, let perWeek = hit.nextPerWeek, let more = hit.more {
                         Text(theme.name(T.t("dev.rankNext", "\(percent)", "\(perWeek)", "\(more)")))
                             .font(theme.font(9))
                             .foregroundStyle(theme.dim)
                             .lineLimit(1)
-                            .layoutPriority(0)
                     }
-                    Spacer(minLength: 4)
-                    Text(theme.name(T.t("dev.rankAsOf", PRRankTable.asOf(hit.builtAt))))
-                        .font(theme.font(9))
-                        .foregroundStyle(theme.dim)
-                        .lineLimit(1)
-                        .layoutPriority(1)
                 }
                 .help(rankHelp)
             } else if let covered = dev.rankTable?.hoursCovered, covered < PRRankTable.percentMinHours {
@@ -209,7 +217,7 @@ struct DevStatsView: View {
         }
         guard prefs.includePrivatePRs, let counts = dev.counts,
               let input = counts.rankCount(includePrivate: true) else { return base }
-        if input.privateIncluded { return T.t("dev.rankPrivate", base) }
+        if input.privateIncluded { return base }
         if input.privateMissing { return T.t("dev.rankPrivateUnknown", base) }
         return base
     }

@@ -34,7 +34,8 @@ final class ResetFeedService: ObservableObject {
         if let url = URL(string: raw), let scheme = url.scheme?.lowercased(), scheme == "https" || scheme == "http" {
             if let data = try? await fetch(url), let parsed = try? ResetFeed.parse(json: data) {
                 guard !Task.isCancelled else { return }
-                items = parsed
+                // Worker JSON is not trusted to be reset news. Drop outages and filler.
+                items = ResetFeed.onlyResetNews(parsed)
                 return
             }
         }

@@ -119,4 +119,18 @@ import Testing
         let shown = ResetFeed.display(fresh, includeRumors: true, now: morning)
         #expect(shown.isEmpty)
     }
+
+    @Test func workerJSONOutageHeadlinesAreNotResetNews() throws {
+        let json = """
+        {"generated_at":"2026-11-28T00:00:00Z","items":[
+          {"id":"status:1","source":"status","handle":"OpenAI","text":"Elevated errors with Codex","url":"https://status.openai.com/incidents/abc",
+           "posted_at":"2026-11-28T01:00:00Z","kind":"status","official":true,"product":"codex"},
+          {"id":"x:1","source":"x","handle":"Tibo","text":"Codex limits reset early","url":"https://x.com/Tibo/status/1",
+           "posted_at":"2026-11-28T01:00:00Z","kind":"official","official":true,"product":"codex"}
+        ]}
+        """.data(using: .utf8)!
+        let now = ISO8601DateFormatter().date(from: "2026-11-28T03:00:00Z")!
+        let parsed = try ResetFeed.parse(json: json, now: now)
+        #expect(ResetFeed.onlyResetNews(parsed).map(\.id) == ["x:1"])
+    }
 }

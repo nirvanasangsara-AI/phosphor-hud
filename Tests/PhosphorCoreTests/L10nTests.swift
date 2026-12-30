@@ -24,6 +24,12 @@ import Testing
         #expect(L10n.text("forecast.steady", language: .system, preferredLanguages: ["en"]) == "steady")
     }
 
+    @Test func privateRankBadgeFitsANarrowHUD() {
+        #expect(L10n.text("dev.rankPrivateBadge", language: .english) == "private · reference")
+        #expect(L10n.text("dev.rankPrivateBadge", language: .korean) == "비공개 · 참고용")
+        #expect(L10n.tablesMatch)
+    }
+
     @Test func burnRateLinesLocalizePlaceholders() {
         let en = L10n.text("forecast.limit", language: .english, "15:20", "1h 21m")
         #expect(en == "▲ limit 15:20 · in 1h 21m")

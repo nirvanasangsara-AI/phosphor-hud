@@ -177,6 +177,7 @@ final class PhoneSyncService {
         let obj: [String: Any] = ["tokens": Array(tokens)]
         if let data = try? JSONSerialization.data(withJSONObject: obj) {
             try? data.write(to: tokenFile, options: .atomic)
+            try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: tokenFile.path)
         }
     }
 }
@@ -288,7 +289,7 @@ final class PhoneSyncPanel: NSObject, NSWindowDelegate {
         addressLabel.maximumNumberOfLines = 2
         let help = NSTextField(wrappingLabelWithString: T.t("phone.help"))
         help.refusesFirstResponder = true
-        help.frame = NSRect(x: 24, y: 48, width: 312, height: 44)
+        help.frame = NSRect(x: 24, y: 42, width: 312, height: 52)
         help.font = .systemFont(ofSize: 11)
         help.textColor = .secondaryLabelColor
         let newer = NSButton(title: T.t("phone.newCode"), target: self, action: #selector(newCode))
