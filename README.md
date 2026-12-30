@@ -2,6 +2,8 @@
 
 Mac 메뉴 막대에서 쓰는 AI 코딩 구독 사용량 앱입니다. Claude Code, Codex, Google AI, Grok, Copilot처럼 이미 쓰고 있는 서비스의 한도와 리셋 시각을 한 화면에 모읍니다.
 
+이 브랜치는 **0.5.0 초안 후보**입니다. 공개 최신 릴리스는 그대로 **0.4.37**입니다. 0.5.0은 합치거나 게시하지 않은 검토용 빌드입니다.
+
 <p align="center">
   <a href="#설치">설치</a> · <a href="#install">Install</a> · <a href="#windows">Windows</a> · <a href="#features">Features</a> · <a href="#privacy">Privacy</a> · <a href="docs/GUIDE.md">Guide</a> · <a href="#한국어">한국어</a>
 </p>
@@ -26,7 +28,7 @@ Finder에서 Phosphor를 마우스 오른쪽 단추로 클릭하고 **열기**�
 
 macOS 15 이상에서는 시스템 설정 > 개인정보 보호 및 보안으로 가서 **그래도 열기**를 눌러도 됩니다.
 
-한 번 이렇게 열면 다음부터는 그대로 실행됩니다. 메뉴 맨 위와 사용량 패널 아래의 `Φ · Phosphor · 0.4.52`에서 설치한 버전을 확인할 수 있습니다. 이 브랜치의 `VERSION`은 0.4.52입니다. 0.4.0에는 업데이트 메뉴가 없습니다. 0.4.52는 초안 빌드입니다. Phosphor.dmg 또는 Phosphor.zip으로 한 번 설치합니다. 메뉴의 **업데이트**는 공개 릴리스만 확인하며 이 초안을 받지 않습니다.
+한 번 이렇게 열면 다음부터는 그대로 실행됩니다. 메뉴 맨 위와 사용량 패널 아래의 `Φ · Phosphor · 0.5.0`에서 설치한 버전을 확인할 수 있습니다. 이 브랜치의 `VERSION`은 0.5.0입니다. 0.4.0에는 업데이트 메뉴가 없습니다. 0.5.0은 초안 빌드입니다. Phosphor.dmg 또는 Phosphor.zip으로 한 번 설치합니다. 메뉴의 **업데이트**는 공개 릴리스만 확인하며 이 초안을 받지 않습니다.
 
 ---
 
@@ -50,7 +52,7 @@ In Finder, right-click Phosphor and choose **Open**. When the dialog appears, cl
 
 On macOS 15 and later you can also open System Settings, go to Privacy & Security, and click **Open Anyway**.
 
-After that first launch it opens normally. Right-click the HUD background, or press Command-Shift-M, to open the full menu when the menu-bar icon is hidden in the overflow. The top line of the menu and the bottom of the usage panel read `Φ · Phosphor · 0.4.52`. This branch's `VERSION` file is 0.4.52. 0.4.0 has no Update item. 0.4.52 is a draft build. Install it once from Phosphor.dmg or Phosphor.zip. **Update** only checks public releases and does not offer this draft.
+After that first launch it opens normally. Right-click the HUD background, or press Command-Shift-M, to open the full menu when the menu-bar icon is hidden in the overflow. The top line of the menu and the bottom of the usage panel read `Φ · Phosphor · 0.5.0`. This branch's `VERSION` file is 0.5.0. 0.4.0 has no Update item. 0.5.0 is a draft build. Install it once from Phosphor.dmg or Phosphor.zip. **Update** only checks public releases and does not offer this draft.
 
 ---
 
@@ -68,6 +70,8 @@ After that first launch it opens normally. Right-click the HUD background, or pr
 You're on Claude Max, ChatGPT Pro, Google AI and a couple more. Each one hides its limits on a different
 settings page, with a different reset clock. Phosphor puts all of them in one small floating panel, works
 out your burn rate, and tells you **`▲ limit 15:20 · in 1h 21m`** before you hit the wall, not after.
+
+This branch is a **0.5.0 draft candidate**. The public latest release stays **0.4.37**. 0.5.0 is a review build: it is not merged and not published.
 
 ## Features
 
@@ -118,7 +122,7 @@ npm install
 npm run build
 ```
 
-`npm run build` reads the repo [`VERSION`](VERSION) file and stamps it on the installer and the window. On this branch the title and the tray menu say `Phosphor 0.4.52`. A new `VERSION` shows up on the next build. The Windows HUD uses the same three fold modes. The language menu switches the pin, fold menu, rank, and update line. English is the default. The window keeps the top-left corner when its height changes.
+`npm run build` reads the repo [`VERSION`](VERSION) file and stamps it on the installer and the window. On this branch the title and the tray menu say `Phosphor 0.5.0`. A new `VERSION` shows up on the next build. The Windows HUD uses the same three fold modes. The language menu switches the pin, fold menu, rank, and update line. English is the default. The window keeps the top-left corner when its height changes.
 
 The NSIS installer is under `windows/phosphor-hud/src-tauri/target/release/bundle/nsis/`. A portable `Phosphor.exe` is next to it in `target/release/`. GitHub Actions on `windows-latest` builds the same thing and uploads it as an artifact. Rust and Node are only needed if you build it yourself.
 
@@ -128,7 +132,7 @@ The NSIS installer is under `windows/phosphor-hud/src-tauri/target/release/bundl
 
 Live limits when the official CLI has already written a local token file, plus token totals from session logs. The forecast line (`▲ limit …`, `measuring pace`, `steady`, `no active session`) uses the same slope rules as on the Mac. Subscription ROI uses local logs against plan prices in `billing-screens.json`. GitHub PR counts are optional, from the tray, and only through `gh`.
 
-The privacy rules match the Mac app. Phosphor reads local files. When a CLI has already saved a token in its own file, that token is sent only to that provider's usage API and is not stored or printed. The public LiteLLM price table and a public exchange rate are downloaded so ROI can be priced. Browser cookies and Windows Credential Manager are never read.
+The privacy rules match the Mac app. Phosphor reads local files. When a CLI has already saved a token in its own file, that token is sent only to that provider's usage API and is not printed. API keys you paste are stored in Windows Credential Manager. Browser cookies are never read. The public LiteLLM price table and a public exchange rate are downloaded so ROI can be priced.
 
 | Source | Windows path | Confidence |
 |---|---|---|
@@ -157,6 +161,12 @@ This is the first Windows cut. It has not been clicked through on a physical PC 
 - Themes, Korean UI, menu-bar percent, calendar export, and local git commit counts are still Mac-only.
 - Alerts show inside the HUD. There is no Windows toast yet.
 - The window is translucent, but WebView2 does not match the Mac material, and some machines draw a thin light edge.
+
+## 0.5.0
+
+Draft candidate. Not the public latest. The public latest stays 0.4.37.
+
+A right-click anywhere on the HUD, including a service row, opens the same menu and leaves it open after a short click or a long hold. A dialog focuses its first text field or the Extra accounts text view, so typing immediately keeps the whole string. ROI, cost per PR, and tokens per PR share one labeled window. The English private-rank badge stays readable. Connect on a Devin row that needs a key opens the official key flow. Reset news comes from the public status feeds, or stays hidden.
 
 ## 0.4.50
 
@@ -461,12 +471,12 @@ The phone does not read Claude, Codex, or any other app. Turn on **Phone sync** 
 
 - **No cookie or session scraping, no browser automation, no password prompts.** Phosphor reads only what the official tools already keep for you:
   the CLI's own OAuth token (Claude Code, Codex, Copilot via `gh`), an app's own local usage cache, or a provider's documented API with your key.
-- **Never prints or stores tokens.** Credentials stay in the Keychain or the tool's own config. Phosphor only reads them, in memory.
-- **Local logs are read for numbers only.** Token counts and model names, never prompts or replies. Everything stays on your Mac,
-  in `~/Library/Application Support/Phosphor`.
+- **Tokens are not printed.** CLI logins stay in the tool's own files. On the Mac, an expired Codex or Grok access token can be refreshed and written back to that CLI's `auth.json` (mode 600). API keys you paste are stored in the Keychain and are not shown again.
+- **Local logs are read for numbers only.** Token counts and model names, never prompts or replies. Ledgers live in `~/Library/Application Support/Phosphor`. If iCloud Drive is on, the per-Mac usage ledger can sync there. Phone sync, when you turn it on, sends the usage snapshot over local HTTP on the same Wi-Fi.
 - **The only network calls** go to the providers' usage endpoints, their public status pages, LiteLLM's public price table,
   a public FX rate (for ROI), GitHub search through your `gh` login, the optional reset-news feed (or the public status RSS feeds when that URL is blank), and provider icons if you choose to download them. No analytics, no telemetry.
 - **No guessed numbers.** If a value can't be read, the row says why instead of making one up.
+- **Reset news is real or hidden.** The ticker reads the public OpenAI, Claude, and xAI status RSS feeds and keeps only titles about a reset, a rate limit, or a quota. With nothing current, the bar stays hidden. Demo mode uses sample lines and is labeled as demo data.
 
 ## Documentation
 
@@ -491,11 +501,11 @@ cd phosphor-hud
 
 로그인 없이 화면만 보려면 `dist/Phosphor.app/Contents/MacOS/Phosphor --demo`를 실행합니다. 이 데모에는 실제 계정 데이터가 없습니다.
 
-Mac 버전은 저장소 루트의 [`VERSION`](VERSION) 파일에서 읽습니다. 로컬 빌드와 CI가 같은 파일을 읽고, 메뉴와 사용량 패널에는 `Φ · Phosphor · 0.4.52`처럼 표시됩니다. 빌드 번호(`CFBundleVersion`)는 git 커밋 수라서 커밋마다 올라갑니다. 공개 릴리스 절차는 [docs/RELEASE.md](docs/RELEASE.md)에 있습니다. 이 브랜치는 초안 빌드라서 태그를 푸시하지 않습니다.
+Mac 버전은 저장소 루트의 [`VERSION`](VERSION) 파일에서 읽습니다. 로컬 빌드와 CI가 같은 파일을 읽고, 메뉴와 사용량 패널에는 `Φ · Phosphor · 0.5.0`처럼 표시됩니다. 빌드 번호(`CFBundleVersion`)는 git 커밋 수라서 커밋마다 올라갑니다. 공개 릴리스 절차는 [docs/RELEASE.md](docs/RELEASE.md)에 있습니다. 이 브랜치는 초안 빌드라서 태그를 푸시하지 않습니다.
 
 ## Developers
 
-The commands above build the app locally. `./scripts/build-app.sh` reads [`VERSION`](VERSION) and writes it into the app, so a local build of this branch shows `Φ · Phosphor · 0.4.52` in the menu and on the usage panel. See [docs/RELEASE.md](docs/RELEASE.md) for the public release process. This branch is a draft build, so it is not merged and no version tag is pushed. A Homebrew cask template is in [`packaging/homebrew`](packaging/homebrew/phosphor.rb).
+The commands above build the app locally. `./scripts/build-app.sh` reads [`VERSION`](VERSION) and writes it into the app, so a local build of this branch shows `Φ · Phosphor · 0.5.0` in the menu and on the usage panel. See [docs/RELEASE.md](docs/RELEASE.md) for the public release process. This branch is a draft build, so it is not merged and no version tag is pushed. A Homebrew cask template is in [`packaging/homebrew`](packaging/homebrew/phosphor.rb).
 
 ## 한국어
 

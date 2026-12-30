@@ -1,3 +1,9 @@
+Phosphor 0.5.0
+
+Release candidate. Not the public latest. The public latest stays 0.4.37.
+
+A right-click anywhere on the HUD, including a service row, opens the same menu and leaves it open after a short click or a long hold. Dialogs focus the first text field or the Extra accounts text view, so typing immediately keeps the whole string. ROI, cost per PR, and tokens per PR share one labeled window. The private-rank badge stays readable in English. Connect on a row that needs an API key opens that service's official key flow. Reset news comes from the public status feeds and stays hidden when nothing current is about a reset, a rate limit, or a quota.
+
 Phosphor 0.4.50
 
 Release candidate. Not the public latest. The public latest stays 0.4.37.
